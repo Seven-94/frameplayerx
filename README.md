@@ -30,7 +30,7 @@ A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fis
 - **Audio and subtitles**: subtitles from a file, inside the video or found on OpenSubtitles from the player, and sound or subtitles moved earlier or later to match the picture
 - **Adjustments**: position, depth, picture and comfort focus for each video, and a screen that follows you lying down
 - **Passthrough videos**: your room around the people in passthrough videos and behind green or blue screens
-- **Controls**: choose what each button does, go hands-free, or use your phone as a remote
+- **Controls**: use the controllers, a Bluetooth or USB keyboard, mouse or media remote, your phone, or go hands-free, and choose what each button and key does
 - **No FramePlayerX account or tracking**: it connects only to the servers and services you set up or use, and to check for updates
 
 Every feature, in more detail, is on the website's [Features page](https://frameplayerx.org.uk/features).

@@ -12,7 +12,12 @@
 //! | `look YAW PITCH [ROLL]` | head direction (and roll, to lie on your side) in degrees |
 //! | `recenter` | recenter on where the head faces |
 //! | `gaze YAW PITCH` / `gaze off` | where the eyes look, in degrees from where the head faces (simulated eye tracking) |
-//! | `hands-free on/off` | set Settings › Controller › Hands-free navigation |
+//! | `hands-free on/off` | set Settings › Controls › Hands-free navigation |
+//! | `key SPEC` | press and release a keyboard shortcut or character (`space`, `shift+left`, `k`) |
+//! | `mouse-move DX DY` | move the virtual mouse pointer by DX, DY counts |
+//! | `mouse-click [left\|right\|middle\|back\|forward]` | press and release a mouse button |
+//! | `wheel DY [DX]` | turn the mouse scroll wheel |
+//! | `km-devices [NAMES]` | list connected keyboard/mouse names in Settings › Controls |
 //! | `look-at PANEL X Y` | turn the head to a panel's fractional X, Y: with hands-free navigation, its dot goes there |
 //! | `foveation off/low/high` | set Settings › General › Display › Foveated rendering |
 //! | `environment classic/luxe/dark` | set the global flat-video background |
@@ -126,6 +131,7 @@ impl Sim {
                 frame_ms: None,
                 display_hz: None,
                 recentred: false,
+                unfocused: false,
             },
         );
         if let Err(e) = self.renderer.set_video(out.frame.as_ref()) {
@@ -299,6 +305,7 @@ impl Sim {
                 ui.details = None;
                 ui.remap_open = None;
                 ui.remap_grip = false;
+                ui.km_listening = None;
                 // At its top: Sources shows the list, not a source or a
                 // form.
                 ui.source = None;
@@ -337,6 +344,11 @@ impl Sim {
                                 crate::bindings::Axis::StickX,
                             ));
                             SettingsTab::Controller
+                        }
+                        "keyboard" => SettingsTab::BluetoothUsb,
+                        "keyboard-listening" => {
+                            ui.km_listening = Some(crate::km_bindings::KeyAction::PlayPause);
+                            SettingsTab::BluetoothUsb
                         }
                         "haptics" => SettingsTab::Haptics,
                         "remote" => SettingsTab::Remote,
@@ -758,6 +770,83 @@ impl Sim {
                 self.run_frames(2)?;
             }
             Some("grip") => self.hand.squeeze = num(1)?,
+            Some("key") => {
+                let spec = parts.get(1).ok_or("key needs a key spec")?;
+                let crate::km_bindings::InputBind::Key { code, mods } =
+                    crate::km_bindings::InputBind::parse_script(spec)
+                        .ok_or_else(|| format!("unknown key {spec:?}"))?
+                else {
+                    return Err(format!("expected a keyboard key, got {spec:?}").into());
+                };
+                let text = crate::evdev::us_qwerty_text(code, mods, false);
+                self.app.push_km(crate::evdev::KmEvent::Key {
+                    code,
+                    mods,
+                    pressed: true,
+                    repeat: false,
+                    text,
+                });
+                self.run_frames(2)?;
+                self.app.push_km(crate::evdev::KmEvent::Key {
+                    code,
+                    mods,
+                    pressed: false,
+                    repeat: false,
+                    text: None,
+                });
+                self.run_frames(2)?;
+            }
+            Some("mouse-move") => {
+                self.app.push_km(crate::evdev::KmEvent::MouseMove {
+                    dx: num(1)?,
+                    dy: num(2)?,
+                });
+                self.run_frames(2)?;
+            }
+            Some("mouse-click") => {
+                use crate::evdev::RawMouseButton;
+                use crate::km_bindings::{Modifiers, MouseBtn};
+                let button = match parts.get(1).copied().unwrap_or("left") {
+                    "left" => RawMouseButton::Left,
+                    "right" => RawMouseButton::Other(MouseBtn::Right),
+                    "middle" => RawMouseButton::Other(MouseBtn::Middle),
+                    "back" => RawMouseButton::Other(MouseBtn::Back),
+                    "forward" => RawMouseButton::Other(MouseBtn::Forward),
+                    other => return Err(format!("no mouse button {other:?}").into()),
+                };
+                self.app.push_km(crate::evdev::KmEvent::MouseButton {
+                    button,
+                    pressed: true,
+                    mods: Modifiers::NONE,
+                });
+                self.run_frames(2)?;
+                self.app.push_km(crate::evdev::KmEvent::MouseButton {
+                    button,
+                    pressed: false,
+                    mods: Modifiers::NONE,
+                });
+                self.run_frames(3)?;
+            }
+            Some("wheel") => {
+                let dy = num(1)?;
+                let dx = num(2).unwrap_or(0.0);
+                self.app
+                    .push_km(crate::evdev::KmEvent::MouseWheel { dx, dy });
+                self.run_frames(2)?;
+            }
+            Some("km-devices") => {
+                let rest = line.trim().strip_prefix("km-devices").unwrap_or("").trim();
+                self.app.ui.km_status.connected = rest
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+                    .collect();
+                // Named devices stand for a keyboard with letter keys.
+                self.app.ui.km_status.keyboard = !self.app.ui.km_status.connected.is_empty();
+                self.app.repaint_all();
+                self.run_frames(2)?;
+            }
             Some("trigger") => self.hand.trigger = num(1)?,
             Some("status") => println!("status: {}", self.app.status_line()),
             // The open video's decoding counters, without its name.

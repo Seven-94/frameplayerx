@@ -1754,3 +1754,88 @@ settings-download-headset = Headset · { $size } free
 settings-download-card = { $card } · { $size } free
 # Short: a chip under Download to: the card chosen before, now out.
 settings-download-card-out = { $card } · not inserted
+## Settings › Bluetooth and USB
+
+# Short: a settings tab for keyboards, mice, trackpads and media remotes plugged in by USB or paired over Bluetooth.
+settings-bluetooth-usb = Bluetooth and USB
+# Heading over the connected keyboards, mice and remotes.
+settings-km-devices = Devices
+settings-km-connected = Connected · { $devices }
+settings-km-none = None connected · Pair one in Steam Settings › Bluetooth, or plug it in by USB
+# The devices are connected, but the system doesn't let FramePlayerX read them.
+settings-km-permission = Connected · { $devices }, but FramePlayerX isn't allowed to read them
+# Heading over the mouse and trackpad settings.
+settings-km-mouse = Mouse and trackpad
+settings-km-pointer-speed = Pointer speed
+settings-km-pointer-speed-desc = How fast the dot moves across the menus and picture.
+settings-km-wheel-video = Scroll wheel over video
+settings-km-wheel-video-desc = Pointing at a menu always scrolls that menu.
+settings-km-natural-scroll = Natural scrolling
+settings-km-natural-scroll-desc = Scroll menus the way the wheel turns, like a touchpad.
+settings-km-left-click = Left click
+settings-km-left-drag = Left drag on empty space
+settings-km-alt-drag = Hold Alt + left drag
+settings-km-alt-drag-desc = Drag a panel to move it
+# Heading over the view and panel shortcuts.
+settings-km-view-panels = View and panels
+# Short: a button to add a key or mouse button for an action.
+settings-km-bind = Add key
+# Shown on a shortcut row while waiting for a key or mouse button.
+settings-km-press-input = Press a key or mouse button…
+# Shown when an action has no keys or mouse buttons assigned.
+settings-km-unbound = None
+# Toast when assigning $input removes it from $action.
+toast-km-rebound = Moved { $input } from { $action }
+# Toast when changing playback speed ($speed is 0.5, 1, 1.25…).
+toast-speed = Speed { $speed }×
+
+# Keyboard and mouse actions beyond the controller button actions.
+action-volume-up = Volume up
+action-volume-down = Volume down
+action-tracks-panel = Audio and subtitles panel
+action-speed-down = Slower playback
+action-speed-up = Faster playback
+action-tilt-up = Tilt picture up
+action-tilt-down = Tilt picture down
+action-turn-left = Turn picture left
+action-turn-right = Turn picture right
+action-zoom-in = Zoom in
+action-zoom-out = Zoom out
+action-raise = Raise yourself
+action-lower = Lower yourself
+
+# Short: mouse button names shown on shortcut chips.
+mouse-right = Right click
+mouse-middle = Middle click
+mouse-back = Mouse back
+mouse-forward = Mouse forward
+
+# Short: key names on shortcut chips, as keyboards print them.
+key-escape = Esc
+key-tab = Tab
+key-space = Space
+key-enter = Enter
+key-backspace = Backspace
+key-delete = Del
+key-insert = Ins
+key-home = Home
+key-end = End
+key-page-up = PgUp
+key-page-down = PgDn
+key-numpad-enter = Num Enter
+key-ctrl = Ctrl
+key-alt = Alt
+key-shift = Shift
+# Short: media keys on keyboards and remotes.
+key-media-play = Media Play
+key-media-stop = Media Stop
+key-media-next = Media Next
+key-media-previous = Media Prev
+key-media-rewind = Media Rew
+key-media-fast-forward = Media FF
+key-volume-up = Vol +
+key-volume-down = Vol −
+key-mute = Media Mute
+key-browser-back = Browser Back
+key-browser-forward = Browser Fwd
+key-browser-home = Browser Home

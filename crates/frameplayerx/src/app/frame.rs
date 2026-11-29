@@ -94,6 +94,12 @@ impl App {
             .find(|&i| self.panels[i].visible && self.panels[i].wants_keyboard())
     }
 
+    /// The floating keyboard shows under a text field being typed in, unless
+    /// a keyboard with letter keys is connected to type with.
+    pub(super) fn floating_keyboard_wanted(&self) -> bool {
+        self.keyboard_target().is_some() && !self.ui.km_status.keyboard
+    }
+
     /// Squeezing a grip on the library panel, the control bar, the adjust
     /// panel or the performance overlay moves it round the viewer with that
     /// hand; where it is let go is saved: the bar's relative to a flat screen,
@@ -190,7 +196,29 @@ impl App {
         self.update();
         if input.recentred {
             self.recenter();
+            self.mouse.reseed_on_recenter();
         }
+        let mut km_events = Vec::new();
+        if let Some(reader) = &mut self.evdev {
+            km_events = reader.poll(!input.unfocused);
+            let status = reader.status();
+            if self.ui.km_status != status {
+                self.ui.km_status = status;
+                self.panels[MAIN].request_repaint();
+            }
+        }
+        if !self.injected_km.is_empty() {
+            let queued = std::mem::take(&mut self.injected_km);
+            if !input.unfocused {
+                km_events.extend(queued);
+            }
+        }
+        let mouse_frame = self.mouse.begin_frame(
+            &input.hands,
+            &km_events,
+            self.settings.keyboard_mouse.pointer_speed,
+            self.settings.keyboard_mouse.natural_scroll,
+        );
         if self.settings.hands_free != self.hands_free_ui {
             self.hands_free_ui = self.settings.hands_free;
             for panel in &mut self.panels {
@@ -201,14 +229,17 @@ impl App {
         let head = self.head_pointer.aim(
             input.head_aim.filter(|_| self.hands_free_ui),
             &input.hands,
-            self.pointer.pressed().is_some() || self.panel_drag.is_some(),
+            self.pointer.pressed().is_some()
+                || self.panel_drag.is_some()
+                || self.mouse.is_dragging_panel()
+                || mouse_frame.busy,
             input.dt,
         );
         let anchor = self.anchor(&input);
         let eye = input.head.map(|h| h.0).unwrap_or(anchor.w_axis.truncate());
         self.update_visibility();
         let kb_target = self.keyboard_target();
-        self.panels[KEYBOARD].visible = kb_target.is_some();
+        self.panels[KEYBOARD].visible = self.floating_keyboard_wanted();
         self.place_panels(anchor, kb_target);
         self.panels[WAKE].visible = self.playback.is_some()
             && !self.ui_visible
@@ -219,7 +250,8 @@ impl App {
                 head.is_some() && owner.visible && !hands_free::lists(&owner.ctx).is_empty();
         }
         let mut buzz = Vec::new();
-        let head_hit = self.route_input(&input, anchor, head, &mut buzz);
+        let head_hit = self.route_input(&input, anchor, head, mouse_frame, &km_events, &mut buzz);
+        self.panels[KEYBOARD].visible = self.floating_keyboard_wanted();
         // Faint until the dot is on it.
         self.panels[WAKE].opacity = if head_hit.is_some_and(|(i, _)| i == WAKE) {
             1.0
@@ -563,14 +595,17 @@ impl App {
         self.perf.pose = place_around(anchor, start + py, pp, PERF_DISTANCE, 0.0);
     }
 
-    /// Pointer rays (or with `head`, the head's) to panel events, grips
-    /// moving panels, and controller commands, adding the haptic pulses to
-    /// play to `buzz`; returns the panel and point the head's dot is on.
+    /// Pointer rays (or with `head`, the head's, or the mouse's) to panel
+    /// events, grips moving panels, and controller / keyboard commands, adding
+    /// the haptic pulses to play to `buzz`; returns the panel and point the
+    /// head's dot is on.
     fn route_input(
         &mut self,
         input: &FrameInput,
         anchor: Mat4,
         head: Option<(Vec3, Quat)>,
+        mouse_frame: crate::mouse::MouseFrame,
+        km_events: &[crate::evdev::KmEvent],
         buzz: &mut Vec<(usize, f32, i64)>,
     ) -> Option<(usize, egui::Pos2)> {
         self.pointer.rays_shown = self.any_ui();
@@ -580,13 +615,54 @@ impl App {
             &mut self.scroll_strips,
         ));
         if let Some(head) = head {
+            self.mouse.deactivate();
             let hit = self.pointer.route_head(
                 &mut pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips),
                 head,
                 !pressing,
             );
             self.controller(input, hit.is_some(), false, anchor, buzz);
+            self.keyboard_and_mouse(input, km_events, Vec::new(), hit.is_some(), 0.0, buzz);
             return hit;
+        }
+        if mouse_frame.active {
+            let default_target = if self.panels[MAIN].visible {
+                Some(self.panels[MAIN].pose)
+            } else if self.panels[BAR].visible {
+                Some(self.panels[BAR].pose)
+            } else {
+                None
+            };
+            let ray = self.mouse.ray(anchor, default_target);
+            let routed = self.pointer.route_mouse(
+                &mut pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips),
+                ray,
+                mouse_frame.left_transition,
+                mouse_frame.alt_held,
+                mouse_frame.wheel_lines,
+            );
+            self.move_panel_with_mouse(routed.grab, ray.1, anchor);
+            let over_ui = routed.over_ui || self.mouse.is_dragging_panel();
+            if mouse_frame.busy && over_ui {
+                self.last_activity = Instant::now();
+            }
+            let mut outside_cmds = Vec::new();
+            self.mouse.update_outside_drag(
+                mouse_frame.left_transition,
+                over_ui,
+                self.playback.is_some(),
+                &mut outside_cmds,
+            );
+            self.controller(input, over_ui, false, anchor, buzz);
+            self.keyboard_and_mouse(
+                input,
+                km_events,
+                outside_cmds,
+                over_ui,
+                mouse_frame.raw_wheel_dy,
+                buzz,
+            );
+            return None;
         }
         let routed = self.pointer.route(
             &mut pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips),
@@ -597,14 +673,59 @@ impl App {
         if let Some(hand) = routed.pressed {
             buzz.push((hand, 0.2, 8));
         }
-        self.controller(
-            input,
-            routed.over_ui || self.panel_drag.is_some(),
-            routed.click_outside,
-            anchor,
-            buzz,
-        );
+        let over_ui = routed.over_ui || self.panel_drag.is_some();
+        self.controller(input, over_ui, routed.click_outside, anchor, buzz);
+        self.keyboard_and_mouse(input, km_events, Vec::new(), over_ui, 0.0, buzz);
         None
+    }
+
+    fn move_panel_with_mouse(&mut self, grab: Option<usize>, ray_rot: Quat, anchor: Mat4) {
+        let room = anchor.to_scale_rotation_translation().1;
+        let rotation = |m: Mat4| m.to_scale_rotation_translation().1;
+        let beside_bar = rotation(self.player_anchor(anchor));
+        let flat = self
+            .playback
+            .as_ref()
+            .is_some_and(|p| p.format.projection == Projection::Flat);
+        let under = if flat {
+            rotation(self.picture_anchor(anchor))
+        } else {
+            room
+        };
+        let frame_of = move |panel: usize| match panel {
+            ADJUST => beside_bar,
+            BAR => under,
+            _ => room,
+        };
+        let grab = grab.and_then(|panel| {
+            let target = match panel {
+                KEYBOARD => self
+                    .keyboard_target()
+                    .map(|t| if t == TRACKS { BAR } else { t })?,
+                MAIN | ADJUST | PERF => panel,
+                BAR | TRACKS if self.playback.is_some() => BAR,
+                _ => return None,
+            };
+            let start = match target {
+                MAIN => self.offsets.main,
+                ADJUST => self.offsets.adjust,
+                PERF => self.offsets.perf,
+                _ => self.offsets.bar,
+            };
+            Some((target, start))
+        });
+        let (updated, ended) = self.mouse.update_panel_drag(grab, ray_rot, frame_of);
+        if let Some((panel, to)) = updated {
+            match panel {
+                MAIN => self.offsets.main = to,
+                ADJUST => self.offsets.adjust = to,
+                PERF => self.offsets.perf = to,
+                _ => self.offsets.bar = to,
+            }
+            self.last_activity = Instant::now();
+        } else if ended {
+            self.settings.panel_offsets = self.offsets;
+        }
     }
 
     /// Counts the head's hold on what its dot is on (`hit`), now that the

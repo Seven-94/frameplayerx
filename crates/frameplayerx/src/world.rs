@@ -473,6 +473,7 @@ impl Aim {
 /// pulled trigger tips a controller further than that. This is about two
 /// degrees of the ray (the main panel is about 18 points a degree).
 const CLICK_REACH: f32 = 40.0;
+const MOUSE_CLICK_REACH: f32 = 6.0;
 
 #[derive(Default)]
 pub struct Pointer {
@@ -485,6 +486,10 @@ pub struct Pointer {
     pressed_panel: Option<usize>,
     /// The hand whose trigger made that press: only its let-go ends it.
     pressed_hand: Option<usize>,
+    /// The active press came from a mouse rather than a controller hand.
+    pressed_mouse: bool,
+    /// Panels currently use [`MOUSE_CLICK_REACH`] rather than [`CLICK_REACH`].
+    mouse_reach: bool,
     hovered_panel: Option<usize>,
     /// That panel is display-only.
     hovering_display_only: bool,
@@ -492,6 +497,14 @@ pub struct Pointer {
     /// only then: it's up while you watch, with the rays hidden.
     pub rays_shown: bool,
     pub aims: [Option<Aim>; 2],
+}
+
+/// Result of routing mouse input to panels.
+#[derive(Default, Debug, Clone, Copy)]
+pub struct MouseRouted {
+    pub over_ui: bool,
+    /// `Alt + left press` landed on a panel, to move it.
+    pub grab: Option<usize>,
 }
 
 /// Result of routing controller input to panels.
@@ -535,6 +548,10 @@ impl Pointer {
         (pos, rot): (Vec3, Quat),
         move_dot: bool,
     ) -> Option<(usize, Pos2)> {
+        self.set_mouse_reach(panels, false);
+        if self.pressed_mouse {
+            self.let_go(panels, None);
+        }
         self.aims = [None; 2];
         let hit = Aim::at(panels, pos, rot)
             .hit
@@ -547,11 +564,86 @@ impl Pointer {
         Some((i, point))
     }
 
+    /// Routes the virtual mouse ray, left button and scroll wheel into panel
+    /// events.
+    pub fn route_mouse(
+        &mut self,
+        panels: &mut [&mut Panel],
+        (pos, rot): (Vec3, Quat),
+        left_transition: Option<bool>,
+        alt_held: bool,
+        wheel_lines: egui::Vec2,
+    ) -> MouseRouted {
+        self.set_mouse_reach(panels, true);
+        if self.pressed_hand.is_some() {
+            self.let_go(panels, None);
+        }
+        self.aims = [None; 2];
+        let mut routed = MouseRouted::default();
+        let hit = Aim::at(panels, pos, rot).hit;
+        let display_only = |panels: &[&mut Panel], h: &(usize, f32, Pos2)| panels[h.0].display_only;
+        let hover = hit.filter(|h| self.rays_shown || !display_only(panels, h));
+        self.hover_panel(panels, hover);
+        if let Some((pi, _, point)) = hover {
+            let p = &mut panels[pi];
+            routed.over_ui = !p.display_only;
+            if crate::ui::widgets::list_took_press(&p.ctx) {
+                p.push(Event::PointerMoved(point + egui::Vec2::splat(1e4)));
+            }
+            p.push(Event::PointerMoved(point));
+            if wheel_lines != egui::Vec2::ZERO && !p.display_only {
+                p.push(Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta: wheel_lines,
+                    modifiers: Modifiers::NONE,
+                });
+            }
+        }
+        match left_transition {
+            Some(true) if alt_held && hit.is_some() => {
+                routed.grab = hit.map(|(pi, _, _)| pi);
+            }
+            Some(true) => {
+                if let Some((pi, _, point)) = hit.filter(|h| !display_only(panels, h)) {
+                    panels[pi].push(Event::PointerButton {
+                        pos: point,
+                        button: PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Modifiers::NONE,
+                    });
+                    self.pressed_panel = Some(pi);
+                    self.pressed_mouse = true;
+                }
+            }
+            Some(false) if self.pressed_mouse => {
+                self.let_go(panels, hit);
+            }
+            _ => {}
+        }
+        routed
+    }
+
+    fn set_mouse_reach(&mut self, panels: &mut [&mut Panel], mouse: bool) {
+        if self.mouse_reach == mouse {
+            return;
+        }
+        self.mouse_reach = mouse;
+        let dist = if mouse {
+            MOUSE_CLICK_REACH
+        } else {
+            CLICK_REACH
+        };
+        for p in panels {
+            p.ctx.options_mut(|o| o.input_options.max_click_dist = dist);
+        }
+    }
+
     /// Ends the press on its panel, where `hit` (the pressing hand's ray) is
     /// if that's still on the panel. A press let go off its panel isn't a
     /// click.
     fn let_go(&mut self, panels: &mut [&mut Panel], hit: Option<(usize, f32, Pos2)>) {
         self.pressed_hand = None;
+        self.pressed_mouse = false;
         let Some(pi) = self.pressed_panel.take() else {
             return;
         };
@@ -569,6 +661,10 @@ impl Pointer {
 
     /// Routes the hands' rays and triggers into panel events.
     pub fn route(&mut self, panels: &mut [&mut Panel], hands: &[Hand; 2], dt: f32) -> Routed {
+        self.set_mouse_reach(panels, false);
+        if self.pressed_mouse {
+            self.let_go(panels, None);
+        }
         let mut routed = Routed::default();
         for (i, h) in hands.iter().enumerate() {
             self.aims[i] = h.aim.map(|(pos, rot)| Aim::at(panels, pos, rot));

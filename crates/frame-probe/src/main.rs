@@ -328,5 +328,16 @@ fn render_text(r: &Report) -> String {
         );
     }
     let _ = writeln!(s, "groups: {}", r.system.groups.join(", "));
+    if !r.system.input_devices.is_empty() {
+        let _ = writeln!(s, "\n== Input ==");
+        for d in &r.system.input_devices {
+            let status = if d.readable {
+                "readable".into()
+            } else {
+                d.open_error.clone().unwrap_or_else(|| "denied".into())
+            };
+            let _ = writeln!(s, "{}: {} ({status})", d.node, d.name);
+        }
+    }
     s
 }

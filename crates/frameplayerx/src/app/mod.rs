@@ -60,6 +60,9 @@ pub struct FrameInput {
     pub display_hz: Option<f32>,
     /// The system recentered (the Steam button held) since the last frame.
     pub recentred: bool,
+    /// True while the OpenXR session does not have focus (e.g. SteamVR
+    /// dashboard open); physical keyboard and mouse events are ignored.
+    pub unfocused: bool,
 }
 
 /// A panel or pointer ray for the compositor to draw as its own quad layer,
@@ -221,7 +224,11 @@ pub struct App {
     sub_fonts: Jobs<ui::subtitle_text::SubtitleText>,
     pointer: Pointer,
     head_pointer: hands_free::HeadPointer,
-    /// What the panels last heard of Settings › Controller › Hands-free
+    evdev: Option<crate::evdev::EvdevReader>,
+    injected_km: Vec<crate::evdev::KmEvent>,
+    mouse: crate::mouse::MousePointer,
+    km_controls: crate::mouse::KmControls,
+    /// What the panels last heard of Settings › Controls › Hands-free
     /// navigation.
     hands_free_ui: bool,
     pub playback: Option<Playback>,
@@ -413,6 +420,10 @@ impl App {
             sub_fonts,
             pointer: Pointer::default(),
             head_pointer: hands_free::HeadPointer::default(),
+            evdev: None,
+            injected_km: Vec::new(),
+            mouse: crate::mouse::MousePointer::default(),
+            km_controls: crate::mouse::KmControls::default(),
             hands_free_ui: false,
             playback: None,
             open_seq: 0,
@@ -465,6 +476,20 @@ impl App {
             app.start_check = Some(app.update_check);
         }
         app
+    }
+
+    /// Starts reading physical keyboards and mice from `/dev/input/event*`
+    /// (called in `run_xr`, left off in unit tests and `--preview` so host
+    /// typing never leaks into scripted runs).
+    pub fn enable_evdev(&mut self) {
+        let reader = crate::evdev::EvdevReader::new();
+        self.ui.km_status = reader.status();
+        self.evdev = Some(reader);
+    }
+
+    /// Queues a synthetic keyboard or mouse event (for `--preview` and tests).
+    pub fn push_km(&mut self, event: crate::evdev::KmEvent) {
+        self.injected_km.push(event);
     }
 
     /// Settings › Interface size, on every panel.

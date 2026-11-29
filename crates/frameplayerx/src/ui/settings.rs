@@ -8,7 +8,7 @@ use super::{Action, SettingsTab, View, icons};
 use crate::settings::HapticDeviceConfig;
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 
-fn tabs() -> [(SettingsTab, &'static str, &'static str); 11] {
+fn tabs() -> [(SettingsTab, &'static str, &'static str); 12] {
     [
         (
             SettingsTab::General,
@@ -40,6 +40,11 @@ fn tabs() -> [(SettingsTab, &'static str, &'static str); 11] {
             SettingsTab::Controller,
             icons::GAME_CONTROLLER,
             tr!("settings-controller"),
+        ),
+        (
+            SettingsTab::BluetoothUsb,
+            icons::KEYBOARD,
+            tr!("settings-bluetooth-usb"),
         ),
         (
             SettingsTab::Haptics,
@@ -82,6 +87,8 @@ pub fn settings(ui: &mut egui::Ui, v: &mut View) {
                         }
                         if side_tab(ui, icon, label, v.state.settings_tab == t).clicked() {
                             v.state.settings_tab = t;
+                            v.state.remap_open = None;
+                            v.state.km_listening = None;
                         }
                     }
                 });
@@ -111,6 +118,7 @@ pub fn settings(ui: &mut egui::Ui, v: &mut View) {
                         SettingsTab::Sound => sound(ui, v),
                         SettingsTab::Passthrough => passthrough(ui, v),
                         SettingsTab::Controller => controller(ui, v),
+                        SettingsTab::BluetoothUsb => super::km_settings::keyboard_mouse(ui, v),
                         SettingsTab::Haptics => haptics(ui, v),
                         SettingsTab::Remote => remote(ui, v),
                         SettingsTab::Updates => updates(ui, v),

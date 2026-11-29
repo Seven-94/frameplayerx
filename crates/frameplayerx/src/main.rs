@@ -16,12 +16,15 @@ mod controls;
 mod crash;
 mod downloads;
 mod drives;
+mod evdev;
 mod folder_playback;
 mod hands_free;
 mod image_cache;
 mod jobs;
+mod km_bindings;
 mod libraries;
 mod logger;
+mod mouse;
 mod perf;
 mod pin;
 mod playback;
@@ -436,6 +439,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
     fp_media::set_shared_frames(renderer.reads_decoder_buffers());
     let returning = fp_library::Library::exists_in(&fp_core::dirs::data_dir());
     let mut app = make_app(settings)?;
+    app.enable_evdev();
     app.offer_whats_new(returning);
     app.set_about(vec![
         ("OpenXR runtime".into(), ctx.runtime.clone()),
@@ -533,6 +537,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
                     .filter(|&ns| ns > 0)
                     .map(|ns| 1e9 / ns as f32),
                 recentred,
+                unfocused: !session.is_focused(),
             },
         );
         frames += 1;
