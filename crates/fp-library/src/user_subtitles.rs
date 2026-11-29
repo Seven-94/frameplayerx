@@ -609,6 +609,7 @@ mod tests {
         let tracks = PickedTracks {
             audio: Some(1),
             subtitles: Some(PickedSubtitles::File(original.location())),
+            ..Default::default()
         };
         library.set_tracks(media, &tracks).unwrap();
         library
@@ -693,6 +694,7 @@ mod tests {
         let tracks = PickedTracks {
             audio: None,
             subtitles: Some(PickedSubtitles::File(original.location())),
+            ..Default::default()
         };
         library.set_tracks(media, &tracks).unwrap();
         library
@@ -761,6 +763,7 @@ mod tests {
                 &PickedTracks {
                     audio: Some(2),
                     subtitles: Some(PickedSubtitles::File(attachment.location())),
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -772,7 +775,8 @@ mod tests {
             library.get(media).unwrap().unwrap().tracks,
             PickedTracks {
                 audio: Some(2),
-                subtitles: None
+                subtitles: None,
+                ..Default::default()
             }
         );
         assert!(!path.exists());

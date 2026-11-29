@@ -198,8 +198,8 @@ pub struct MediaRecord {
 }
 
 /// The audio and subtitles picked for a video, which it plays with again
-/// when it opens (while they are still there). What wasn't picked follows
-/// the settings.
+/// when it opens (while they are still there), and how far any of its
+/// tracks is moved in time. What wasn't picked follows the settings.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PickedTracks {
     /// The audio stream, by index.
@@ -207,6 +207,45 @@ pub struct PickedTracks {
     pub audio: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitles: Option<PickedSubtitles>,
+    /// Only the tracks that are moved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timing: Vec<TrackTiming>,
+}
+
+impl PickedTracks {
+    /// Milliseconds `track` plays later (earlier when negative).
+    pub fn delay_ms(&self, track: &TimedTrack) -> i32 {
+        self.timing
+            .iter()
+            .find(|t| t.track == *track)
+            .map_or(0, |t| t.delay_ms)
+    }
+
+    pub fn set_delay_ms(&mut self, track: TimedTrack, delay_ms: i32) {
+        self.timing.retain(|t| t.track != track);
+        if delay_ms != 0 {
+            self.timing.push(TrackTiming { track, delay_ms });
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackTiming {
+    pub track: TimedTrack,
+    pub delay_ms: i32,
+}
+
+/// A track whose timing is kept. Downloaded subtitles keep theirs with
+/// the download instead.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimedTrack {
+    /// An audio stream, by index.
+    Audio(usize),
+    /// An embedded subtitle stream, by index.
+    SubtitleStream(usize),
+    /// A subtitle file, by location.
+    SubtitleFile(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

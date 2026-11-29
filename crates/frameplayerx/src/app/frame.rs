@@ -466,6 +466,10 @@ impl App {
         self.panels[BAR].visible = playing && self.ui_visible && !self.show_browser;
         self.panels[ADJUST].visible = self.panels[BAR].visible && self.ui.adjust_open;
         self.panels[TRACKS].visible = self.panels[BAR].visible && self.ui.tracks_open;
+        // The picker opens on its lists, however it was closed.
+        if !self.ui.tracks_open {
+            self.ui.timing_open = None;
+        }
         self.panels[CLOCK].visible = self.panels[BAR].visible;
         let over_video = playing && !browser;
         let live = self

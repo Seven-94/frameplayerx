@@ -294,6 +294,9 @@ pub enum Action {
     SelectSourceSubtitles(Option<String>),
     /// Shows these subtitles, and keeps them as this video's pick.
     SelectSubtitles(crate::subtitles::Pick),
+    /// Moves the playing audio or the subtitles showing by this many
+    /// milliseconds (later when positive), or back without a step.
+    Timing(crate::playback::TrackKind, Option<i32>),
     SubtitleSearch(subtitle_search::Action),
     /// Plays the file as it is, or transcoded by the server, from where it
     /// is.
@@ -1024,6 +1027,8 @@ pub struct UiState {
     pub adjust_tab: usize,
     /// The audio and subtitles picker shows above the control bar.
     pub tracks_open: bool,
+    /// The picker shows this list's timing in its place.
+    pub timing_open: Option<crate::playback::TrackKind>,
     pub subtitle_search: Option<subtitle_search::Search>,
     pub subtitle_account: subtitle_search::Account,
     /// The last run crashed: asks whether to send a report.
@@ -1130,6 +1135,7 @@ impl Default for UiState {
             adjust_open: false,
             adjust_tab: 0,
             tracks_open: false,
+            timing_open: None,
             subtitle_search: None,
             subtitle_account: Default::default(),
             crash: None,

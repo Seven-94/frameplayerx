@@ -531,6 +531,23 @@ tracks-no-audio = No audio
 tracks-spatial = {" · spatial"}
 # Short: no audio or subtitles.
 tracks-off = Off
+# Short: a button over the audio or subtitle list that shows the playing track's timing (whether it plays earlier or later) in place of the list.
+tracks-timing = Timing
+# How far the playing track is moved: it plays or shows this many seconds later.
+tracks-timing-later = { $seconds } s later
+tracks-timing-earlier = { $seconds } s earlier
+# The playing track isn't moved.
+tracks-timing-none = 0 s
+# On a button: moves the track this many seconds earlier. Keep the minus sign.
+tracks-timing-step-earlier = −{ $seconds } s
+tracks-timing-step-later = +{ $seconds } s
+# Under the buttons on the left, which move the track earlier.
+tracks-timing-earlier-side = Earlier
+tracks-timing-later-side = Later
+# A tooltip on the Timing button while no subtitles show.
+tracks-timing-off = Pick subtitles to change their timing.
+# A tooltip on the Timing button: the media server draws these subtitles into the video it transcodes.
+tracks-timing-in-picture = The server draws these subtitles into the picture, so their timing can't change.
 # Short: a column's title: whether the file plays as it is or the server transcodes it.
 tracks-quality = Quality
 # The file; the server transcodes it when the file can't play.
@@ -1641,9 +1658,6 @@ subtitle-error-rate = Too many requests. Try again in { $seconds } s.
 subtitle-error-service = Could not reach OpenSubtitles. Try again.
 subtitle-error-invalid = This file has no usable subtitles.
 subtitle-error-storage = Could not save or update the subtitle download.
-subtitle-timing = Subtitle timing · { $delay } s
-subtitle-earlier = Earlier
-subtitle-later = Later
 subtitle-remove = Remove download
 subtitle-review = Check timing for this version
 

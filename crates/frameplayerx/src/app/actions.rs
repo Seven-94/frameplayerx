@@ -1,6 +1,7 @@
 //! Carrying out what the interface asks for.
 
 use super::*;
+use crate::playback::{MAX_DELAY_MS, Timing, TrackKind};
 
 impl App {
     pub(crate) fn apply(&mut self, a: Action) {
@@ -160,8 +161,10 @@ impl App {
                         .find(|t| !t.subtitle && t.index == Some(i))
                         .map(|t| t.id.clone());
                     p.save_tracks(&self.services.library);
+                    p.apply_timing();
                 }
             }
+            Action::Timing(kind, step) => self.adjust_timing(kind, step),
             Action::SelectSourceAudio(id) => self.play_source_track(Some(id), None),
             Action::SelectSourceSubtitles(id) => self.play_source_track(None, Some(id)),
             Action::SelectSubtitles(pick) => self.select_subtitles(pick),
@@ -555,6 +558,47 @@ impl App {
             self.apply(Action::SetFormat(Some(f)));
         }
         Some(preset.name)
+    }
+
+    /// Moves the playing audio or the subtitles showing by `step`
+    /// milliseconds, or back to where they were without one, and keeps that
+    /// with the video.
+    fn adjust_timing(&mut self, kind: TrackKind, step: Option<i32>) {
+        let Some(p) = &mut self.playback else { return };
+        let delay_ms = step.map_or(0, |step| {
+            (p.delay_ms(kind) + step).clamp(p.earliest_delay_ms(kind), MAX_DELAY_MS)
+        });
+        match p.timing(kind) {
+            Timing::Kept(track) => {
+                p.picked.set_delay_ms(track, delay_ms);
+                p.save_tracks(&self.services.library);
+            }
+            Timing::Download => {
+                let (Some(media), Some(id)) = (
+                    p.record_id,
+                    p.active_managed_subtitle().map(|s| s.id.clone()),
+                ) else {
+                    return;
+                };
+                match self
+                    .services
+                    .library
+                    .set_subtitle_delay(media, &id, delay_ms)
+                {
+                    Ok(true) => {
+                        if let Some(s) = p.managed_subtitles.iter_mut().find(|s| s.id == id) {
+                            s.delay_ms = delay_ms;
+                        }
+                    }
+                    Ok(false) | Err(_) => {
+                        self.ui.toast(tr!("subtitle-error-storage"));
+                        return;
+                    }
+                }
+            }
+            Timing::InPicture | Timing::Nothing => return,
+        }
+        p.apply_timing();
     }
 
     fn add_bookmark(&mut self) {
