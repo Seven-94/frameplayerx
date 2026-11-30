@@ -48,6 +48,7 @@ pub mod smb;
 #[path = "../tests/common/mod.rs"]
 mod test_server;
 pub mod timeutil;
+mod tls;
 pub mod transcode;
 pub mod urlutil;
 pub mod watch;

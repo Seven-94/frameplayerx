@@ -1,0 +1,9 @@
+{
+  "kind": "fix",
+  "en": "Servers that send an incomplete certificate, such as Plex servers with Let's Encrypt's newest certificates, now connect as they do in a web browser instead of failing with a certificate error.",
+  "de": "Server, die ein unvollständiges Zertifikat senden, etwa Plex-Server mit den neuesten Zertifikaten von Let's Encrypt, verbinden sich jetzt wie in einem Webbrowser, statt mit einem Zertifikatsfehler abzubrechen.",
+  "es": "Los servidores que envían un certificado incompleto, como los servidores Plex con los certificados más recientes de Let's Encrypt, ahora se conectan como en un navegador web en lugar de fallar con un error de certificado.",
+  "fr": "Les serveurs qui envoient un certificat incomplet, comme les serveurs Plex dotés des certificats Let’s Encrypt les plus récents, se connectent désormais comme dans un navigateur web au lieu d’échouer avec une erreur de certificat.",
+  "ja": "Let's Encrypt の最新の証明書を使う Plex サーバーなど、不完全な証明書を送るサーバーにも Web ブラウザーと同じように接続できるようになり、証明書エラーで失敗しなくなりました。",
+  "zh-CN": "发送不完整证书的服务器（例如使用 Let's Encrypt 最新证书的 Plex 服务器）现在会像在网页浏览器中一样正常连接，不再因证书错误而失败。"
+}
