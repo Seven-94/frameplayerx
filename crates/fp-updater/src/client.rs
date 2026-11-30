@@ -19,7 +19,7 @@ use crate::url::{check_download_url, file_name_from_url};
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 const CHUNK: usize = 64 * 1024;
 
-/// Builds the default HTTP agent: rustls with the bundled Mozilla roots,
+/// Builds the default HTTP agent: rustls with the OS certificate store,
 /// proxy from the environment (`HTTPS_PROXY`, `NO_PROXY`), status codes
 /// returned rather than turned into errors, and no response compression so
 /// byte ranges are raw file bytes.
@@ -29,12 +29,16 @@ pub fn default_agent() -> ureq::Agent {
 
 /// Like [`default_agent`] but with an explicit proxy (or none).
 pub fn agent_with_proxy(proxy: Option<ureq::Proxy>) -> ureq::Agent {
+    let tls = ureq::tls::TlsConfig::builder()
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .build();
     ureq::Agent::config_builder()
         .http_status_as_error(false)
         .proxy(proxy)
         .timeout_connect(Some(Duration::from_secs(20)))
         .timeout_recv_response(Some(Duration::from_secs(60)))
         .user_agent(concat!("frameplayerx-updater/", env!("CARGO_PKG_VERSION")))
+        .tls_config(tls)
         .build()
         .new_agent()
 }
