@@ -2922,12 +2922,13 @@ fn timing_view(
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 12.0;
             ui.horizontal(|ui| {
+                let reset = widgets::button_width(ui, None, tr!("adjust-reset"))
+                    + ui.spacing().item_spacing.x;
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.add(
-                        egui::Label::new(text(title, Weight::Regular, 14.0, theme::TEXT_2))
-                            .truncate(),
-                    );
+                    let width = ui.available_width() - reset;
+                    let font = theme::font(Weight::Regular, 14.0);
+                    widgets::title_line(ui, title, font, theme::TEXT_2, width);
                     let color = if delay == 0 {
                         theme::TEXT_3
                     } else {
@@ -3141,10 +3142,11 @@ fn track_list(
 }
 
 /// A row of the picker: the whole row picks its track, and a check marks
-/// the one in use.
+/// the one in use. A title or detail cut short shows whole in a tip.
 pub(super) fn track_row(ui: &mut egui::Ui, title: &str, detail: &str, on: bool) -> egui::Response {
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, TRACK_ROW), Sense::click());
+    let mut cut = false;
     if ui.is_rect_visible(rect) {
         let t = ui
             .ctx()
@@ -3171,6 +3173,7 @@ pub(super) fn track_row(ui: &mut egui::Ui, title: &str, detail: &str, on: bool) 
         let title_g = line(title, theme::font(Weight::Medium, 17.0), theme::TEXT);
         let detail_g = (!detail.is_empty())
             .then(|| line(detail, theme::font(Weight::Regular, 14.0), theme::TEXT_2));
+        cut = title_g.elided || detail_g.as_ref().is_some_and(|g| g.elided);
         let (title_h, detail_h) = (
             title_g.size().y,
             detail_g.as_ref().map_or(0.0, |g| 2.0 + g.size().y),
@@ -3191,7 +3194,11 @@ pub(super) fn track_row(ui: &mut egui::Ui, title: &str, detail: &str, on: bool) 
             );
         }
     }
-    resp
+    match (cut, detail.is_empty()) {
+        (false, _) => resp,
+        (true, true) => resp.tip(title),
+        (true, false) => resp.tip(&format!("{title}\n{detail}")),
+    }
 }
 
 fn haptics_tab(
