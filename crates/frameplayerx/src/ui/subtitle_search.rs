@@ -18,7 +18,6 @@ pub enum Action {
     SignIn,
     SignOut,
     Remove,
-    Delay(Option<i32>),
 }
 
 #[derive(Default)]
@@ -591,33 +590,5 @@ pub fn error_text(error: &Error) -> String {
         Error::InvalidSubtitle => tr!("subtitle-error-invalid").into(),
         Error::Storage => tr!("subtitle-error-storage").into(),
         Error::Cancelled => tr!("common-cancel").into(),
-    }
-}
-
-pub(super) fn timing(ui: &mut egui::Ui, delay: i32, actions: &mut Vec<super::Action>) {
-    ui.label(
-        RichText::new(tr!(
-            "subtitle-timing",
-            delay = format!("{:+.1}", f64::from(delay) / 1000.0)
-        ))
-        .color(theme::TEXT),
-    );
-    ui.horizontal_wrapped(|ui| {
-        for (label, step, enabled) in [
-            (tr!("subtitle-earlier"), Some(-100), delay > -10_000),
-            (tr!("subtitle-later"), Some(100), delay < 10_000),
-            (tr!("adjust-reset"), None, delay != 0),
-        ] {
-            if ui
-                .add_enabled_ui(enabled, |ui| widgets::button(ui, None, label, Kind::Ghost))
-                .inner
-                .clicked()
-            {
-                actions.push(super::Action::SubtitleSearch(Action::Delay(step)));
-            }
-        }
-    });
-    if widgets::button(ui, None, tr!("subtitle-remove"), Kind::Ghost).clicked() {
-        actions.push(super::Action::SubtitleSearch(Action::Remove));
     }
 }

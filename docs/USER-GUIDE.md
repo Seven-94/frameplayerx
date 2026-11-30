@@ -1025,6 +1025,18 @@ track or subtitles next time, while they are still there. Only what you
 picked is kept, so a video whose subtitles you never changed follows
 **Subtitles** above, even after you change it.
 
+When the sound or the subtitles are out of step with the picture, press
+**Timing** over their list. In the list's place it shows how far the
+playing track is moved, with **Reset** and two steps each way, **Earlier**
+and **Later**: 0.05 and 0.5 seconds for audio, 0.1 and 1 second for
+subtitles. Press **Timing** again for the list. A track moves up to 10
+seconds either way, but subtitles inside the video move at most 3.5
+seconds earlier, as only a few seconds of the video are read ahead. Each
+track keeps its own timing with the video, as the picked tracks are kept,
+and **Timing** names how far the playing one is moved. It is greyed while
+no subtitles show, and while a Plex server draws its subtitles into the
+picture.
+
 Subtitles show in any script, with the fonts on the headset: Arabic and
 Hebrew read right to left, and Chinese, Japanese or Korean need a font
 that covers them. If subtitles in a language show nothing or boxes, copy a
@@ -1047,11 +1059,10 @@ the characters it had no font for.
    video file itself. If a result has several files, pick the part you
    want.
 
-Downloads stay on your headset with the video and can be reused offline.
-While a downloaded file is selected, use **Earlier** or **Later** in the
-subtitles panel to shift its timing by 100 milliseconds per press. **Reset**
-returns to the original timing. **Remove download** deletes that file from
-the headset. Clearing watch history keeps downloaded subtitles.
+Downloads stay on your headset with the video and can be reused offline,
+each with its own [timing](#subtitles). While one is selected, **Remove
+download** under **Find subtitles** deletes it from the headset. Clearing
+watch history keeps downloaded subtitles.
 
 Downloads work without an account. To use your account's download
 allowance, press **Sign in** at the top of **Find subtitles**, or go to

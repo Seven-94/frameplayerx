@@ -1,0 +1,9 @@
+{
+  "kind": "fix",
+  "en": "In the audio and subtitles panel, a track or file name too long to fit now shows in full when you point at it.",
+  "de": "Unter Ton und Untertitel wird ein Spur- oder Dateiname, der nicht ganz hineinpasst, jetzt vollständig angezeigt, wenn Sie darauf zeigen.",
+  "es": "En Audio y subtítulos, el nombre de una pista o de un archivo demasiado largo para caber ahora se muestra completo al apuntar a él.",
+  "fr": "Dans Son et sous-titres, un nom de piste ou de fichier trop long pour tenir s’affiche désormais en entier quand vous pointez dessus.",
+  "ja": "「音声と字幕」で、長すぎて収まらないトラック名やファイル名を指すと、全体が表示されるようになりました。",
+  "zh-CN": "在“音频和字幕”中，过长而无法完整显示的音轨名或文件名，现在指向它时会完整显示。"
+}

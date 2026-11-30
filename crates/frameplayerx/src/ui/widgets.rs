@@ -240,6 +240,43 @@ pub fn button(ui: &mut Ui, icon: Option<&str>, label: &str, kind: Kind) -> Respo
     button_sized(ui, icon, label, kind, 48.0)
 }
 
+/// A button's label and icon laid out, the gap between them, the width they
+/// take together, and the button's size.
+struct ButtonLayout {
+    text: std::sync::Arc<egui::Galley>,
+    icon: Option<std::sync::Arc<egui::Galley>>,
+    gap: f32,
+    content: f32,
+    size: Vec2,
+}
+
+fn button_layout(ui: &Ui, icon: Option<&str>, label: &str, height: f32) -> ButtonLayout {
+    let font = theme::font(Weight::SemiBold, (height * 0.375).max(15.0));
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font, Color32::WHITE);
+    let icon = icon.map(|i| {
+        ui.painter()
+            .layout_no_wrap(i.to_string(), theme::icon(height * 0.46), Color32::WHITE)
+    });
+    let pad = height * 0.42;
+    let gap = if label.is_empty() { 0.0 } else { 10.0 };
+    let content = text.size().x + icon.as_ref().map(|g| g.size().x + gap).unwrap_or(0.0);
+    let size = Vec2::new((content + pad * 2.0).max(height), height);
+    ButtonLayout {
+        text,
+        icon,
+        gap,
+        content,
+        size,
+    }
+}
+
+/// How wide [`button`] makes a button.
+pub fn button_width(ui: &Ui, icon: Option<&str>, label: &str) -> f32 {
+    button_layout(ui, icon, label, 48.0).size.x
+}
+
 pub fn button_sized(
     ui: &mut Ui,
     icon: Option<&str>,
@@ -247,18 +284,13 @@ pub fn button_sized(
     kind: Kind,
     height: f32,
 ) -> Response {
-    let font = theme::font(Weight::SemiBold, (height * 0.375).max(15.0));
-    let text = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), font, Color32::WHITE);
-    let icon_g = icon.map(|i| {
-        ui.painter()
-            .layout_no_wrap(i.to_string(), theme::icon(height * 0.46), Color32::WHITE)
-    });
-    let pad = height * 0.42;
-    let gap = if label.is_empty() { 0.0 } else { 10.0 };
-    let content = text.size().x + icon_g.as_ref().map(|g| g.size().x + gap).unwrap_or(0.0);
-    let size = Vec2::new((content + pad * 2.0).max(height), height);
+    let ButtonLayout {
+        text,
+        icon: icon_g,
+        gap,
+        content,
+        size,
+    } = button_layout(ui, icon, label, height);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) && dimensional(ui) && kind != Kind::Ghost {
         let (face, fg) = key_face_kind(ui, &resp, height * 0.25, false, kind);
