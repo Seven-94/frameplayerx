@@ -59,6 +59,13 @@ impl LocalSource {
         }
         std::fs::remove_file(path).map_err(|e| not_found_or_io(e, path))
     }
+
+    /// Scripts and subtitles next to `location` on the headset or a card,
+    /// for an open that carries no source (Home, History, Playlists or CLI).
+    pub fn sidecars_at(location: &str) -> Result<crate::Sidecars> {
+        let video = Entry::new("", location, fp_core::source::EntryKind::Video);
+        sidecars_in(&volumes_for(location), &video)
+    }
 }
 
 /// Where `location` is now.
@@ -96,41 +103,12 @@ impl Source for LocalSource {
     /// Lists a folder, following symbolic links and skipping hidden files
     /// and names that are not valid UTF-8.
     fn list(&self, location: Option<&str>) -> Result<Vec<Entry>> {
-        let dir = path_of(location.unwrap_or(&self.root))?;
-        let read = std::fs::read_dir(&dir).map_err(|e| not_found_or_io(e, &dir))?;
-        let mut out = Vec::new();
-        for item in read {
-            let item = match item {
-                Ok(i) => i,
-                Err(e) => {
-                    log::debug!("skipping unreadable entry in {}: {e}", dir.display());
-                    continue;
-                }
-            };
-            let Some(name) = item.file_name().to_str().map(str::to_string) else {
-                log::debug!("skipping non-UTF-8 name in {}", dir.display());
-                continue;
-            };
-            if name.starts_with('.') {
-                continue;
-            }
-            let path = item.path();
-            // `metadata` follows symlinks; broken links are skipped.
-            let Ok(meta) = std::fs::metadata(&path) else {
-                continue;
-            };
-            let Some(location) = path.to_str().map(|p| volume::stable(p).into_owned()) else {
-                continue;
-            };
-            let modified = meta.modified().ok().map(system_time_to_unix);
-            if meta.is_dir() {
-                out.push(dir_entry(name, location, modified));
-            } else if meta.is_file() {
-                out.push(file_entry(name, location, Some(meta.len()), modified));
-            }
-        }
-        sort_entries(&mut out);
-        Ok(out)
+        let folder = location.unwrap_or(&self.root);
+        list_in(&volumes_for(folder), folder)
+    }
+
+    fn sidecars(&self, video: &Entry) -> Result<crate::Sidecars> {
+        sidecars_in(&volumes_for(&video.location), video)
     }
 
     fn open(&self, location: &str) -> Result<Arc<dyn ByteSource>> {
@@ -161,20 +139,102 @@ impl Source for LocalSource {
     }
 
     fn parent(&self, location: &str) -> Option<String> {
-        match volume::split(location) {
-            // A card's top: the folder it is mounted in.
-            Some((_, "")) => self.parent(volume::resolve(location)?.as_ref()),
-            Some((id, path)) => Some(match path.rsplit_once('/') {
-                Some((up, _)) => format!("{}{id}/{up}", volume::SCHEME),
-                None => format!("{}{id}", volume::SCHEME),
-            }),
-            None => Path::new(location)
-                .parent()
-                .and_then(Path::to_str)
-                .filter(|p| !p.is_empty())
-                .map(str::to_string),
+        parent_in(&volumes_for(location), location)
+    }
+}
+
+/// The mounted cards and drives, when `location` can be on one.
+fn volumes_for(location: &str) -> Vec<volume::Volume> {
+    let path = location.strip_prefix("file://").unwrap_or(location);
+    if path.starts_with(volume::SCHEME) || path.starts_with(volume::REMOVABLE_ROOT) {
+        volume::mounted()
+    } else {
+        Vec::new()
+    }
+}
+
+/// `list` of `folder` with `volumes` mounted.
+fn list_in(volumes: &[volume::Volume], folder: &str) -> Result<Vec<Entry>> {
+    let dir = volume::resolve_in(volumes, folder)
+        .map(|p| PathBuf::from(p.as_ref()))
+        .ok_or(Error::NotInserted)?;
+    let read = std::fs::read_dir(&dir).map_err(|e| not_found_or_io(e, &dir))?;
+    let mut out = Vec::new();
+    for item in read {
+        let item = match item {
+            Ok(i) => i,
+            Err(e) => {
+                log::debug!("skipping unreadable entry in {}: {e}", dir.display());
+                continue;
+            }
+        };
+        let Some(name) = item.file_name().to_str().map(str::to_string) else {
+            log::debug!("skipping non-UTF-8 name in {}", dir.display());
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = item.path();
+        // `metadata` follows symlinks; broken links are skipped.
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        let Some(location) = path
+            .to_str()
+            .map(|p| volume::stable_in(volumes, p).into_owned())
+        else {
+            continue;
+        };
+        let modified = meta.modified().ok().map(system_time_to_unix);
+        if meta.is_dir() {
+            out.push(dir_entry(name, location, modified));
+        } else if meta.is_file() {
+            out.push(file_entry(name, location, Some(meta.len()), modified));
         }
     }
+    sort_entries(&mut out);
+    Ok(out)
+}
+
+/// `parent` with `volumes` mounted.
+fn parent_in(volumes: &[volume::Volume], location: &str) -> Option<String> {
+    match volume::split(location) {
+        // A card's top: the folder it is mounted in.
+        Some((_, "")) => parent_in(volumes, volume::resolve_in(volumes, location)?.as_ref()),
+        Some((id, path)) => Some(match path.rsplit_once('/') {
+            Some((up, _)) => format!("{}{id}/{up}", volume::SCHEME),
+            None => format!("{}{id}", volume::SCHEME),
+        }),
+        None => Path::new(location)
+            .parent()
+            .and_then(Path::to_str)
+            .filter(|p| !p.is_empty())
+            .map(str::to_string),
+    }
+}
+
+/// `sidecars` with `volumes` mounted.
+fn sidecars_in(volumes: &[volume::Volume], video: &Entry) -> Result<crate::Sidecars> {
+    let mut out = crate::Sidecars::from_entry(video);
+    let location = video
+        .location
+        .strip_prefix("file://")
+        .unwrap_or(&video.location);
+    if let Some(parent) = parent_in(volumes, location) {
+        let siblings = list_in(volumes, &parent)?;
+        let path = match volume::split(location) {
+            Some((_, path)) => path,
+            None => location,
+        };
+        let file_name = Path::new(path)
+            .file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .filter(|n| !n.is_empty())
+            .unwrap_or(&video.name);
+        out.merge(crate::match_sidecars(file_name, &siblings));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -317,5 +377,54 @@ mod tests {
             src.delete(clip.to_str().unwrap()),
             Err(Error::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn sidecars_at_finds_files_on_cards_and_local_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let mount = dir.path();
+        let movies = mount.join("Movies");
+        std::fs::create_dir(&movies).unwrap();
+        std::fs::write(movies.join("Clip%20#1.mkv"), b"video").unwrap();
+        std::fs::write(movies.join("Clip%20#1.srt"), b"1").unwrap();
+        std::fs::write(movies.join("Clip%20#1.zh.srt"), b"1").unwrap();
+        std::fs::write(movies.join("Clip%20#1.funscript"), b"{}").unwrap();
+        std::fs::write(mount.join("Top.mp4"), b"video").unwrap();
+        std::fs::write(mount.join("Top.en.srt"), b"1").unwrap();
+
+        let volumes = [volume::Volume {
+            mount: mount.to_path_buf(),
+            device: "/dev/mmcblk0p1".into(),
+            id: Some("AAAA-0001".into()),
+        }];
+        let on_card = |location: &str| {
+            sidecars_in(&volumes, &Entry::new("", location, EntryKind::Video)).unwrap()
+        };
+        let sub = on_card("volume:AAAA-0001/Movies/Clip%20#1.mkv");
+        let sub_locs: Vec<_> = sub
+            .subtitles
+            .iter()
+            .map(|s| (s.location.as_str(), s.language.as_deref()))
+            .collect();
+        assert_eq!(
+            sub_locs,
+            [
+                ("volume:AAAA-0001/Movies/Clip%20#1.srt", None),
+                ("volume:AAAA-0001/Movies/Clip%20#1.zh.srt", Some("zh")),
+            ]
+        );
+        assert_eq!(
+            sub.scripts[0].location,
+            "volume:AAAA-0001/Movies/Clip%20#1.funscript"
+        );
+
+        let top = on_card("volume:AAAA-0001/Top.mp4");
+        assert_eq!(top.subtitles.len(), 1);
+        assert_eq!(top.subtitles[0].location, "volume:AAAA-0001/Top.en.srt");
+
+        let local =
+            LocalSource::sidecars_at(movies.join("Clip%20#1.mkv").to_str().unwrap()).unwrap();
+        assert_eq!(local.subtitles.len(), 2);
+        assert_eq!(local.scripts.len(), 1);
     }
 }

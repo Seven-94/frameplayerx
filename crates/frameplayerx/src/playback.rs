@@ -1077,8 +1077,9 @@ fn detect_format(
 
 /// Haptic script locations (with `with_scripts`) and subtitle files for the
 /// video `name`: from its library record, its entry, then the source's
-/// sidecar files; scripts of a local file not otherwise found are looked for
-/// beside it and in the Interactive folder.
+/// sidecar files (or the video's folder on the headset or a card, when opened
+/// without a source); scripts of a local file not otherwise found are also
+/// looked for in the Interactive folder.
 fn sidecars(
     location: &str,
     name: &str,
@@ -1089,15 +1090,24 @@ fn sidecars(
 ) -> (Vec<String>, Vec<SubtitleFile>) {
     let mut scripts: Vec<String> = record.map(|r| r.scripts.clone()).unwrap_or_default();
     let mut subs = Vec::new();
+    let mut folder_checked = false;
     if let Some(e) = entry {
         scripts.extend(e.scripts.iter().cloned());
         match source.and_then(|src| src.sidecars(e).ok()) {
             Some(side) => {
+                folder_checked = true;
                 scripts.extend(side.scripts.into_iter().map(|s| s.location));
                 subs.extend(side.subtitles);
             }
             None => subs.extend(fp_sources::Sidecars::from_entry(e).subtitles),
         }
+    }
+    if !folder_checked
+        && local_video_path(location).is_some()
+        && let Ok(side) = fp_sources::LocalSource::sidecars_at(location)
+    {
+        scripts.extend(side.scripts.into_iter().map(|s| s.location));
+        subs.extend(side.subtitles);
     }
     // The record knows only where its files are; their names tell the rest.
     if let Some(r) = record {
@@ -1106,15 +1116,16 @@ fn sidecars(
     if !with_scripts {
         scripts.clear();
     } else if scripts.is_empty()
-        && let Some(path) = fp_core::volume::resolve(location).filter(|p| p.starts_with('/'))
+        && let Some(path) = local_video_path(location)
     {
         let dirs = vec![fp_core::dirs::interactive_dir()];
-        scripts = fp_haptics::funscript::find_scripts(std::path::Path::new(path.as_ref()), &dirs)
+        scripts = fp_haptics::funscript::find_scripts(&path, &dirs)
             .into_iter()
             .map(|(_, p)| p.display().to_string())
             .collect();
     }
-    scripts.dedup();
+    let mut seen_scripts = std::collections::HashSet::new();
+    scripts.retain(|s| seen_scripts.insert(s.clone()));
     let mut seen = std::collections::HashSet::new();
     subs.retain(|s| seen.insert(s.location.clone()));
     (scripts, subs)
@@ -3231,5 +3242,135 @@ mod tests {
         assert_eq!(damage_skip_step(&mut seen, true, 2), (true, false));
         assert_eq!(damage_skip_step(&mut seen, false, 2), (false, true));
         assert_eq!(seen, 2);
+    }
+
+    #[test]
+    fn folder_browsed_video_keeps_sidecar_subtitles_when_opened_from_home_or_history() {
+        use fp_library::PickedSubtitles;
+
+        let dir =
+            std::env::temp_dir().join(format!("fp-playback-history-subs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fp-media/tests/data");
+        std::fs::copy(data.join("h264_aac_180_LR.mp4"), dir.join("Film.mp4")).unwrap();
+        std::fs::write(
+            dir.join("Film.srt"),
+            "1\n00:00:00,000 --> 00:00:03,000\nBeside video\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("Film.ja.srt"),
+            "1\n00:00:00,000 --> 00:00:01,000\nFirst ja\n\n\
+             2\n00:00:01,000 --> 00:00:03,000\nSecond ja\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("Film.funscript"),
+            r#"{"actions":[{"at":0,"pos":0},{"at":1000,"pos":100}]}"#,
+        )
+        .unwrap();
+
+        let source = Arc::new(fp_sources::LocalSource::new(&fp_sources::LocalConfig {
+            id: crate::services::REMOVABLE_SOURCE.into(),
+            name: "microSD and USB drives".into(),
+            root: dir.clone(),
+        }));
+        let opener = Opener::new();
+        opener.insert_source(source.clone());
+        let listed = source.list(None).unwrap();
+        let entry = listed
+            .into_iter()
+            .find(|e| e.kind == EntryKind::Video)
+            .unwrap();
+        assert!(
+            entry.subtitles.is_empty(),
+            "folder listings carry no sidecars"
+        );
+
+        let library = Library::open_in_memory().unwrap();
+        let settings = Settings {
+            hardware_decoding: false,
+            haptics_enabled: true,
+            resume: false,
+            ..Default::default()
+        };
+        let reports = Reports::start();
+
+        let wait_frame = |pb: &Playback| {
+            let until = Instant::now() + Duration::from_secs(5);
+            while pb.player.current_frame().is_none() {
+                assert!(Instant::now() < until, "{:?}", pb.player.error());
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+
+        // 1. Open from folder browser (like browsing a microSD card).
+        let browse_req = OpenRequest {
+            location: entry.location.clone(),
+            source_id: Some(crate::services::REMOVABLE_SOURCE.into()),
+            entry: Some(entry),
+            start_at: Some(0.5),
+            paused: true,
+            ..Default::default()
+        };
+        let opened = open(browse_req, &opener, &library, &settings, &reports).unwrap();
+        assert_eq!(opened.scripts.len(), 1);
+        let pb = opened.playback;
+        wait_frame(&pb);
+        assert_eq!(pb.subtitle_files.len(), 2);
+        assert_eq!(pb.player.subtitles()[0].text, "Beside video");
+        pb.close(&library);
+        assert!(wait_closed(Duration::from_secs(5)));
+
+        let record = library
+            .search(&fp_library::Query {
+                watched_only: true,
+                ..Default::default()
+            })
+            .unwrap()
+            .remove(0);
+        assert!(
+            record.subtitles.is_empty(),
+            "folder opens do not populate scan sidecars in media.subtitles"
+        );
+
+        // 2. Reopen from Home / History without an explicit pick: automatic
+        //    sidecar detection still finds Film.srt.
+        let mut from_history = crate::ui::library::request(&record);
+        assert!(from_history.entry.is_none() && from_history.source_id.is_none());
+        from_history.start_at = Some(0.5);
+        from_history.paused = true;
+        let opened = open(from_history, &opener, &library, &settings, &reports).unwrap();
+        assert_eq!(opened.scripts.len(), 1);
+        let mut pb = opened.playback;
+        wait_frame(&pb);
+        assert_eq!(pb.subtitle_files.len(), 2);
+        assert_eq!(pb.player.subtitles()[0].text, "Beside video");
+
+        // 3. Pick Film.ja.srt, then reopen from Home / History again: the saved
+        //    subtitle file choice is restored.
+        let ja_loc = dir.join("Film.ja.srt").to_string_lossy().into_owned();
+        pb.picked.subtitles = Some(PickedSubtitles::File(ja_loc.clone()));
+        pb.save_tracks(&library);
+        pb.close(&library);
+        assert!(wait_closed(Duration::from_secs(5)));
+
+        let record = library.continue_watching(10).unwrap().remove(0);
+        let mut from_home = crate::ui::library::request(&record);
+        from_home.start_at = Some(1.2);
+        from_home.paused = true;
+        let pb = open(from_home, &opener, &library, &settings, &reports)
+            .unwrap()
+            .playback;
+        wait_frame(&pb);
+        assert_eq!(
+            pb.active_subtitle_file
+                .map(|i| pb.subtitle_files[i].location.as_str()),
+            Some(ja_loc.as_str())
+        );
+        assert_eq!(pb.player.subtitles()[0].text, "Second ja");
+        pb.close(&library);
+        assert!(wait_closed(Duration::from_secs(5)));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
