@@ -13,6 +13,7 @@ pub mod feeds;
 pub mod folders;
 pub mod icons;
 pub mod keyboard;
+pub mod km_settings;
 pub mod library;
 pub mod local;
 pub mod page;
@@ -493,6 +494,8 @@ pub enum SettingsTab {
     Sound,
     Passthrough,
     Controller,
+    /// Keyboards, mice, trackpads and media remotes.
+    BluetoothUsb,
     Haptics,
     Remote,
     Updates,
@@ -968,6 +971,11 @@ pub struct UiState {
     pub remap_open: Option<RemapSlot>,
     /// Settings > Controller shows what the buttons do with the grip held.
     pub remap_grip: bool,
+    /// The Settings › Bluetooth and USB action waiting for a key or mouse
+    /// button.
+    pub km_listening: Option<crate::km_bindings::KeyAction>,
+    /// Connected keyboards and mice as last polled.
+    pub km_status: crate::evdev::DeviceStatus,
     /// The subtitle languages are listed in Settings › Sound and subtitles.
     pub languages_open: bool,
     /// The interface's languages are listed in Settings › General.
@@ -1101,6 +1109,8 @@ impl Default for UiState {
             settings_tab: SettingsTab::General,
             remap_open: None,
             remap_grip: false,
+            km_listening: None,
+            km_status: Default::default(),
             languages_open: false,
             interface_languages_open: false,
             history: LibraryGrid::history(),
@@ -1169,6 +1179,7 @@ impl UiState {
         self.picking = None;
         self.pin_form = None;
         self.diagnostics = None;
+        self.km_listening = None;
         if self.screen == s {
             self.close_details_on(s);
             match s {

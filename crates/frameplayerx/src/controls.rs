@@ -86,20 +86,20 @@ pub struct Context {
 }
 
 /// How fast a thumbstick tilts or turns the picture, in degrees a second.
-const PITCH_SPEED: f32 = 30.0;
-const YAW_SPEED: f32 = 45.0;
+pub(crate) const PITCH_SPEED: f32 = 30.0;
+pub(crate) const YAW_SPEED: f32 = 45.0;
 /// How fast a thumbstick raises or lowers the viewer, metres a second.
-const HEIGHT_SPEED: f32 = 0.4;
+pub(crate) const HEIGHT_SPEED: f32 = 0.4;
 /// Volume change a second at full stick.
-const VOLUME_SPEED: f32 = 0.6;
+pub(crate) const VOLUME_SPEED: f32 = 0.6;
 pub(crate) const GRIP: f32 = 0.7;
 const TRIGGER: f32 = 0.7;
 const STICK: f32 = 0.75;
 const STICK_RELEASE: f32 = 0.35;
 /// Stick deflection before a continuous action (tilt, volume...) starts.
 const STICK_HOLD: f32 = 0.5;
-const REPEAT_DELAY: f32 = 0.5;
-const REPEAT_EVERY: f32 = 0.35;
+pub(crate) const REPEAT_DELAY: f32 = 0.5;
+pub(crate) const REPEAT_EVERY: f32 = 0.35;
 
 #[derive(Clone, Copy, Debug)]
 struct Drag {

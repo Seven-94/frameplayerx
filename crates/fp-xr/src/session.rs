@@ -595,6 +595,12 @@ impl XrSession {
     pub fn bindings(&self) -> &[crate::BoundProfile] {
         &self.actions.bound
     }
+
+    /// Whether the session currently owns input focus (false while the SteamVR
+    /// dashboard or another system overlay is up).
+    pub fn is_focused(&self) -> bool {
+        self.state == xr::SessionState::FOCUSED
+    }
 }
 
 /// The eye pictures' size for `resolution` pixels across: the runtime's

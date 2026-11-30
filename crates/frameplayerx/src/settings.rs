@@ -213,6 +213,8 @@ pub struct Settings {
     pub perf_overlay: bool,
     /// What the controller buttons and thumbsticks do.
     pub controls: crate::bindings::Bindings,
+    /// Mouse preferences and custom keyboard/mouse bindings.
+    pub keyboard_mouse: crate::km_bindings::KeyboardMouseSettings,
     /// Where the library and adjust panels were moved to: yaw and pitch in
     /// degrees from their usual places (left and up positive).
     pub panel_offsets: PanelOffsets,
@@ -375,6 +377,7 @@ impl Default for Settings {
             remaining_time: false,
             perf_overlay: false,
             controls: crate::bindings::Bindings::default(),
+            keyboard_mouse: crate::km_bindings::KeyboardMouseSettings::default(),
             panel_offsets: PanelOffsets::default(),
             browse_sort: fp_sources::EntrySort::default(),
             source_pins: Default::default(),
@@ -480,6 +483,10 @@ impl Settings {
                     s.hands_free_hold_secs = s
                         .hands_free_hold_secs
                         .clamp(*HANDS_FREE_HOLD_SECS.start(), *HANDS_FREE_HOLD_SECS.end());
+                    s.keyboard_mouse.pointer_speed = s.keyboard_mouse.pointer_speed.clamp(
+                        *crate::km_bindings::POINTER_SPEED_RANGE.start(),
+                        *crate::km_bindings::POINTER_SPEED_RANGE.end(),
+                    );
                     s.house_lights.playing = s.house_lights.playing.clamp(0.0, 1.0);
                     s.house_lights.dim_secs = s
                         .house_lights

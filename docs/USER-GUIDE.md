@@ -1366,12 +1366,63 @@ controller's thumbstick **↑↓ Up / down** (or **Grip + ↑↓**) to Zoom. The
 trigger, grip + trigger drags, both grips, menu paging and slider steps
 are fixed.
 
+### Bluetooth and USB devices
+
+Pair a Bluetooth keyboard, mouse, trackpad or media remote in **Steam
+Settings › Bluetooth** (USB keyboards and wireless dongles work too).
+FramePlayerX picks it up right away, even if it connects or wakes from
+sleep while a video is playing.
+
+**Settings › Bluetooth and USB** shows what is connected, sets
+the mouse's **Pointer speed**, **Scroll wheel over video** (**Volume** to
+begin with, or **Zoom**, **Seek** or **Nothing**; pointing at a menu always
+scrolls that menu) and **Natural scrolling**, and lets you change any
+shortcut: press **Add key** beside an action, then press a key (with Shift,
+Ctrl or Alt if you like) or a mouse button; press a chip's **×** to remove
+it, or **Reset to defaults** to put them all back.
+
+To begin with:
+
+| Shortcut | What it does |
+|---|---|
+| `Space`, `K` or Media Play | Play / pause |
+| `←` / `→`, or `J` / `L` | Seek back / forward (uses Thumbstick seek; hold to repeat) |
+| `Shift + ←` / `Shift + →`, or `,` / `.` | Back / forward 1 minute |
+| `<` / `>` (`Shift + ,` / `Shift + .`) | Slower / faster playback (`0.5×` to `2×`) |
+| `P` / `N`, or Media Previous / Next | Previous / next video |
+| `[` / `]`, or `PgUp` / `PgDn` | Previous / next chapter or bookmark |
+| `B` | Bookmark where you are |
+| `↑` / `↓` | Volume up / down |
+| `M` | Mute |
+| `C` | Subtitles on / off |
+| `T` | Audio and subtitles panel |
+| `Esc`, `Backspace`, Right click or Mouse back | Back |
+| `Tab` or `Home` | Browse |
+| `H` or Middle click | Show or hide the controls |
+| `E` | Adjust panel |
+| `X` | Show your room |
+| `F` | Screen follows you |
+| `R` | Recenter |
+| `Z` or `0` | Reset the picture |
+| `Q` | Next preset |
+| `W` / `S` and `A` / `D` | Tilt and turn the picture |
+| `=` / `-` | Zoom in / out |
+| `Shift + ↑` / `Shift + ↓` | Raise or lower yourself |
+| Mouse left click | Click; on empty space, show or hide the controls; drag on empty space to move the picture |
+| `Alt + left drag` | Drag a panel to move it |
+
+Moving or clicking a VR controller switches back to that controller's ray at
+once; nudging the mouse brings the mouse dot back.
+
 ### Typing
 
 Text fields bring up a keyboard below the panel you type in; **#+=**
 switches it to symbols (`! # $ % ( ) [ ] { }` and the rest) and **abc**
-back. You can also type on your phone through the
-[web remote](#remote-control).
+back. While a Bluetooth or USB keyboard is connected, the floating keyboard
+stays hidden and typing goes straight into the field, without setting off
+single-key playback shortcuts. It types in the layout chosen in Desktop
+Mode, dead keys included (´ then e types é), and `Esc` leaves the field.
+You can also type on your phone through the [web remote](#remote-control).
 
 ### Hands-free navigation
 

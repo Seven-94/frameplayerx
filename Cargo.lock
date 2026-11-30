@@ -1390,6 +1390,7 @@ dependencies = [
  "i18n-embed-fl",
  "image",
  "libc",
+ "libloading",
  "log",
  "ring",
  "rust-embed",
