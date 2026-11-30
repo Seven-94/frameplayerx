@@ -302,10 +302,34 @@ jobs:
             fi
           done
 
-  # The PC-side installer, for each desktop OS.
-  installer:
+  # The PC-side installers come from the cache, as the FFmpeg builds do,
+  # until something they're built from changes; then the installer job
+  # builds and tests them on each desktop OS. That spares most runs the wait
+  # for one of GitHub's few macOS runners. The cache is full, so GitHub
+  # drops whatever was used least recently: restoring them, not only looking,
+  # keeps them in. A run that finds them gone builds them again.
+  installer-cache:
     if: needs.version.outputs.checks == 'true'
     needs: [version]
+    runs-on: ubuntu-24.04
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      hit: ${{ steps.cached.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: What the installers are built from
+        id: key
+        run: echo "key=installers-${{ hashFiles('crates/frameplayerx-install/**', 'crates/fp-updater/**', 'Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.github/workflows/ci.yml') }}" >> "$GITHUB_OUTPUT"
+      - name: Look for the installers
+        id: cached
+        uses: actions/cache/restore@v6
+        with:
+          path: installers
+          key: ${{ steps.key.outputs.key }}
+
+  installer:
+    if: needs.installer-cache.outputs.hit != 'true'
+    needs: [installer-cache]
     strategy:
       matrix:
         include:
@@ -344,9 +368,33 @@ jobs:
           name: ${{ matrix.name }}
           path: out/
 
+  # Not from a pull request: a cache saved there serves only that pull
+  # request.
+  installer-save:
+    if: github.event_name != 'pull_request'
+    needs: [installer-cache, installer]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: frameplayerx-install-*
+          path: installers
+          merge-multiple: true
+      - uses: actions/cache/save@v6
+        with:
+          path: installers
+          key: ${{ needs.installer-cache.outputs.key }}
+
+  # The installers come from the cache whether or not this run built them.
   release:
-    if: needs.version.outputs.is_release == 'true'
-    needs: [version, check, installer]
+    if: >-
+      !cancelled()
+      && needs.version.outputs.is_release == 'true'
+      && needs.check.result == 'success'
+      && needs.installer-cache.result == 'success'
+      && needs.installer.result != 'failure'
+      && needs.installer-save.result != 'failure'
+    needs: [version, check, installer-cache, installer, installer-save]
     runs-on: ubuntu-24.04
     # One at a time, so two runs can't publish the same version.
     concurrency: release
@@ -363,11 +411,11 @@ jobs:
         with:
           name: frameplayerx-aarch64
           path: dist
-      - uses: actions/download-artifact@v8
+      - uses: actions/cache/restore@v6
         with:
-          pattern: frameplayerx-install-*
-          path: dist
-          merge-multiple: true
+          path: installers
+          key: ${{ needs.installer-cache.outputs.key }}
+          fail-on-cache-miss: true
       - uses: actions/checkout@v7
         with:
           path: src
@@ -433,7 +481,7 @@ jobs:
         id: publish
         run: |
           files=(dist/frameplayerx-*.zip dist/manifest.json dist/manifest.json.sig
-            dist/frameplayerx.json dist/frameplayerx-install-*
+            dist/frameplayerx.json installers/frameplayerx-install-*
             src/tools/frame-desktop-install/frameplayerx-desktop-install.py
             src/tools/frame-desktop-install/Install-FramePlayerX.desktop
             src/tools/frame-desktop-install/Uninstall-FramePlayerX.desktop)
