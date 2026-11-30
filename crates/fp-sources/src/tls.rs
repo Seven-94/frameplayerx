@@ -166,13 +166,8 @@ fn build_config(insecure: bool) -> Option<Arc<ClientConfig>> {
 }
 
 fn system_roots() -> RootCertStore {
-    let found = rustls_native_certs::load_native_certs();
-    for error in &found.errors {
-        log::warn!("reading the system's trusted certificates: {error}");
-    }
     let mut roots = RootCertStore::empty();
-    let (added, ignored) = roots.add_parsable_certificates(found.certs);
-    log::debug!("{added} trusted certificates from the system, {ignored} unreadable");
+    roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
     roots
 }
 
