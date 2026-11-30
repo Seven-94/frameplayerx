@@ -12,7 +12,8 @@
 //!   [`std::io::ErrorKind::Unsupported`].
 //! - A server that stops sending fails the read after the read timeout,
 //!   however long a stream has been running.
-//! - TLS is rustls with the ring provider and webpki roots.
+//! - TLS is rustls with the ring provider, checking certificates against
+//!   the ones the system trusts.
 
 use crate::cache::{CacheOptions, CacheStats, CachedSource, RangeBody, RangeFetch};
 use crate::config::Credentials;
@@ -28,9 +29,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use ureq::http;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
-use ureq::unversioned::transport::{
-    Buffers, ConnectionDetails, Connector, DefaultConnector, NextTimeout, Transport,
-};
+use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, NextTimeout, Transport};
 
 /// Connection, retry and caching settings.
 #[derive(Clone, Debug)]
@@ -153,9 +152,6 @@ fn agent(opts: &HttpOptions) -> ureq::Agent {
 }
 
 fn agent_redirects(opts: &HttpOptions, follow_redirects: bool) -> ureq::Agent {
-    let tls = ureq::tls::TlsConfig::builder()
-        .disable_verification(opts.insecure_tls)
-        .build();
     let config = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .allow_non_standard_methods(true)
@@ -163,15 +159,14 @@ fn agent_redirects(opts: &HttpOptions, follow_redirects: bool) -> ureq::Agent {
         .timeout_recv_response(Some(opts.read_timeout))
         .timeout_recv_body(Some(opts.read_timeout))
         .max_idle_connections_per_host(4)
-        .user_agent(opts.user_agent.as_str())
-        .tls_config(tls);
+        .user_agent(opts.user_agent.as_str());
     let config = if follow_redirects {
         config
     } else {
         config.max_redirects(0)
     }
     .build();
-    let connector = DefaultConnector::new().chain(StallLimit(opts.read_timeout));
+    let connector = crate::tls::connector(opts.insecure_tls).chain(StallLimit(opts.read_timeout));
     ureq::Agent::with_parts(config, connector, DefaultResolver::default())
 }
 
@@ -557,7 +552,7 @@ impl HttpClient {
             fallback: fallback.clone(),
         };
         let connector = AddressFallbackConnector {
-            inner: DefaultConnector::new(),
+            inner: crate::tls::connector(self.opts.insecure_tls),
             fallback,
         }
         .chain(StallLimit(self.opts.read_timeout));

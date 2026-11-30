@@ -19,7 +19,7 @@ thiserror.workspace = true
 # Buttplug / Intiface: plain ws:// (Intiface runs on the same machine or LAN).
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 # The Handy cloud API (HTTPS).
-ureq = { workspace = true, features = ["rustls"] }
+ureq = { workspace = true, features = ["rustls", "platform-verifier"] }
 
 [dev-dependencies]
 tiny_http.workspace = true

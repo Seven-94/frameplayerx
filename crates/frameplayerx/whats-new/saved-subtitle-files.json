@@ -1,0 +1,9 @@
+{
+  "kind": "fix",
+  "en": "Videos opened from a folder on the headset, a microSD card or a USB drive now keep their subtitle files when you play them again from Home, Watch history or a playlist.",
+  "de": "Videos, die aus einem Ordner auf dem Headset, einer microSD-Karte oder einem USB-Laufwerk geöffnet wurden, behalten jetzt ihre Untertiteldateien, wenn Sie sie erneut über Start, Verlauf oder eine Playlist abspielen.",
+  "es": "Los vídeos abiertos desde una carpeta del visor, una tarjeta microSD o una unidad USB ahora conservan sus archivos de subtítulos al volver a reproducirlos desde Inicio, Historial o una playlist.",
+  "fr": "Les vidéos ouvertes depuis un dossier sur le casque, une carte microSD ou une clé USB conservent désormais leurs fichiers de sous-titres lorsque vous les relancez depuis Accueil, Historique ou une playlist.",
+  "ja": "ヘッドセット内のフォルダ、microSD カード、または USB ドライブから開いた動画を、ホーム、視聴履歴、またはプレイリストからもう一度再生したときにも字幕ファイルが維持されるようになりました。",
+  "zh-CN": "从头显文件夹、microSD 卡或 U 盘打开的视频，现在从主页、观看记录或播放列表再次播放时仍会保留其字幕文件。"
+}

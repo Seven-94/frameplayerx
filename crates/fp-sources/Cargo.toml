@@ -26,6 +26,10 @@ log.workspace = true
 percent-encoding = "2.3"
 quick-xml = "0.42"
 ring = "0.17"
+# TLS for sources is ours (see src/tls.rs), checked against the system's
+# trusted certificates.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -42,7 +46,6 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "time"], optional
 [dev-dependencies]
 # An in-memory NFSv3 server for the NFS source's tests.
 nfs3_server = { version = "0.11.1", features = ["memfs"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tempfile.workspace = true
 tiny_http.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "net"] }

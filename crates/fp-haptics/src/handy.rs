@@ -161,9 +161,13 @@ fn check(status: u16, body: &str) -> Result<Value> {
 
 impl Api {
     fn new(config: &HandyConfig) -> Api {
+        let tls = ureq::tls::TlsConfig::builder()
+            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+            .build();
         let mut b = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_millis(config.timeout_ms.max(100))))
-            .http_status_as_error(false);
+            .http_status_as_error(false)
+            .tls_config(tls);
         if !config.use_system_proxy {
             b = b.proxy(None);
         }
