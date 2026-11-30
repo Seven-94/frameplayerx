@@ -755,7 +755,11 @@ headset and copies the text and JSON reports into `probe-reports/`.
    only when something it's built from changes: its crate, `fp-updater`,
    `Cargo.lock`, `Cargo.toml`, `rust-toolchain.toml` or `ci.yml`. Otherwise
    CI takes all three from its cache, as it does the FFmpeg builds, so a
-   release doesn't wait for one of GitHub's few macOS runners.
+   release doesn't wait for one of GitHub's few macOS runners. Of pull
+   requests only `beta`'s into `main` builds them, as it stays open a while
+   before a release; for the others the workspace tests cover the installer
+   on Linux, and the next push to `main` or release run builds it for every
+   PC.
 
 CI runs only GitHub's own Actions. Dependabot opens one pull request a
 month with the crates' compatible updates (`Cargo.lock` only, within what
