@@ -1064,6 +1064,7 @@ impl Sim {
                     }],
                     title: name,
                     from_row: true,
+                    play: None,
                 });
                 self.app.repaint_all();
                 self.run_frames(3)?;
@@ -1235,6 +1236,7 @@ impl Sim {
                     reqs,
                     title,
                     from_row: false,
+                    play: None,
                 });
                 self.app.repaint_all();
                 self.run_frames(3)?;

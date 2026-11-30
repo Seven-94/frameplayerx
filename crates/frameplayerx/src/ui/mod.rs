@@ -225,12 +225,15 @@ pub enum Action {
     Open(OpenRequest),
     /// Makes the list Up next and plays it from `.1` (Play all, a playlist).
     PlayAll(Vec<OpenRequest>, usize),
-    /// Lists the current folder and its subfolders before starting playback.
+    /// Lists the current folder and its subfolders before starting playback;
+    /// with `from`, plays that video at once and makes what's found Up next
+    /// around it.
     FolderPlayAll {
         source: String,
         location: Option<String>,
         sort: fp_sources::EntrySort,
         filter: String,
+        from: Option<OpenRequest>,
     },
     CancelFolderPlayAll,
     PlayFoundFolderVideos,
@@ -961,6 +964,9 @@ pub struct Picking {
     /// Opened from a folder row's ⋯: the page is the video's, and offers
     /// Download and Delete file too.
     pub from_row: bool,
+    /// What Play does in place of playing the video alone: a folder row's
+    /// Play follows the folder's Queue all, as opening the row does.
+    pub play: Option<Action>,
 }
 
 /// View-local UI state.

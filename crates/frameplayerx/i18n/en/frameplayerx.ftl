@@ -709,7 +709,7 @@ source-parallel-downloads = Parallel downloads
 source-parallel-downloads-play-desc = While a video plays, downloads several parts of it at once over separate connections, like a download manager. This helps if the server limits the speed of each connection. If it doesn't, it may gain nothing, and a server on hard drives can get slower. Downloading a video to the headset always does this.
 # A switch on a folder source's form, with the number beside it and the description below.
 source-play-all-limit = Limit videos from subfolders
-source-play-all-limit-desc = The most videos Play all takes when it includes subfolders. Off, it takes them all, and Cancel stops it.
+source-play-all-limit-desc = The most videos taken from subfolders, by Play all or by Queue all with Include subfolders. Off, it takes them all, and Cancel stops it.
 source-play-all-limit-invalid = Enter a whole number greater than zero for the video limit.
 source-passwords-note = Passwords are stored on this device only, in a file only you can read.
 quick-connect-code = Pairing code
@@ -1210,8 +1210,10 @@ sort-largest = Largest
 sort-smallest = Smallest
 folders-empty = No videos or folders here.
 folders-no-match = Nothing here matches.
-# Short: a chip beside Play all in a folder.
+# Short: a chip beside Queue all in a folder.
 folders-play-all-subfolders = Include subfolders
+folders-queue-all = Queue all
+folders-queue-all-tip = On: opening a video puts this folder's videos in Up next, playing from it, so ⏮ and ⏭ step through them and Autoplay plays on. Off: a video plays alone. Kept for each source.
 folders-play-all-scanning = Looking for videos in subfolders…
 folders-play-all-waiting = Waiting for the previous folder listing to finish
 folders-play-all-unavailable = Some subfolders couldn’t be listed.

@@ -39,39 +39,44 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
         .filter(|e| e.kind == EntryKind::Video)
         .collect();
     let has_subfolders = b.entries.iter().any(|e| e.kind == EntryKind::Directory);
+    let has_videos = b.entries.iter().any(|e| e.kind == EntryKind::Video);
+    let queue_all = v.settings.queue_all(&b.source);
     let (mut refresh, mut play_all) = (false, false);
     let back = page::trail_header(ui, trail, None, |ui| {
         refresh = widgets::icon_button(ui, icons::ARROWS_CLOCKWISE, 44.0, false)
             .tip(tr!("feed-refresh"))
             .clicked();
-        if v.folder_play_all.is_none()
-            && !b.loading
-            && b.error.is_none()
-            && (has_subfolders || !videos.is_empty())
-        {
-            let can_play = !videos.is_empty() || (b.include_subfolders && has_subfolders);
-            play_all = ui
-                .add_enabled_ui(can_play, |ui| {
-                    widgets::button_sized(
+        if v.folder_play_all.is_none() && !b.loading && b.error.is_none() {
+            // Opening a video plays on through the folder with Queue all on,
+            // so only a folder with nothing to open needs Play all.
+            if has_videos {
+                if widgets::chip_icon(ui, Some(icons::QUEUE), tr!("folders-queue-all"), queue_all)
+                    .tip(tr!("folders-queue-all-tip"))
+                    .clicked()
+                {
+                    v.settings.set_queue_all(&b.source, !queue_all);
+                }
+                if queue_all
+                    && has_subfolders
+                    && widgets::chip_icon(
                         ui,
-                        Some(icons::PLAY),
-                        tr!("common-play-all"),
-                        Kind::Secondary,
-                        44.0,
+                        Some(icons::FOLDERS),
+                        tr!("folders-play-all-subfolders"),
+                        b.include_subfolders,
                     )
-                })
-                .inner
-                .clicked();
-            if has_subfolders
-                && widgets::chip_icon(
+                    .clicked()
+                {
+                    b.include_subfolders = !b.include_subfolders;
+                }
+            } else if has_subfolders {
+                play_all = widgets::button_sized(
                     ui,
-                    Some(icons::FOLDERS),
-                    tr!("folders-play-all-subfolders"),
-                    b.include_subfolders,
+                    Some(icons::PLAY),
+                    tr!("common-play-all"),
+                    Kind::Secondary,
+                    44.0,
                 )
-                .clicked()
-            {
-                b.include_subfolders = !b.include_subfolders;
+                .clicked();
             }
         }
     });
@@ -119,17 +124,29 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
             })
             .collect()
     };
+    let sort = v.settings.browse_sort;
+    let below = |from: Option<OpenRequest>| Action::FolderPlayAll {
+        source: b.source.clone(),
+        location: b.location.clone(),
+        sort,
+        filter: b.filter.clone(),
+        from,
+    };
+    // What opening `e` does, worked out only for the row opened.
+    let play = |e: &Entry| -> Option<Action> {
+        let req = queue(&[e]).pop()?;
+        let at = videos
+            .iter()
+            .position(|x| x.location == e.location)
+            .filter(|_| queue_all);
+        Some(match at {
+            None => Action::Open(req),
+            Some(_) if b.include_subfolders && has_subfolders => below(Some(req)),
+            Some(at) => Action::PlayAll(queue(&videos), at),
+        })
+    };
     if play_all {
-        if b.include_subfolders && has_subfolders {
-            v.actions.push(Action::FolderPlayAll {
-                source: b.source.clone(),
-                location: b.location.clone(),
-                sort: v.settings.browse_sort,
-                filter: b.filter.clone(),
-            });
-        } else {
-            v.actions.push(Action::PlayAll(queue(&videos), 0));
-        }
+        v.actions.push(below(None));
     }
     if refresh {
         v.actions.push(Action::Browse {
@@ -166,15 +183,12 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
                     reqs: queue(&[e]),
                     title: e.name.clone(),
                     from_row: true,
+                    play: play(e),
                 });
             } else if open {
                 match e.kind {
                     EntryKind::Directory => go = Some((e.name.clone(), e.location.clone())),
-                    _ => {
-                        if let Some(req) = queue(&[e]).pop() {
-                            v.actions.push(Action::Open(req));
-                        }
-                    }
+                    _ => v.actions.extend(play(e)),
                 }
             }
         }

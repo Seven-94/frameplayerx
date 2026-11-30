@@ -228,6 +228,10 @@ pub struct Settings {
     /// isn't [`DEFAULT_PLAY_ALL_LIMIT`]; `null` turns it off.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) play_all_limits: std::collections::BTreeMap<String, Option<usize>>,
+    /// Sources whose folders have Queue all turned off; it's on for the
+    /// others.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) queue_all_off: std::collections::BTreeSet<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -382,6 +386,7 @@ impl Default for Settings {
             browse_sort: fp_sources::EntrySort::default(),
             source_pins: Default::default(),
             play_all_limits: Default::default(),
+            queue_all_off: Default::default(),
         }
     }
 }
@@ -438,6 +443,20 @@ impl Settings {
     /// Removes the override for a deleted source or a restored default.
     pub fn clear_play_all_limit(&mut self, source: &str) {
         self.play_all_limits.remove(source);
+    }
+
+    /// Whether opening a video in one of `source`'s folders makes the
+    /// folder's videos Up next (the folder page's Queue all).
+    pub fn queue_all(&self, source: &str) -> bool {
+        !self.queue_all_off.contains(source)
+    }
+
+    pub fn set_queue_all(&mut self, source: &str, on: bool) {
+        if on {
+            self.queue_all_off.remove(source);
+        } else {
+            self.queue_all_off.insert(source.to_owned());
+        }
     }
 
     /// Adjustments for a video that has none saved: the defaults, following
@@ -582,6 +601,23 @@ mod tests {
         restored.set_play_all_limit("webdav", Some(DEFAULT_PLAY_ALL_LIMIT));
         restored.clear_play_all_limit("smb");
         assert!(restored.play_all_limits.is_empty());
+    }
+
+    #[test]
+    fn queue_all_is_on_until_turned_off_for_a_source() {
+        let mut settings = Settings::default();
+        assert!(settings.queue_all("smb"));
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert!(saved.get("queue_all_off").is_none());
+
+        settings.set_queue_all("smb", false);
+        let restored: Settings =
+            serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert!(!restored.queue_all("smb"));
+        assert!(restored.queue_all("webdav"));
+
+        settings.set_queue_all("smb", true);
+        assert!(settings.queue_all_off.is_empty());
     }
 
     #[test]
