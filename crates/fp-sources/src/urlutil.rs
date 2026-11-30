@@ -119,12 +119,25 @@ fn split_url(location: &str) -> (&str, &str, &str) {
     )
 }
 
-/// Decoded last non-empty path segment of a URL or path: the file or folder
-/// name. Empty for a bare host, and for a Plex video, whose location ends in
-/// the server's ID for it: an ID of 180 is no format hint.
+/// Last non-empty path segment of a URL or path: the file or folder name,
+/// decoded from a URL and as it is in a path on the headset or a card. Empty
+/// for a bare host, and for a Plex video, whose location ends in the server's
+/// ID for it: an ID of 180 is no format hint.
 pub fn last_segment(location: &str) -> String {
     if fp_core::source::location_names_no_file(location) {
         return String::new();
+    }
+    let path = match fp_core::volume::split(location) {
+        Some((_, path)) => Some(path),
+        None => location.starts_with('/').then_some(location),
+    };
+    if let Some(path) = path {
+        return path
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_string();
     }
     if let Some(reference) = crate::location::decode(location) {
         // DLNA resource URLs are opaque. The durable reference carries
@@ -622,5 +635,21 @@ mod tests {
         assert_eq!(last_segment(item), "");
         let picture = "plex://source/plex-one/machine-1/image/resource?path=%2Fa%2Fb.jpg";
         assert_eq!(last_segment(picture), "resource");
+    }
+
+    #[test]
+    fn headset_and_card_paths_keep_literal_file_names() {
+        assert_eq!(
+            last_segment("volume:AAAA-0001/Movies/Episode #1? [100%25].srt"),
+            "Episode #1? [100%25].srt"
+        );
+        assert_eq!(last_segment("volume:AAAA-0001/Film.mkv"), "Film.mkv");
+        assert_eq!(last_segment("volume:AAAA-0001"), "");
+        assert_eq!(
+            last_segment("/home/deck/Videos/Clip #1?%20.roll.funscript"),
+            "Clip #1?%20.roll.funscript"
+        );
+        assert_eq!(last_segment("/home/deck/Videos/"), "Videos");
+        assert_eq!(last_segment("file:///home/deck/a%20b.mkv"), "a b.mkv");
     }
 }
