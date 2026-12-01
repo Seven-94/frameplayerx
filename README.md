@@ -20,10 +20,10 @@ A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fis
 
 ## Features
 
-- **Video formats**: flat, 180°, 360° and fisheye videos in 2D or 3D, 3D Blu-rays and interlaced video, detected automatically
+- **Video formats**: flat, 180°, 360° and fisheye videos in 2D or 3D, 3D Blu-rays, MV-HEVC 3D films and spatial video, and interlaced video, detected automatically
 - **Hardware decoding**: HEVC and H.264 up to 8K, and AV1 on SteamOS 0.5.10 and later, on the Frame's own video decoder
 - **Performance**: foveated rendering that follows your eyes keeps 8K 10-bit video at full frame rate, with the CPU almost idle
-- **HDR**: HDR10 and HLG videos fitted to the Frame's screen
+- **HDR**: HDR10, HLG and Dolby Vision videos fitted to the Frame's screen
 - **Cinema**: a full-size cinema for flat videos, with house lights that dim as the film starts
 - **Your videos**: on the headset, a microSD card or a USB drive, network shares, Jellyfin, Emby, Plex and any server with a DeoVR feed or HereSphere API, with downloads to watch offline
 - **Watch history, Up next and playlists**: carry on where you left off, queue videos and keep playlists from any source

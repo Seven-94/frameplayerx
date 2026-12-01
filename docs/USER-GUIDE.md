@@ -803,6 +803,18 @@ A disc image, 2D or 3D, plays its main title (its longest playlist) with
 its chapters (on the adjust panel's **Chapters** tab) and its audio and
 subtitle languages. Menus, extras and other titles aren't offered.
 
+### 3D films and spatial video (MV-HEVC)
+
+MV-HEVC holds both eyes in one HEVC video: the 3D films of streaming
+services, and spatial videos recorded on an iPhone, an Apple Vision Pro or
+a PICO headset. They play as full 3D, each eye at its full size, on the
+Frame's hardware decoder, with each eye shown as the file says. They are
+found from the video itself, whatever the file is called. The few streams
+the hardware decoder can't take that way play with software decoding,
+which can fall behind at 4K per eye; the decoder pill on the control bar
+then says SW. Their Dolby Vision colours are shown as
+[Codecs and HDR](#codecs-and-hdr) describes.
+
 ### Frame sequential 3D
 
 Frame sequential 3D files, whose eyes take turns frame by frame at twice
@@ -855,19 +867,28 @@ eyes stop lining up towards the edges, use the sliders:
 
 ### Codecs and HDR
 
-Codecs: H.264, HEVC (8/10-bit, HDR10/HLG tone-mapped), AV1, VP9, VP8,
+Codecs: H.264, HEVC (8/10-bit, HDR10, HLG and Dolby Vision tone-mapped,
+and MV-HEVC 3D), AV1, VP9, VP8,
 VC-1, MPEG-4, MPEG-2, ProRes. Audio: AAC, AC-3/E-AC-3, Opus, Vorbis, FLAC,
 MP3, DTS, TrueHD, PCM (Blu-ray and DVD LPCM too), and spatial (ambisonic)
 audio that follows your head. Subtitles: SRT, ASS/SSA, WebVTT, and
 embedded text or picture subtitles. Which of these the Frame decodes in
 hardware is under [Hardware decoding](#hardware-decoding).
 
-HDR videos (HDR10 and HLG) are fitted to the headset's screen as they play.
+HDR videos (HDR10, HLG and Dolby Vision) are fitted to the headset's screen as they play.
 Each scene's brightest parts are measured, so midtones keep the brightness
 they were graded at and only the highlights are compressed, keeping their
 detail. Colours richer than the screen can show are toned down smoothly
 instead of being cut off, and the most vivid ones it can show lose a
 little saturation to make room for them.
+
+A Dolby Vision video with an HDR10 picture inside (profiles 7 and 8, most
+films on Blu-ray or from streaming services) plays that picture. One
+without (profile 5, and the 3D films of streaming services), which other
+players can show green and purple, is turned into HDR10 as it plays by the
+Dolby Vision data in each picture, thumbnails included. Either way it is
+fitted to the screen as above, by FramePlayerX's own measurement of each
+scene rather than Dolby's.
 
 ## Adjusting a video
 
@@ -1084,7 +1105,8 @@ subtitles** or sign in.
 
 ## Hardware decoding
 
-The Frame's hardware decoder plays 4:2:0 HEVC (H.265, 8- and 10-bit), AV1
+The Frame's hardware decoder plays 4:2:0 HEVC (H.265, 8- and 10-bit, MV-HEVC
+3D included), AV1
 (8- and 10-bit on SteamOS 0.5.10 and later), and H.264 (8-bit) smoothly up
 to 8K. There is no hardware decoder for 4:2:2 or 4:4:4 colour, 10-bit H.264,
 or AV1 on earlier SteamOS versions, so those decode on the CPU, which can

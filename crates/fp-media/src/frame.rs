@@ -187,6 +187,9 @@ pub struct VideoFrame {
     pub serial: u64,
     /// Unique per decoded frame in this process, for upload caching.
     pub id: u64,
+    /// How a Dolby Vision IPT-PQ-c2 picture turns into BT.2020, from its
+    /// RPU: without it, such a picture shows in the wrong colours.
+    pub dovi: Option<std::sync::Arc<crate::dovi::Dovi>>,
     frame: *mut ff::AVFrame,
 }
 
@@ -380,6 +383,7 @@ impl VideoFrame {
                 color,
                 serial: 0,
                 id: next_id(),
+                dovi: None,
                 frame: dst,
             })
         }
@@ -429,6 +433,32 @@ impl VideoFrame {
         }
     }
 
+    /// The right picture of a pair of Q10C pictures side by side
+    /// ([`VideoFrame::q10c`] gives the left), each half the frame's width:
+    /// the two views of 3D video the decoder gives as two pictures.
+    pub fn q10c_right(&self) -> Option<Q10cPicture<'_>> {
+        if self.layout != PixelLayout::Q10c {
+            return None;
+        }
+        // SAFETY: pairs are built by `set_q10c_pair`: buf[1] holds the right
+        // picture starting at data[4], and data[5] lies inside it.
+        unsafe {
+            let f = &*self.frame;
+            if f.buf[1].is_null() || f.data[4].is_null() || f.data[5].is_null() {
+                return None;
+            }
+            let len = (*f.buf[1]).size;
+            let uv_offset = f.data[5].offset_from(f.data[4]);
+            let data = std::slice::from_raw_parts(f.data[4], len);
+            (uv_offset > 0 && (uv_offset as usize) < len).then_some(Q10cPicture {
+                data,
+                stride: f.linesize[4] as u32,
+                rows: f.linesize[6] as u32,
+                uv_offset: uv_offset as usize,
+            })
+        }
+    }
+
     /// Copies the frame into tightly packed planes (for tests and thumbnails).
     pub fn packed_planes(&self) -> Vec<Vec<u8>> {
         self.planes()
@@ -471,6 +501,47 @@ pub(crate) unsafe fn set_q10c(
     f.format = PIX_FMT_Q10C;
     f.width = size.0 as i32;
     f.height = size.1 as i32;
+}
+
+/// Makes `out` a pair of the Q10C pictures of `left` and `right` side by
+/// side, twice as wide: `left`'s as a Q10C frame holds it, `right`'s in the
+/// frame's spare slots, as [`VideoFrame::q10c_right`] reads it back.
+///
+/// # Safety
+/// `left` and `right` are Q10C frames (built by [`set_q10c`]); `out` is a
+/// valid frame.
+pub(crate) unsafe fn set_q10c_pair(
+    out: *mut ff::AVFrame,
+    left: *const ff::AVFrame,
+    right: *const ff::AVFrame,
+) -> Result<()> {
+    // SAFETY: per the contract.
+    unsafe {
+        let (l, r) = (&*left, &*right);
+        if l.format != PIX_FMT_Q10C
+            || r.format != PIX_FMT_Q10C
+            || (l.width, l.height) != (r.width, r.height)
+            || r.buf[0].is_null()
+        {
+            return Err(Error::Unsupported(
+                "Q10C pictures of different sizes".into(),
+            ));
+        }
+        ff::av_frame_unref(out);
+        crate::check(ff::av_frame_ref(out, left), "Q10C pair")?;
+        let o = &mut *out;
+        o.buf[1] = ff::av_buffer_ref(r.buf[0]);
+        if o.buf[1].is_null() {
+            ff::av_frame_unref(out);
+            return Err(Error::Unsupported("out of memory for a frame".into()));
+        }
+        o.data[4] = r.data[0];
+        o.data[5] = r.data[1];
+        o.linesize[4] = r.linesize[0];
+        o.linesize[6] = r.linesize[2];
+        o.width = l.width * 2;
+    }
+    Ok(())
 }
 
 fn color_info(f: &ff::AVFrame) -> ColorInfo {
@@ -593,6 +664,8 @@ impl FrameConverter {
                 color,
                 serial,
                 id: next_id(),
+                // SAFETY: a valid decoded frame.
+                dovi: crate::dovi::of_frame(unsafe { &*src }),
                 frame: src,
             });
         }
@@ -669,6 +742,7 @@ impl FrameConverter {
                 (*dst).data.as_ptr(),
                 (*dst).linesize.as_ptr(),
             );
+            let dovi = crate::dovi::of_frame(f);
             let mut s = src;
             ff::av_frame_free(&mut s);
             Ok(VideoFrame {
@@ -680,6 +754,7 @@ impl FrameConverter {
                 color,
                 serial,
                 id: next_id(),
+                dovi,
                 frame: dst,
             })
         }

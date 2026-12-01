@@ -14,7 +14,7 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-fn open(path: &Path) -> Input {
+pub(crate) fn open(path: &Path) -> Input {
     let name = path.file_name().unwrap().to_string_lossy().into_owned();
     Input::open(
         Arc::new(FileSource::open(path).unwrap()),
@@ -24,18 +24,26 @@ fn open(path: &Path) -> Input {
     .unwrap()
 }
 
-/// The two halves of a side-by-side I420 frame, each as packed planes.
-fn views(frame: &Frame) -> [Vec<u8>; 2] {
-    // SAFETY: a decoded 8-bit I420 frame.
+/// The two halves of a side-by-side I420 frame (8- or 10-bit), each as
+/// packed planes.
+pub(crate) fn views(frame: &Frame) -> [Vec<u8>; 2] {
+    // SAFETY: a decoded 8- or 10-bit I420 frame.
     unsafe {
         let f = &*frame.as_ptr();
-        assert_eq!(f.format, ff::AV_PIX_FMT_YUV420P);
+        let bytes = match f.format {
+            ff::AV_PIX_FMT_YUV420P => 1,
+            ff::AV_PIX_FMT_YUV420P10LE => 2,
+            other => panic!("pixel format {other}"),
+        };
         let mut eyes = [Vec::new(), Vec::new()];
         for p in 0..3 {
             let (w, h) = if p == 0 {
-                (f.width as usize, f.height as usize)
+                (f.width as usize * bytes, f.height as usize)
             } else {
-                (f.width as usize / 2, (f.height as usize).div_ceil(2))
+                (
+                    f.width as usize / 2 * bytes,
+                    (f.height as usize).div_ceil(2),
+                )
             };
             for row in 0..h {
                 let line =
@@ -76,16 +84,21 @@ fn drain(
 }
 
 /// Every frame a file decodes to (in software) through [`Decoder`].
-fn decode_file(path: &Path) -> (String, Vec<[Vec<u8>; 2]>) {
+pub(crate) fn decode_file(path: &Path) -> (String, Vec<[Vec<u8>; 2]>) {
+    decode_file_with(path, HwDecode::Off)
+}
+
+/// Every frame a file decodes to through [`Decoder`] opened with `hw`.
+pub(crate) fn decode_file_with(path: &Path, hw: HwDecode) -> (String, Vec<[Vec<u8>; 2]>) {
     let mut frames = Vec::new();
-    let name = decode_file_into(path, |f| frames.push(f));
+    let name = decode_file_into(path, hw, |f| frames.push(f));
     (name, frames)
 }
 
-fn decode_file_into(path: &Path, sink: impl FnMut([Vec<u8>; 2])) -> String {
+fn decode_file_into(path: &Path, hw: HwDecode, sink: impl FnMut([Vec<u8>; 2])) -> String {
     let mut input = open(path);
     let vi = input.best_stream(ff::AVMEDIA_TYPE_VIDEO).unwrap();
-    let mut dec = Decoder::open(&input, vi, HwDecode::Off).unwrap();
+    let mut dec = Decoder::open(&input, vi, hw).unwrap();
     let mut packets = Vec::new();
     let mut pkt = Packet::new();
     while input.read(pkt.as_ptr()).unwrap() {
@@ -164,7 +177,7 @@ fn decode_annex_b_into(path: &Path, sink: impl FnMut([Vec<u8>; 2])) -> Option<St
 
 /// The conformance manifest's hash of one view of every frame: 128-bit
 /// FNV-1a as two 64-bit lanes.
-fn view_hash(frames: &[[Vec<u8>; 2]], eye: usize) -> String {
+pub(crate) fn view_hash(frames: &[[Vec<u8>; 2]], eye: usize) -> String {
     let (mut a, mut b) = (0xcbf2_9ce4_8422_2325u64, 0x8422_2325_cbf2_9ce4u64);
     for f in frames {
         for &byte in &f[eye] {
@@ -321,7 +334,7 @@ fn decode_a_file_to_raw_views() {
         let two_d = decode_annex_b_into(Path::new(&path), sink);
         format!("Annex B, 2D: {two_d:?}")
     } else {
-        decode_file_into(Path::new(&path), sink)
+        decode_file_into(Path::new(&path), HwDecode::Off, sink)
     };
     eprintln!("{name}: {frames} frames");
 }

@@ -1,5 +1,6 @@
 //! Uploads decoded video frames into sampled plane images.
 
+use crate::dovi::DoviPlanes;
 use crate::gpu::Gpu;
 use crate::mem::{self, Buffer, Image};
 use crate::params::FrameDesc;
@@ -18,8 +19,12 @@ pub(crate) struct VideoPlanes {
     pub key: Option<u64>,
     /// Upload buffer for frames the CPU can read.
     staging: Option<Buffer>,
-    /// Q10C frames are copied here and converted into `images` on the GPU.
+    /// Q10C frames are copied here and converted into `images` on the GPU;
+    /// a pair's right picture into the second.
     q10c: Option<Picture>,
+    q10c_right: Option<Picture>,
+    /// The images can be written by compute shaders.
+    storage: bool,
 }
 
 fn plane_formats(layout: PixelLayout) -> Option<Vec<vk::Format>> {
@@ -123,7 +128,9 @@ impl Copier {
 impl VideoPlanes {
     /// Uploads `frame` unless it is already resident. Recreates images when
     /// the size or layout changes. Returns true when images were recreated
-    /// (descriptor sets must be rewritten).
+    /// (descriptor sets must be rewritten). A Dolby Vision picture the CPU
+    /// uploads is turned into BT.2020 PQ by `dovi`, the pass and this set's
+    /// index in it.
     pub fn upload(
         slot: &mut Option<VideoPlanes>,
         gpu: &Gpu,
@@ -131,6 +138,7 @@ impl VideoPlanes {
         frame: &VideoFrame,
         garbage: &mut Vec<Image>,
         converter: Option<&Converter>,
+        dovi: Option<(&mut DoviPlanes, usize)>,
     ) -> Result<bool> {
         if frame.layout == PixelLayout::Q10c {
             return Self::upload_q10c(slot, gpu, cmd, frame, garbage, converter);
@@ -154,10 +162,12 @@ impl VideoPlanes {
             return Ok(false);
         }
         let mut recreated = false;
+        let storage = frame.dovi.is_some() && dovi.is_some();
         let needs_new = slot.as_ref().is_none_or(|s| {
             s.desc.width != frame.width
                 || s.desc.height != frame.height
                 || s.desc.layout != frame.layout
+                || (storage && !s.storage)
         });
         if needs_new {
             if let Some(old) = slot.take() {
@@ -170,7 +180,13 @@ impl VideoPlanes {
                     p.width,
                     p.height,
                     &[f],
-                    vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST,
+                    vk::ImageUsageFlags::SAMPLED
+                        | vk::ImageUsageFlags::TRANSFER_DST
+                        | if storage {
+                            vk::ImageUsageFlags::STORAGE
+                        } else {
+                            vk::ImageUsageFlags::empty()
+                        },
                     1,
                     "video plane",
                 )?);
@@ -198,6 +214,8 @@ impl VideoPlanes {
                 key: None,
                 staging: Some(staging),
                 q10c: None,
+                q10c_right: None,
+                storage,
             });
             recreated = true;
         }
@@ -319,6 +337,12 @@ impl VideoPlanes {
                 mem::SHADER_READ,
             );
         }
+        if let (Some(d), Some((pass, index))) = (frame.dovi.as_deref(), dovi)
+            && s.storage
+            && pass.record(gpu, cmd, index, frame.layout, &s.images, d)
+        {
+            s.desc.color = crate::dovi::COLOR;
+        }
         s.key = Some(frame_key(frame));
         Ok(recreated)
     }
@@ -346,31 +370,55 @@ impl VideoPlanes {
         {
             return Ok(false);
         }
-        let geometry = q10c::Geometry {
-            width: frame.width,
+        // Two views' pictures side by side, each half the frame's width.
+        let right = frame.q10c_right();
+        let width = if right.is_some() {
+            frame.width / 2
+        } else {
+            frame.width
+        };
+        let geometry = |p: &fp_media::Q10cPicture| q10c::Geometry {
+            width,
             height: frame.height,
-            stride: pic.stride,
-            rows: pic.rows,
-            uv_offset: pic.uv_offset,
-            len: pic.data.len(),
+            stride: p.stride,
+            rows: p.rows,
+            uv_offset: p.uv_offset,
+            len: p.data.len(),
         };
         let recreated = Self::q10c_outputs(slot, gpu, frame, garbage)?;
         let Some(s) = slot.as_mut() else {
             return Ok(recreated);
         };
-        if s.q10c.as_ref().is_none_or(|p| p.geometry != geometry) {
-            // The set isn't in flight: its old picture can go at once.
-            if let Some(mut old) = s.q10c.take() {
-                old.destroy(gpu);
+        for (held, pic) in [
+            (&mut s.q10c, Some(&pic)),
+            (&mut s.q10c_right, right.as_ref()),
+        ] {
+            let wanted = pic.map(geometry);
+            if held.as_ref().map(|p| p.geometry) != wanted {
+                // The set isn't in flight: its old picture can go at once.
+                if let Some(mut old) = held.take() {
+                    old.destroy(gpu);
+                }
+                if let Some(g) = wanted {
+                    *held = Some(conv.picture(gpu, g, &s.images)?);
+                }
             }
-            s.q10c = Some(conv.picture(gpu, geometry, &s.images)?);
         }
-        let Some(p) = s.q10c.as_mut() else {
-            return Ok(recreated);
+        let mut pictures = Vec::with_capacity(2);
+        for (held, pic, column) in [
+            (s.q10c.as_mut(), Some(&pic), 0),
+            (s.q10c_right.as_mut(), right.as_ref(), width),
+        ] {
+            if let (Some(p), Some(pic)) = (held, pic) {
+                COPIER.copy(p.bytes(), pic.data);
+                pictures.push((p, column));
+            }
+        }
+        s.desc.color = if conv.record(gpu, cmd, &mut pictures, &s.images, frame.dovi.as_deref()) {
+            crate::dovi::COLOR
+        } else {
+            frame.color
         };
-        s.desc.color = frame.color;
-        COPIER.copy(p.bytes(), pic.data);
-        conv.record(gpu, cmd, p, &s.images);
         s.key = Some(frame_key(frame));
         Ok(recreated)
     }
@@ -432,6 +480,8 @@ impl VideoPlanes {
             key: None,
             staging: None,
             q10c: None,
+            q10c_right: None,
+            storage: true,
         });
         Ok(true)
     }
@@ -444,7 +494,7 @@ impl VideoPlanes {
         if let Some(mut b) = self.staging.take() {
             b.destroy(gpu);
         }
-        if let Some(mut p) = self.q10c.take() {
+        for mut p in self.q10c.take().into_iter().chain(self.q10c_right.take()) {
             p.destroy(gpu);
         }
     }
@@ -456,7 +506,7 @@ impl VideoPlanes {
         if let Some(b) = self.staging.as_mut() {
             b.destroy(gpu);
         }
-        if let Some(p) = self.q10c.as_mut() {
+        for p in self.q10c.iter_mut().chain(self.q10c_right.iter_mut()) {
             p.destroy(gpu);
         }
     }

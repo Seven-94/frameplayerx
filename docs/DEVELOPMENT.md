@@ -101,8 +101,8 @@ headset's Noto Sans CJK; for the preview, install it with
 | `frameplayerx` | The app: the XR loop, the interface, and wiring everything together |
 | `fp-core` | Shared types: formats and their detection, view settings, the source contract, data folders |
 | `fp-ffmpeg-sys` | Bindings to the bundled FFmpeg 7.1, per architecture (`tools/gen-ffmpeg-bindings.sh`) |
-| `fp-media` | Demuxing, decoding (V4L2 hardware, 10-bit HEVC as Q10C; software), the A/V clock, ALSA audio, subtitles, thumbnails |
-| `fp-render` | The Vulkan renderer: the projection shader for every format, the Q10C to P010 conversion, egui panels, quads |
+| `fp-media` | Demuxing, decoding (V4L2 hardware, 10-bit HEVC as Q10C; software; 3D Blu-ray and MV-HEVC rewritten for the hardware decoder), Dolby Vision RPUs, the A/V clock, ALSA audio, subtitles, thumbnails |
+| `fp-render` | The Vulkan renderer: the projection shader for every format, the Q10C to P010 conversion (Dolby Vision applied in it), egui panels, quads |
 | `fp-xr` | OpenXR: the session and swapchains, controller input, passthrough |
 | `fp-xr-loader` | Finds the active OpenXR runtime and loads it directly, with no Khronos loader to ship (shared with `frame-probe`) |
 | `fp-library` | The SQLite database: folder scanning, the metadata and thumbnail worker, search, watch history |
@@ -166,6 +166,20 @@ nearest, where its bilinear neighbours are too. TP10 descriptors exist only
 as bytes, so this pipeline takes all its descriptors from descriptor
 buffers, the scene's parameters included. HDR 10-bit frames are still
 converted, as their scenes are measured in the converted planes.
+
+Dolby Vision pictures with no HDR10 or SDR base (IPT-PQ-c2: profile 5, and
+profile 20, the 3D films of streaming services) are turned into BT.2020 PQ
+as their RPUs say, so the rest of the renderer sees HDR10.
+`fp-media/src/dovi.rs` reads each picture's RPU (FFmpeg's decoder attaches
+it; the hardware decoder's frames get it from their packet, by pts) into
+reshaping curves and matrices. A Q10C frame gets them in the conversion
+itself, the `dovi` entry of `shaders/q10c.wgsl` with `dovi.wgsl`, which
+reads TP10 once and writes P010 once, so it costs about what the plain
+copy did (4 ms for a 4K-per-eye pair on the Frame). A software decoder's frame gets them in place after its
+upload (`dovi_planes.wgsl`), and a thumbnail on the CPU after scaling
+(`Dovi::pq_rgb`). Chroma is reshaped once per chroma sample, with the mean
+luma of its four pixels. A stream is IPT-PQ-c2 by its colour fields or, when
+they say nothing, by its Dolby Vision configuration (`dovi::ipt_stream`).
 
 Comfort focus (`fp-render/src/focus.rs`) measures how close what the
 viewer looks at is, 20 times a second. After the eye passes, the scene
@@ -388,6 +402,26 @@ reader (`udf.rs`, 2.50 metadata partitions included), the playlists
 (`mpls.rs`) and the main title, its longest playlist. `Input` plays its
 clips one after another, their timestamps moved onto the title's clock;
 3D titles read each clip's SSIF straight out of the image.
+
+**MV-HEVC.** `fp-media/src/mv_hevc` does for MV-HEVC (streaming services'
+3D films, iPhone and Vision Pro spatial video) what `mvc` does for 3D
+Blu-ray: it rewrites the second view into the same plain HEVC stream, which
+the Frame's decoder takes. Each picture of the second view keeps its view's
+POC distances, 16384 past the base's, with its reference picture set
+written out in every slice header and the base picture it predicts from as
+a long-term reference. When that base picture is still a short-term
+reference too, a skip-only copy of it (`copy.rs`, a tiny CABAC encoder) is
+decoded first, not shown. The merged SPS asks for no reordering, which Iris
+honours, so pictures come out in decoding order and pair up by access
+unit; they wait their turn in display order. A stream the rewrite can't
+take (temporal motion vector prediction from a copied picture, more than
+two views, a POC reset) goes to FFmpeg's MV-HEVC decoder, which is given
+the packets again from the keyframe before the oldest picture not yet
+shown. Which view is which eye comes from the 3D reference displays SEI (an
+iPhone's base view is its right eye). A 10-bit pair is one frame holding
+both Q10C pictures (`frame::set_q10c_pair`), converted side by side. The
+ITU conformance streams in `tests/data/mv-hevc` check the rewrite decodes
+to exactly FFmpeg's pictures.
 
 **Frame sequential 3D.** `fp-media/src/frame_seq.rs` wraps an ordinary
 decoder and puts each left frame and the right frame after it side by side,
