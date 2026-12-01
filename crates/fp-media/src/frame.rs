@@ -237,10 +237,8 @@ impl VideoFrame {
                 return Vec::new();
             }
             let f = &*self.frame;
-            for i in 0..n {
-                if f.data[i].is_null() {
-                    return Vec::new();
-                }
+            if f.data[..n].iter().any(|p| p.is_null()) {
+                return Vec::new();
             }
             (0..n)
                 .map(|i| {

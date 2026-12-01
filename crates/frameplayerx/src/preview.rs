@@ -47,7 +47,7 @@
 //! | `tab NAME` | press a tab in the top bar (`home`, `history`, `sources`, `settings`, `playlists`) |
 //! | `adjust [TAB]` | open the adjustments panel (at tab TAB) |
 //! | `tracks` | open the audio and subtitles picker |
-//! | `subtitle-preview [results|empty|unavailable|allowance|account]` | show a fixture for the OpenSubtitles panel |
+//! | `subtitle-preview [results\|empty\|unavailable\|allowance\|account]` | show a fixture for the OpenSubtitles panel |
 //! | `filters` | open the Filters drawer of the source page shown (a Jellyfin grid, a feed) |
 //! | `chroma` | turn chroma key on for the open video |
 //! | `bookmark` | press Bookmark, as on the control bar |
