@@ -1137,8 +1137,8 @@ pub(crate) fn slice(
                 s.num_ref_idx[1] = 0;
             }
             if r.flag()? {
-                for l in 0..lists {
-                    s.num_ref_idx[l] = r.ue()? + 1;
+                for n in s.num_ref_idx.iter_mut().take(lists) {
+                    *n = r.ue()? + 1;
                 }
                 if s.num_ref_idx.iter().any(|&n| n > 15) {
                     return Err(Bad::Broken("reference count"));
