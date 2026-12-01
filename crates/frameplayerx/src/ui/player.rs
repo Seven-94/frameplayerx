@@ -394,6 +394,121 @@ pub fn wake_panel(ctx: &egui::Context, v: &mut View) {
     });
 }
 
+/// Skip intro, Skip recap or Skip credits, or the Up next card in the last
+/// credits, at the panel's bottom right. Returns what it drew, which alone
+/// takes the rays.
+pub fn skip_panel(ctx: &egui::Context, v: &mut View) -> Option<egui::Rect> {
+    use crate::skips::Offer;
+    use fp_core::source::SegmentKind;
+    let (offer, next) = v.state.skip.clone()?;
+    let room = widgets::SHADOW_ROOM;
+    let area = egui::Area::new(egui::Id::new("skip"))
+        .anchor(
+            egui::Align2::RIGHT_BOTTOM,
+            Vec2::new(-f32::from(room.right), -f32::from(room.bottom)),
+        )
+        .show(ctx, |ui| match offer {
+            Offer::Skip { kind, to } => {
+                let label = match kind {
+                    SegmentKind::Intro => tr!("player-skip-intro"),
+                    SegmentKind::Recap => tr!("player-skip-recap"),
+                    SegmentKind::Credits => tr!("player-skip-credits"),
+                };
+                let skip = widgets::button_sized(
+                    ui,
+                    Some(icons::SKIP_FORWARD),
+                    label,
+                    Kind::Primary,
+                    56.0,
+                );
+                if skip.clicked() {
+                    v.actions.push(Action::Seek(to));
+                }
+            }
+            Offer::UpNext { left } => {
+                egui::Frame::new()
+                    .fill(theme::SURFACE_3)
+                    .corner_radius(20)
+                    .inner_margin(egui::Margin::same(18))
+                    .shadow(egui::Shadow {
+                        offset: [0, 8],
+                        blur: 24,
+                        spread: 0,
+                        color: Color32::from_black_alpha(150),
+                    })
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 16.0;
+                            let (pic, _) = ui.allocate_exact_size(UP_NEXT_PICTURE, Sense::hover());
+                            let picture = next.as_ref().and_then(|n| n.picture.as_deref());
+                            super::page::picture(ui, v.thumbs, picture, pic, 12, icons::FILM_STRIP);
+                            ui.vertical(|ui| {
+                                ui.set_width(UP_NEXT_WIDTH);
+                                let heading = match left {
+                                    Some(s) => format!(
+                                        "{} · {}",
+                                        tr!("player-up-next"),
+                                        tr!("player-up-next-in", seconds = (s as i64))
+                                    ),
+                                    None => tr!("player-up-next").to_string(),
+                                };
+                                ui.label(
+                                    RichText::new(heading)
+                                        .font(theme::font(Weight::Medium, 16.0))
+                                        .color(theme::TEXT_2),
+                                );
+                                if let Some(n) = &next {
+                                    widgets::title_line(
+                                        ui,
+                                        &n.title,
+                                        theme::font(Weight::SemiBold, 22.0),
+                                        theme::TEXT,
+                                        UP_NEXT_WIDTH,
+                                    );
+                                }
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 10.0;
+                                    let play = widgets::button(
+                                        ui,
+                                        Some(icons::PLAY),
+                                        tr!("player-play-now"),
+                                        Kind::Primary,
+                                    );
+                                    if play.clicked() {
+                                        v.actions.push(Action::PlayUpNext);
+                                    }
+                                    let hide = widgets::button(
+                                        ui,
+                                        None,
+                                        tr!("player-hide"),
+                                        Kind::Secondary,
+                                    );
+                                    if hide.clicked() {
+                                        v.actions.push(Action::HideSkip);
+                                    }
+                                });
+                            });
+                        })
+                    });
+            }
+        });
+    Some(area.response.rect)
+}
+
+/// The episode the Up next card offers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NextUp {
+    pub title: String,
+    /// The server's picture of it.
+    pub picture: Option<String>,
+}
+
+/// The width of the Up next card's words and buttons, in points.
+const UP_NEXT_WIDTH: f32 = 300.0;
+/// The Up next card's picture, beside its words, in points.
+const UP_NEXT_PICTURE: Vec2 = Vec2::new(192.0, 108.0);
+
 /// The latest toast, on its own panel over the video.
 pub fn toast_panel(ctx: &egui::Context, v: &mut View) {
     show_toast(ctx, v.state);

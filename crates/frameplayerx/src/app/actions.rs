@@ -213,6 +213,7 @@ impl App {
             Action::ClearImageCache => {
                 // Pictures on screen load again from their servers.
                 self.thumbs.forget_remote();
+                self.skip_thumbs.forget_remote();
                 let images = self.services.images.clone();
                 // A full cache is thousands of files: not on this thread.
                 self.jobs.spawn("clear-images", move || {
@@ -358,7 +359,25 @@ impl App {
                 self.ui_visible = true;
                 self.last_activity = Instant::now();
             }
+            Action::PlayUpNext => {
+                if let Some(i) = self.up_next_after_credits() {
+                    self.play_queued(i);
+                }
+            }
+            Action::HideSkip => {
+                if let Some(p) = &mut self.playback {
+                    p.skips.hide();
+                }
+            }
         }
+    }
+
+    /// What the last credits offer: the series' next episode, when it is
+    /// next in Up next, unless Loop video keeps to this one.
+    pub(super) fn up_next_after_credits(&self) -> Option<usize> {
+        self.queue
+            .next_episode()
+            .filter(|_| !self.settings.loop_video)
     }
 
     /// The open video's player.

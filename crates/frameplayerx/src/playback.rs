@@ -173,6 +173,8 @@ pub struct Playback {
     /// What the server is transcoding it to; `None` for the file as it is.
     pub transcoding: Option<TranscodeTarget>,
     pub source_tracks: Vec<fp_sources::PlaybackTrack>,
+    /// Skip intro, Skip credits and Up next as it plays.
+    pub skips: crate::skips::Skips,
 }
 
 /// The size, each way, the backdrop's picture is scaled to fit: plenty of
@@ -877,6 +879,7 @@ pub fn open(
         targets,
         transcoding,
         source_tracks,
+        skips: Default::default(),
     };
     playback.apply_timing();
     Ok(Opened { playback, scripts })
@@ -1694,6 +1697,22 @@ impl Playback {
         {
             log::warn!("saving format: {e}");
         }
+    }
+
+    /// The offer at this moment: Skip intro, Skip credits, or Up next in
+    /// the last credits when `next` (another video follows), counting down
+    /// with `autoplay`.
+    pub fn skip_offer(&mut self, next: bool, autoplay: bool) -> Option<crate::skips::Offer> {
+        let segments = self
+            .request
+            .entry
+            .as_ref()
+            .map_or(&[][..], |e| e.segments.as_slice());
+        let (t, duration) = (self.player.position(), self.player.duration());
+        if segments.is_empty() || duration <= 0.0 {
+            return None;
+        }
+        self.skips.offer(segments, t, duration, next, autoplay)
     }
 
     /// Puts a flat screen the way the browse panel is turned, `yaw`

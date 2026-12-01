@@ -454,4 +454,144 @@ pub trait Catalog: Send + Sync {
     }
     fn set_played(&self, id: &str, played: bool) -> Result<()>;
     fn set_version(&self, location: &str, version: Option<&str>);
+    /// The item a video's location names, for [`Catalog::item`]. Performs
+    /// no I/O.
+    fn id_of(&self, _location: &str) -> Option<String> {
+        None
+    }
+}
+
+/// The episode after episode `id` in its series: the next in its season, or
+/// else the first of a later season with any. `None` after the last, and
+/// for anything that isn't an episode. Asks the server up to a few times.
+pub fn next_episode(catalog: &dyn Catalog, id: &str) -> Result<Option<CatalogItem>> {
+    let item = catalog.item(id)?;
+    let (CatalogKind::Episode, Some(series)) = (item.kind, item.series_id.as_deref()) else {
+        return Ok(None);
+    };
+    let episodes = |season: Option<&str>| -> Result<Vec<CatalogItem>> {
+        let mut list = catalog.episodes(series, season)?;
+        list.retain(|e| e.kind == CatalogKind::Episode);
+        Ok(list)
+    };
+    let after = |list: Vec<CatalogItem>| {
+        let at = list.iter().position(|e| e.id == id)?;
+        Some(list.into_iter().nth(at + 1))
+    };
+    if let Some(season) = item.season_id.as_deref()
+        && let Some(next) = after(episodes(Some(season))?)
+    {
+        if next.is_some() {
+            return Ok(next);
+        }
+        let seasons = catalog.seasons(series)?;
+        for later in seasons.iter().skip_while(|s| s.id != season).skip(1) {
+            if let Some(first) = episodes(Some(&later.id))?.into_iter().next() {
+                return Ok(Some(first));
+            }
+        }
+        return Ok(None);
+    }
+    Ok(after(episodes(None)?).flatten())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A series of seasons, each a list of episode ids; `film` is no episode.
+    struct Show(Vec<(&'static str, Vec<&'static str>)>);
+
+    fn episode(id: &str, season: &str) -> CatalogItem {
+        CatalogItem {
+            id: id.into(),
+            kind: CatalogKind::Episode,
+            series_id: Some("show".into()),
+            season_id: Some(season.into()),
+            ..Default::default()
+        }
+    }
+
+    impl Catalog for Show {
+        fn home(&self) -> Result<CatalogHome> {
+            unimplemented!()
+        }
+        fn search(&self, _: &str, _: usize) -> Result<Vec<(&'static str, Vec<CatalogItem>)>> {
+            unimplemented!()
+        }
+        fn items(&self, _: &CatalogQuery) -> Result<CatalogPage> {
+            unimplemented!()
+        }
+        fn shuffled(&self, _: &CatalogQuery) -> Result<Vec<String>> {
+            unimplemented!()
+        }
+        fn facets(&self, _: &CatalogQuery) -> Result<CatalogFacets> {
+            unimplemented!()
+        }
+        fn item(&self, id: &str) -> Result<CatalogItem> {
+            if id == "film" {
+                return Ok(CatalogItem {
+                    id: id.into(),
+                    kind: CatalogKind::Movie,
+                    ..Default::default()
+                });
+            }
+            self.0
+                .iter()
+                .find(|(_, eps)| eps.contains(&id))
+                .map(|(season, _)| episode(id, season))
+                .ok_or_else(|| Error::NotFound(id.into()))
+        }
+        fn seasons(&self, _: &str) -> Result<Vec<CatalogItem>> {
+            Ok(self
+                .0
+                .iter()
+                .map(|(s, _)| CatalogItem {
+                    id: (*s).into(),
+                    kind: CatalogKind::Season,
+                    ..Default::default()
+                })
+                .collect())
+        }
+        fn next_up(&self, _: Option<&str>, _: usize) -> Result<Vec<CatalogItem>> {
+            unimplemented!()
+        }
+        fn episodes(&self, _: &str, season: Option<&str>) -> Result<Vec<CatalogItem>> {
+            Ok(self
+                .0
+                .iter()
+                .filter(|(s, _)| season.is_none_or(|w| w == *s))
+                .flat_map(|(s, eps)| eps.iter().map(|e| episode(e, s)))
+                .collect())
+        }
+        fn set_played(&self, _: &str, _: bool) -> Result<()> {
+            unimplemented!()
+        }
+        fn set_version(&self, _: &str, _: Option<&str>) {}
+    }
+
+    fn next(show: &Show, id: &str) -> Option<String> {
+        next_episode(show, id).unwrap().map(|e| e.id)
+    }
+
+    #[test]
+    fn the_next_episode_follows_on_in_its_season_then_the_next_with_any() {
+        let show = Show(vec![
+            ("s1", vec!["e1", "e2"]),
+            ("s2", vec![]),
+            ("s3", vec!["e3"]),
+        ]);
+        assert_eq!(next(&show, "e1").as_deref(), Some("e2"));
+        assert_eq!(
+            next(&show, "e2").as_deref(),
+            Some("e3"),
+            "past an empty season"
+        );
+        assert_eq!(next(&show, "e3"), None, "the last has none");
+    }
+
+    #[test]
+    fn a_film_has_no_next_episode() {
+        assert_eq!(next(&Show(vec![("s1", vec!["e1"])]), "film"), None);
+    }
 }

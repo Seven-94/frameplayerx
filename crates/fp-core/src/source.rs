@@ -209,6 +209,38 @@ pub struct Entry {
     /// The source's tags for it.
     #[serde(default)]
     pub tags: Vec<String>,
+    /// The intro, recap and credits its server marks, in time order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub segments: Vec<Segment>,
+}
+
+/// A part of a video its server marks, which the player offers to skip.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Segment {
+    pub kind: SegmentKind,
+    /// Seconds.
+    pub start: f64,
+    /// Seconds; `None` runs to the end of the video.
+    pub end: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SegmentKind {
+    Intro,
+    /// The previous episodes' story.
+    Recap,
+    Credits,
+}
+
+impl Segment {
+    /// Puts `segments` in time order without empty ones or repeats: a server
+    /// with two plugins that find them reports each twice.
+    pub fn tidy(segments: &mut Vec<Segment>) {
+        segments.retain(|s| s.start.is_finite() && s.end.is_none_or(|e| e > s.start));
+        segments.sort_by(|a, b| a.start.total_cmp(&b.start));
+        segments.dedup();
+    }
 }
 
 /// A subtitle file belonging to a video.
@@ -263,6 +295,7 @@ impl Entry {
             resume: None,
             description: None,
             tags: Vec::new(),
+            segments: Vec::new(),
         }
     }
 }

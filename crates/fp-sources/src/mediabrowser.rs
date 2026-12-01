@@ -22,7 +22,7 @@ use crate::urlutil::{encode_form_value, redact};
 use crate::watch::{WatchEvent, WatchKind, WatchSession};
 use crate::{Source, Trickplay};
 use fp_core::format::{Projection, StereoLayout, VideoFormat, detect_from_name};
-use fp_core::source::{ByteSource, Entry, EntryKind};
+use fp_core::source::{ByteSource, Entry, EntryKind, Segment, SegmentKind};
 use fp_core::sync::lock;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -523,12 +523,69 @@ pub(crate) fn apply_item_details(
         entry.format = ms.and_then(video_3d_format).or_else(|| video_3d_format(v));
     }
 
-    for ch in array(v, "Chapters") {
+    let chapters = array(v, "Chapters");
+    for ch in chapters {
+        // Emby's intro and credits markers are chapters too.
+        if text(ch, "MarkerType").is_some_and(|t| t != "Chapter") {
+            continue;
+        }
         let name = text(ch, "Name").unwrap_or_default();
         if let Some(ticks) = num(ch, "StartPositionTicks") {
             entry.markers.push((ticks_to_seconds(ticks), name));
         }
     }
+    entry.segments = emby_segments(chapters);
+}
+
+/// The intro and credits of Emby's marker chapters: an intro from its start
+/// marker to its end, the credits from theirs to the end of the video.
+fn emby_segments(chapters: &[Value]) -> Vec<Segment> {
+    let at = |kind: &str| {
+        chapters
+            .iter()
+            .filter(|c| text(c, "MarkerType").as_deref() == Some(kind))
+            .find_map(|c| num(c, "StartPositionTicks").map(ticks_to_seconds))
+    };
+    let mut segments = Vec::new();
+    if let (Some(start), Some(end)) = (at("IntroStart"), at("IntroEnd")) {
+        segments.push(Segment {
+            kind: SegmentKind::Intro,
+            start,
+            end: Some(end),
+        });
+    }
+    if let Some(start) = at("CreditsStart") {
+        segments.push(Segment {
+            kind: SegmentKind::Credits,
+            start,
+            end: None,
+        });
+    }
+    Segment::tidy(&mut segments);
+    segments
+}
+
+/// The intro and credits of Jellyfin's media segments: its Outro is the
+/// credits.
+fn jellyfin_segments(v: &Value) -> Vec<Segment> {
+    let mut segments: Vec<Segment> = array(v, "Items")
+        .iter()
+        .filter_map(|s| {
+            let kind = match text(s, "Type")?.as_str() {
+                "Intro" => SegmentKind::Intro,
+                "Recap" => SegmentKind::Recap,
+                "Outro" => SegmentKind::Credits,
+                _ => return None,
+            };
+            Some(Segment {
+                kind,
+                start: ticks_to_seconds(num(s, "StartTicks")?),
+                end: Some(ticks_to_seconds(num(s, "EndTicks")?)),
+            })
+        })
+        .collect();
+    Segment::tidy(&mut segments);
+    segments
 }
 
 /// A Jellyfin or Emby media server browsed via the MediaBrowser REST API.
@@ -913,6 +970,22 @@ impl MediaBrowserSource {
     }
 
     /// Sends an authenticated GET request and parses the body as JSON.
+    /// Item `id`'s intro and credits from Jellyfin's media segments (10.10
+    /// on), none where the server has none: older ones and Emby answer 404.
+    fn media_segments(&self, id: &str) -> Vec<Segment> {
+        let path = format!(
+            "/MediaSegments/{}?includeSegmentTypes=Intro&includeSegmentTypes=Recap&includeSegmentTypes=Outro",
+            encode_form_value(id)
+        );
+        match self.api_get_json(&path) {
+            Ok(v) => jellyfin_segments(&v),
+            Err(e) => {
+                log::debug!("media segments of {id} on {}: {e}", self.name);
+                Vec::new()
+            }
+        }
+    }
+
     fn api_get_json(&self, path_and_query: &str) -> Result<Value> {
         let reply = self.api_request("GET", path_and_query, None)?;
         let url = format!("{}{}", self.base_url, path_and_query);
@@ -1429,6 +1502,11 @@ impl Source for MediaBrowserSource {
             chosen.as_deref(),
             self.max_height,
         );
+        if out.segments.is_empty()
+            && matches!(text(&v, "Type").as_deref(), Some("Episode" | "Movie"))
+        {
+            out.segments = self.media_segments(&id);
+        }
         self.stable_entry(&mut out);
         Ok(out)
     }
@@ -1919,6 +1997,67 @@ mod tests {
         );
         assert_eq!(server.count(|req| req.path() == "/Videos/item/stream"), 3);
         assert_eq!(server.count(|req| req.url.contains("MediaSourceId=b")), 1);
+    }
+
+    #[test]
+    fn jellyfin_segments_give_the_recap_intro_and_credits_once_each() {
+        // Two plugins report each segment; a preview isn't offered.
+        let v = json!({"Items": [
+            {"Type": "Recap", "StartTicks": 88_000_000, "EndTicks": 418_000_000},
+            {"Type": "Preview", "StartTicks": 13_234_000_000_i64, "EndTicks": 13_300_000_000_i64},
+            {"Type": "Outro", "StartTicks": 12_602_000_000_i64, "EndTicks": 13_234_000_000_i64},
+            {"Type": "Intro", "StartTicks": 2_578_000_000_i64, "EndTicks": 3_175_000_000_i64},
+            {"Type": "Intro", "StartTicks": 2_578_000_000_i64, "EndTicks": 3_175_000_000_i64},
+            {"Type": "Outro", "StartTicks": 12_602_000_000_i64, "EndTicks": 13_234_000_000_i64}
+        ]});
+        assert_eq!(
+            jellyfin_segments(&v),
+            [
+                Segment {
+                    kind: SegmentKind::Recap,
+                    start: 8.8,
+                    end: Some(41.8)
+                },
+                Segment {
+                    kind: SegmentKind::Intro,
+                    start: 257.8,
+                    end: Some(317.5)
+                },
+                Segment {
+                    kind: SegmentKind::Credits,
+                    start: 1260.2,
+                    end: Some(1323.4)
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn emby_marker_chapters_are_its_intro_and_credits_not_chapters() {
+        let v = json!({"Chapters": [
+            {"Name": "Opening", "StartPositionTicks": 0, "MarkerType": "Chapter"},
+            {"Name": "Intro", "StartPositionTicks": 300_000_000, "MarkerType": "IntroStart"},
+            {"Name": "Intro End", "StartPositionTicks": 900_000_000, "MarkerType": "IntroEnd"},
+            {"Name": "Credits", "StartPositionTicks": 25_000_000_000_i64, "MarkerType": "CreditsStart"}
+        ]});
+        let mut entry = Entry::new("Episode", "mb:http://server#item=e1", EntryKind::Video);
+        apply_item_details(&mut entry, &v, "http://server", "e1", None, None);
+        assert_eq!(entry.markers, [(0.0, "Opening".to_string())]);
+        assert_eq!(
+            entry.segments,
+            [
+                Segment {
+                    kind: SegmentKind::Intro,
+                    start: 30.0,
+                    end: Some(90.0)
+                },
+                Segment {
+                    kind: SegmentKind::Credits,
+                    start: 2500.0,
+                    end: None
+                },
+            ]
+        );
     }
 
     #[test]

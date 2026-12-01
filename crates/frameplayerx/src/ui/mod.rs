@@ -470,6 +470,10 @@ pub enum Action {
     HideControls,
     /// Bring the player controls back.
     ShowControls,
+    /// Plays what Up next offers in the last credits.
+    PlayUpNext,
+    /// Hides Skip intro, Skip credits or Up next until its part is over.
+    HideSkip,
     Quit,
     /// Quit and start again, to run an installed update.
     Restart,
@@ -1080,6 +1084,9 @@ pub struct UiState {
     /// A jump over a damaged stretch of video has held the picture long
     /// enough to notice.
     pub skipping_damaged: bool,
+    /// What the server's intro, recap and credits markers offer now, and
+    /// the episode Up next would play.
+    pub skip: Option<(crate::skips::Offer, Option<player::NextUp>)>,
     pub toast: Option<(String, std::time::Instant)>,
     /// Hide the seek-preview while scrubbing has not moved.
     pub scrub: Option<f64>,
@@ -1169,6 +1176,7 @@ impl Default for UiState {
             open_error: None,
             opening: None,
             skipping_damaged: false,
+            skip: None,
             toast: None,
             scrub: None,
             unmute_volume: None,

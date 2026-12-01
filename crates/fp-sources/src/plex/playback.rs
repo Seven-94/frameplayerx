@@ -8,7 +8,7 @@ use crate::media_identity::{
 };
 use crate::urlutil::encode_form_value;
 use crate::watch::{WatchEvent, WatchKind, WatchSession};
-use fp_core::source::{ByteSource, Entry, SubtitleFile};
+use fp_core::source::{ByteSource, Entry, Segment, SegmentKind, SubtitleFile};
 use fp_core::sync::lock;
 use serde_json::Value;
 use std::sync::Arc;
@@ -29,6 +29,33 @@ fn guid(item: &Value, provider: &str) -> Option<u64> {
         .filter_map(|guid| text(guid, "id"))
         .chain(text(item, "guid"))
         .find_map(|value| parse_guid(&value, provider))
+}
+
+/// The intro and credits of a Plex item's markers. Its final credits run
+/// to the end; earlier ones end where more of the video follows.
+fn segments(item: &Value) -> Vec<Segment> {
+    let mut segments: Vec<Segment> = array(item, "Marker")
+        .iter()
+        .filter_map(|m| {
+            let kind = match text(m, "type")?.as_str() {
+                "intro" => SegmentKind::Intro,
+                "credits" => SegmentKind::Credits,
+                _ => return None,
+            };
+            let end = if boolean(m, "final") == Some(true) {
+                None
+            } else {
+                Some(num(m, "endTimeOffset")? / 1000.0)
+            };
+            Some(Segment {
+                kind,
+                start: num(m, "startTimeOffset")? / 1000.0,
+                end,
+            })
+        })
+        .collect();
+    Segment::tidy(&mut segments);
+    segments
 }
 
 fn item_identity(item: &Value, version: Option<&Value>) -> MediaIdentity {
@@ -194,6 +221,7 @@ impl PlexSource {
                 ))
             })
             .collect();
+        entry.segments = segments(&raw);
         Ok(entry)
     }
 
@@ -425,5 +453,35 @@ mod identity_tests {
         let identity = item_identity(&movie, None);
         assert_eq!(identity.kind, Some(MediaKind::Movie));
         assert_eq!(identity.imdb_id, Some(46889));
+    }
+
+    #[test]
+    fn plex_markers_give_the_intro_and_credits_the_final_running_to_the_end() {
+        let item = serde_json::json!({"Marker": [
+            {"type": "credits", "startTimeOffset": 2_974_000, "endTimeOffset": 3_238_800, "final": true},
+            {"type": "intro", "startTimeOffset": 85_000, "endTimeOffset": 192_000},
+            {"type": "commercial", "startTimeOffset": 1_000_000, "endTimeOffset": 1_100_000},
+            {"type": "credits", "startTimeOffset": 2_832_000, "endTimeOffset": 2_838_000}
+        ]});
+        assert_eq!(
+            segments(&item),
+            [
+                Segment {
+                    kind: SegmentKind::Intro,
+                    start: 85.0,
+                    end: Some(192.0)
+                },
+                Segment {
+                    kind: SegmentKind::Credits,
+                    start: 2832.0,
+                    end: Some(2838.0)
+                },
+                Segment {
+                    kind: SegmentKind::Credits,
+                    start: 2974.0,
+                    end: None
+                },
+            ]
+        );
     }
 }

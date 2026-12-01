@@ -1,6 +1,7 @@
 //! Up next: the videos playing in turn, put there by Play all, a playlist
-//! or by hand; a video opened on its own is alone in it. The next starts
-//! when one ends only with Autoplay on.
+//! or by hand; a video opened on its own is alone in it, or followed by its
+//! series' next episode. The next starts when one ends only with Autoplay
+//! on.
 
 use crate::playback::OpenRequest;
 
@@ -11,14 +12,48 @@ pub struct Queue {
     pub pos: usize,
     /// Counts changes.
     pub version: u64,
+    /// It began with one video opened on its own: when that is an episode
+    /// of a server's series, the series' next episode follows it, and so on.
+    pub follows_series: bool,
+    /// Each episode followed so far and the series' next episode put after
+    /// it, by location.
+    episodes: Vec<(String, String)>,
 }
 
 impl Queue {
     /// The list Play all or a playlist starts, at `pos`.
     pub fn set(&mut self, items: Vec<OpenRequest>, pos: usize) {
         self.pos = pos.min(items.len().saturating_sub(1));
+        self.follows_series = items.len() == 1;
+        self.episodes.clear();
         self.items = items;
         self.version += 1;
+    }
+
+    /// Whether the series' next episode goes after the current one: it
+    /// began on its own and nothing follows it yet.
+    pub fn wants_next_episode(&self) -> bool {
+        self.follows_series && self.pos + 1 == self.items.len()
+    }
+
+    /// Puts the series' next episode after the current one.
+    pub fn add_next_episode(&mut self, req: OpenRequest) {
+        if self.wants_next_episode() {
+            let current = self.items[self.pos].location.clone();
+            self.episodes.push((current, req.location.clone()));
+            self.items.push(req);
+            self.version += 1;
+        }
+    }
+
+    /// The series' next episode, when it is the next in the list.
+    pub fn next_episode(&self) -> Option<usize> {
+        let next = self.pos + 1;
+        let (current, after) = (self.items.get(self.pos)?, self.items.get(next)?);
+        self.episodes
+            .iter()
+            .any(|(a, b)| *a == current.location && *b == after.location)
+            .then_some(next)
     }
 
     pub fn clear(&mut self) {
@@ -184,6 +219,42 @@ mod tests {
                     .to_string()
             })
             .collect()
+    }
+
+    #[test]
+    fn a_video_opened_alone_is_followed_by_its_next_episode_and_that_by_its() {
+        let mut q = Queue::default();
+        q.set(vec![req("e1")], 0);
+        assert!(q.wants_next_episode());
+        q.add_next_episode(req("e2"));
+        assert!(!q.wants_next_episode(), "one already follows");
+        assert_eq!(q.next_episode(), Some(1));
+        q.jump(1);
+        q.add_next_episode(req("e3"));
+        assert_eq!(names(&q), ["e1", "e2", "e3"]);
+        assert_eq!(q.next_episode(), Some(2));
+        q.jump(0);
+        assert_eq!(q.next_episode(), Some(1), "e2 still follows e1");
+    }
+
+    #[test]
+    fn a_video_queued_by_hand_is_not_the_next_episode() {
+        let mut q = Queue::default();
+        q.set(vec![req("e1")], 0);
+        q.add_next_episode(req("e2"));
+        q.add(req("film"), &req("e1"), true);
+        assert_eq!(names(&q), ["e1", "film", "e2"]);
+        assert_eq!(q.next_episode(), None);
+    }
+
+    #[test]
+    fn play_all_is_not_followed_by_episodes() {
+        let mut q = Queue::default();
+        q.set(vec![req("a"), req("b")], 1);
+        q.add_next_episode(req("c"));
+        assert_eq!(names(&q), ["a", "b"]);
+        q.pos = 0;
+        assert_eq!(q.next_episode(), None);
     }
 
     #[test]

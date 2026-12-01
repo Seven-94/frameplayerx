@@ -120,6 +120,9 @@ const TOAST: usize = 6;
 const CLOCK: usize = 7;
 /// The clock pill's widest, in points.
 const CLOCK_PTS: f32 = 440.0;
+/// Skip intro, Skip credits or Up next, above the control bar's right end
+/// while the server's markers offer one, with the bar shown or not.
+const SKIP: usize = 8;
 /// How long a toast stays over the video.
 const VIDEO_TOAST_SECS: f32 = 3.0;
 /// The control bar's body in pixels.
@@ -127,7 +130,7 @@ const BAR_PX: [u32; 2] = [1400, 268];
 /// Metres per pixel of the control bar and of the picker on it.
 const BAR_M_PER_PX: f32 = 1.2 / 1400.0;
 /// The performance overlay's quad layer (the panels' are their indices).
-const PERF_LAYER: u64 = 8;
+const PERF_LAYER: u64 = 9;
 /// The panels with a strip of keys beside them that scroll their lists
 /// hands-free, and the strips' first quad layer.
 const SCROLLED: [usize; 3] = [MAIN, ADJUST, TRACKS];
@@ -207,7 +210,10 @@ pub struct App {
     services: Services,
     pub ui: UiState,
     thumbs: ui::thumbs::Thumbs,
-    panels: [Panel; 8],
+    /// The Up next card's pictures: a panel draws only textures loaded into
+    /// its own context.
+    skip_thumbs: ui::thumbs::Thumbs,
+    panels: [Panel; 9],
     seek_preview: Option<seek_preview::SeekPreview>,
     subs: Panel,
     /// Beside each of [`SCROLLED`], in that order.
@@ -373,7 +379,9 @@ impl App {
         crate::i18n::set_language(&settings.interface_language());
         crate::clock::set_24_hour(settings.clock_24_hour);
         let services = Services::new(&settings, library);
-        let thumbs = ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone());
+        let thumbs = ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone(), 3);
+        let skip_thumbs =
+            ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone(), 1);
         let mut panels = [
             floating_panel([1600, 1000], 1.8, 1.25),
             growing_panel(BAR_PX, BAR_PX[0] as f32 * BAR_M_PER_PX, 1.25),
@@ -385,6 +393,7 @@ impl App {
             growing_panel([400, 100], 400.0 * BAR_M_PER_PX, 1.25),
             growing_panel([1100, 90], 1100.0 * BAR_M_PER_PX, 1.25),
             clock_panel(),
+            growing_panel([760, 240], 760.0 * BAR_M_PER_PX, 1.25),
         ];
         panels[BAR].refresh = Some(Duration::from_millis(250));
         panels[ADJUST].refresh = Some(Duration::from_millis(1000));
@@ -408,6 +417,7 @@ impl App {
             services,
             ui: UiState::default(),
             thumbs,
+            skip_thumbs,
             panels,
             seek_preview: None,
             subs,
@@ -557,6 +567,7 @@ impl App {
             "wake" => WAKE,
             "toast" => TOAST,
             "clock" => CLOCK,
+            "skip" => SKIP,
             _ => return None,
         })
     }

@@ -41,11 +41,11 @@ pub fn decode(bytes: &[u8], max_width: u32) -> Option<ColorImage> {
 }
 
 impl Thumbs {
-    /// `key`s are local paths or URLs.
-    pub fn new(opener: Arc<Opener>, images: Arc<ImageCache>) -> Thumbs {
+    /// `key`s are local paths or URLs, decoded on `workers` threads.
+    pub fn new(opener: Arc<Opener>, images: Arc<ImageCache>, workers: usize) -> Thumbs {
         let (req, rx) = unbounded::<(String, String, u32)>();
         let (tx, done) = unbounded();
-        for i in 0..3 {
+        for i in 0..workers {
             let rx = rx.clone();
             let tx = tx.clone();
             let opener = opener.clone();
