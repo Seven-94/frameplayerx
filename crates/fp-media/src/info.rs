@@ -62,6 +62,9 @@ pub struct StreamInfo {
     /// 3D Blu-ray video (H.264 MVC): both eyes decode side by side, so
     /// `width` is twice an eye's.
     pub mvc: bool,
+    /// MV-HEVC (spatial video): both views decode side by side, so `width`
+    /// is twice a view's.
+    pub mv_hevc: bool,
     /// Frame sequential 3D: each pair of frames decodes side by side, so
     /// `width` is twice an eye's and `fps` the film's, half the file's.
     pub frame_sequential: bool,
@@ -368,6 +371,7 @@ pub fn read_info(input: &Input) -> MediaInfo {
             rotation: 0,
             pixel_aspect: 1.0,
             mvc: false,
+            mv_hevc: false,
             frame_sequential: false,
             sample_rate: 0,
             channels: 0,
@@ -399,11 +403,12 @@ pub fn read_info(input: &Input) -> MediaInfo {
                     hints.projection = spherical(par);
                 }
                 s.mvc = crate::mvc::stream_config(input, index).is_some();
-                if s.mvc {
+                s.mv_hevc = !s.mvc && crate::mv_hevc::stream(input, index);
+                if s.mvc || s.mv_hevc {
                     s.width *= 2;
                     hints.stereo = Some(StereoLayout::SideBySide);
-                    hints.eyes_swapped =
-                        dict_get(st.metadata, "stereo_mode").as_deref() == Some("block_rl");
+                    hints.eyes_swapped = s.mvc
+                        && dict_get(st.metadata, "stereo_mode").as_deref() == Some("block_rl");
                 } else {
                     if crate::frame_seq::stream(input, index).is_some() {
                         s.frame_sequential = true;

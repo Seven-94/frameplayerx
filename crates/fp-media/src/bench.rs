@@ -81,7 +81,7 @@ pub fn yuv_checksum(f: &VideoFrame) -> u64 {
             }
         }
         PixelLayout::Q10c => {
-            if let Some(q) = f.q10c() {
+            for q in f.q10c().into_iter().chain(f.q10c_right()) {
                 q.data.iter().for_each(|&b| eat(b));
             }
         }

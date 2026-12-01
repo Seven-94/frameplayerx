@@ -124,6 +124,7 @@ fn video_facts(pb: &Playback, hardware_on: bool) -> Option<String> {
         (v.interlaced, "interlaced"),
         (v.deinterlaced, "deinterlaced"),
         (v.mvc, "MVC"),
+        (v.mv_hevc, "MV-HEVC"),
         (v.frame_sequential, "frame sequential"),
     ] {
         if on {

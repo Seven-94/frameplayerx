@@ -12,7 +12,9 @@
 //! descriptions). A compute pass copies the samples into P010 planes, which
 //! the scene shader samples like any P010 frame, or, for an SDR picture
 //! read in the decoder's buffer, the eye passes sample the TP10 descriptors
-//! themselves ([`Sampled`], [`crate::tp10_eyes`]). The other carrier formats
+//! themselves ([`Sampled`], [`crate::tp10_eyes`]). A Dolby Vision picture
+//! is turned into BT.2020 PQ in the same pass ([`crate::dovi`]). The other
+//! carrier formats
 //! decompress the same bytes wrongly: the decompression depends on the
 //! format.
 //!
@@ -29,6 +31,7 @@ use crate::gpu::Gpu;
 use crate::mem::{self, Image};
 use crate::{Error, Result, VkContext};
 use ash::vk;
+use fp_media::dovi::Dovi;
 
 /// `DRM_FORMAT_MOD_QCOM_COMPRESSED`: Qualcomm's UBWC.
 const QCOM_COMPRESSED: u64 = 0x0500_0000_0000_0001;
@@ -132,6 +135,16 @@ fn bands(per_row: u32, height: u32) -> Vec<(u32, u32)> {
         .step_by(step as usize)
         .map(|r0| (r0, step.min(height - r0)))
         .collect()
+}
+
+/// The band of `chroma` (a plane's [`bands`]) holding all the chroma rows
+/// of the luma rows `row0..row0 + rows`.
+fn holding_chroma(chroma: &[(u32, u32)], row0: u32, rows: u32) -> Option<(u32, u32)> {
+    let (first, end) = (row0 / 2, (row0 + rows).div_ceil(2));
+    chroma
+        .iter()
+        .copied()
+        .find(|&(r0, n)| r0 <= first && end <= r0 + n)
 }
 
 /// Overlapping bands that let a shader sample a whole plane with bilinear
@@ -353,6 +366,9 @@ struct Band {
     row0: u32,
     rows: u32,
     offset: u64,
+    /// A luma band's chroma, for Dolby Vision: the row of the chroma band
+    /// its descriptors hold where its own chroma starts.
+    uv_row: Option<u32>,
 }
 
 /// One video image set's Q10C resources: the memory the picture is copied
@@ -366,6 +382,11 @@ pub(crate) struct Picture {
     descriptor_memory: vk::DeviceMemory,
     descriptor_address: vk::DeviceAddress,
     bands: Vec<Band>,
+    /// The Dolby Vision parameters of the picture (`Params` in dovi.wgsl),
+    /// in a uniform buffer the luma bands' descriptors point at.
+    params: vk::Buffer,
+    params_memory: vk::DeviceMemory,
+    params_mapped: *mut u8,
     /// The carriers' layout is GENERAL (after the first conversion).
     ready: bool,
     /// The memory is the decoder's buffer, imported ([`Converter::import`]):
@@ -389,6 +410,15 @@ impl Picture {
         unsafe { std::slice::from_raw_parts_mut(self.mapped, self.geometry.len) }
     }
 
+    /// Every luma band has its chroma bound, for Dolby Vision.
+    fn takes_dovi(&self) -> bool {
+        !self.params_mapped.is_null()
+            && self
+                .bands
+                .iter()
+                .all(|b| b.plane == Plane::Uv || b.uv_row.is_some())
+    }
+
     pub fn destroy(&mut self, gpu: &Gpu) {
         self.carriers.destroy(gpu);
         // SAFETY: not in use; null handles are ignored.
@@ -397,6 +427,10 @@ impl Picture {
                 .destroy_buffer(std::mem::take(&mut self.descriptors), None);
             gpu.device
                 .free_memory(std::mem::take(&mut self.descriptor_memory), None);
+            gpu.device
+                .destroy_buffer(std::mem::take(&mut self.params), None);
+            gpu.device
+                .free_memory(std::mem::take(&mut self.params_memory), None);
             gpu.device
                 .free_memory(std::mem::take(&mut self.memory), None);
         }
@@ -475,12 +509,15 @@ pub(crate) struct Converter {
     layout: vk::PipelineLayout,
     luma: vk::Pipeline,
     chroma: vk::Pipeline,
+    dovi: vk::Pipeline,
     /// Bytes of one band's descriptors, aligned for binding.
     set_size: u64,
-    /// Where bindings 0 (TP10), 1 (Y out) and 2 (UV out) are in a band's.
-    binding_offsets: [usize; 3],
+    /// Where bindings 0 (TP10), 1 (Y out), 2 (UV out), 3 (a luma band's
+    /// TP10 chroma) and 4 (Dolby Vision parameters) are in a band's.
+    binding_offsets: [usize; 5],
     sampled_size: usize,
     storage_size: usize,
+    uniform_size: usize,
 }
 
 impl Converter {
@@ -559,6 +596,8 @@ impl Converter {
             (0, vk::DescriptorType::SAMPLED_IMAGE),
             (1, vk::DescriptorType::STORAGE_IMAGE),
             (2, vk::DescriptorType::STORAGE_IMAGE),
+            (3, vk::DescriptorType::SAMPLED_IMAGE),
+            (4, vk::DescriptorType::UNIFORM_BUFFER),
         ]
         .map(|(b, t)| {
             vk::DescriptorSetLayoutBinding::default()
@@ -581,7 +620,7 @@ impl Converter {
             let sets = [set_layout];
             let ranges = [vk::PushConstantRange::default()
                 .stage_flags(vk::ShaderStageFlags::COMPUTE)
-                .size(4)];
+                .size(12)];
             let layout = d
                 .create_pipeline_layout(
                     &vk::PipelineLayoutCreateInfo::default()
@@ -594,15 +633,17 @@ impl Converter {
                 set_size: db
                     .get_descriptor_set_layout_size(set_layout)
                     .next_multiple_of(dbp.descriptor_buffer_offset_alignment.max(1)),
-                binding_offsets: [0, 1, 2]
+                binding_offsets: [0, 1, 2, 3, 4]
                     .map(|b| db.get_descriptor_set_layout_binding_offset(set_layout, b) as usize),
                 db,
                 set_layout,
                 layout,
                 luma: vk::Pipeline::null(),
                 chroma: vk::Pipeline::null(),
+                dovi: vk::Pipeline::null(),
                 sampled_size: dbp.sampled_image_descriptor_size,
                 storage_size: dbp.storage_image_descriptor_size,
+                uniform_size: dbp.uniform_buffer_descriptor_size,
             };
             let module = match gpu.shader(crate::Q10C_SPV) {
                 Ok(m) => m,
@@ -611,7 +652,7 @@ impl Converter {
                     return Err(e);
                 }
             };
-            let infos = [c"luma", c"chroma"].map(|name| {
+            let infos = [c"luma", c"chroma", c"dovi"].map(|name| {
                 vk::ComputePipelineCreateInfo::default()
                     .flags(vk::PipelineCreateFlags::DESCRIPTOR_BUFFER_EXT)
                     .stage(
@@ -625,7 +666,7 @@ impl Converter {
             let pipes = d.create_compute_pipelines(vk::PipelineCache::null(), &infos, None);
             d.destroy_shader_module(module, None);
             match pipes {
-                Ok(p) => (c.luma, c.chroma) = (p[0], p[1]),
+                Ok(p) => (c.luma, c.chroma, c.dovi) = (p[0], p[1], p[2]),
                 Err((p, e)) => {
                     for p in p {
                         d.destroy_pipeline(p, None);
@@ -810,6 +851,9 @@ impl Converter {
             descriptor_memory: vk::DeviceMemory::null(),
             descriptor_address: 0,
             bands: Vec::new(),
+            params: vk::Buffer::null(),
+            params_memory: vk::DeviceMemory::null(),
+            params_mapped: std::ptr::null_mut(),
             ready: false,
             imported: fd.is_some(),
         };
@@ -832,14 +876,22 @@ impl Converter {
             };
         }
         let (cw, ch) = (g.width.div_ceil(2), g.height.div_ceil(2));
+        let chroma_bands = bands(cw * 2, ch);
         let mut offset = 0;
         for (plane, per_row, height) in [(Plane::Y, g.width, g.height), (Plane::Uv, cw * 2, ch)] {
             for (row0, rows) in bands(per_row, height) {
+                let uv_row = match plane {
+                    Plane::Y => {
+                        holding_chroma(&chroma_bands, row0, rows).map(|(r0, _)| row0 / 2 - r0)
+                    }
+                    Plane::Uv => None,
+                };
                 p.bands.push(Band {
                     plane,
                     row0,
                     rows,
                     offset,
+                    uv_row,
                 });
                 offset += self.set_size;
             }
@@ -863,6 +915,28 @@ impl Converter {
             p.descriptor_address = d.get_buffer_device_address(
                 &vk::BufferDeviceAddressInfo::default().buffer(p.descriptors),
             );
+            let params = crate::dovi::PARAMS_BYTES;
+            p.params = d
+                .create_buffer(
+                    &vk::BufferCreateInfo::default().size(params).usage(
+                        vk::BufferUsageFlags::UNIFORM_BUFFER
+                            | vk::BufferUsageFlags::SHADER_DEVICE_ADDRESS,
+                    ),
+                    None,
+                )
+                .ctx("Dolby Vision parameters")?;
+            let req = d.get_buffer_memory_requirements(p.params);
+            p.params_memory = allocate(gpu, req.size, req.memory_type_bits, true)?;
+            d.bind_buffer_memory(p.params, p.params_memory, 0)
+                .ctx("bind Dolby Vision parameters")?;
+            p.params_mapped = d
+                .map_memory(p.params_memory, 0, params, vk::MemoryMapFlags::empty())
+                .ctx("map Dolby Vision parameters")? as *mut u8;
+            let params = vk::DescriptorAddressInfoEXT::default()
+                .address(d.get_buffer_device_address(
+                    &vk::BufferDeviceAddressInfo::default().buffer(p.params),
+                ))
+                .range(params);
             let base = d
                 .map_memory(p.descriptor_memory, 0, offset, vk::MemoryMapFlags::empty())
                 .ctx("map Q10C descriptors")? as *mut u8;
@@ -872,6 +946,21 @@ impl Converter {
                 let tp10 = self.band(&g, &p.carriers, b.plane, b.row0, b.rows)?;
                 let at = self.binding_offsets[0];
                 set[at..at + self.sampled_size].copy_from_slice(bytemuck::cast_slice(&tp10));
+                if b.uv_row.is_some()
+                    && let Some((r0, rows)) = holding_chroma(&chroma_bands, b.row0, b.rows)
+                {
+                    let uv = self.band(&g, &p.carriers, Plane::Uv, r0, rows)?;
+                    let at = self.binding_offsets[3];
+                    set[at..at + self.sampled_size].copy_from_slice(bytemuck::cast_slice(&uv));
+                    let get = vk::DescriptorGetInfoEXT::default()
+                        .ty(vk::DescriptorType::UNIFORM_BUFFER)
+                        .data(vk::DescriptorDataEXT {
+                            p_uniform_buffer: &params,
+                        });
+                    let at = self.binding_offsets[4];
+                    self.db
+                        .get_descriptor(&get, &mut set[at..at + self.uniform_size]);
+                }
                 for (i, out) in outputs.iter().enumerate().take(2) {
                     let info = vk::DescriptorImageInfo::default()
                         .image_view(out.views[0])
@@ -892,10 +981,34 @@ impl Converter {
         }
     }
 
-    /// Records the conversion of the picture just copied into `p` into
-    /// `outputs`, leaving them ready for the scene shader.
-    pub fn record(&self, gpu: &Gpu, cmd: vk::CommandBuffer, p: &mut Picture, outputs: &[Image]) {
-        let d = &gpu.device;
+    /// Records the conversion of the pictures just copied into `pictures`
+    /// into `outputs`, each with its left edge at the luma column given
+    /// (two views side by side), leaving them ready for the scene shader.
+    /// Pictures of a Dolby Vision frame (`dovi`) are turned into
+    /// [`crate::dovi::COLOR`] on the way: true when they were.
+    pub fn record(
+        &self,
+        gpu: &Gpu,
+        cmd: vk::CommandBuffer,
+        pictures: &mut [(&mut Picture, u32)],
+        outputs: &[Image],
+        dovi: Option<&Dovi>,
+    ) -> bool {
+        let packed = dovi
+            .filter(|_| pictures.iter().all(|(p, _)| p.takes_dovi()))
+            .map(crate::dovi::pack);
+        if let Some(packed) = &packed {
+            let bytes: &[u8] = bytemuck::cast_slice(packed);
+            for (p, _) in pictures.iter_mut() {
+                // SAFETY: the mapping of the picture's PARAMS_BYTES of
+                // parameters, which the GPU isn't reading (the set isn't in
+                // flight).
+                unsafe {
+                    std::slice::from_raw_parts_mut(p.params_mapped, bytes.len())
+                        .copy_from_slice(bytes);
+                }
+            }
+        }
         let compute_write = (
             vk::PipelineStageFlags2::COMPUTE_SHADER,
             vk::AccessFlags2::SHADER_STORAGE_WRITE,
@@ -916,6 +1029,37 @@ impl Converter {
                 compute_write,
             );
         }
+        for (p, column) in pictures.iter_mut() {
+            self.record_picture(gpu, cmd, p, *column, compute_read, packed.is_some());
+        }
+        for o in outputs {
+            mem::barrier(
+                gpu,
+                cmd,
+                o.image,
+                mem::range(0, 1),
+                vk::ImageLayout::GENERAL,
+                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                compute_write,
+                mem::SHADER_READ,
+            );
+        }
+        packed.is_some()
+    }
+
+    /// One picture's dispatches, its carriers acquired from the decoder and
+    /// given back when it is the decoder's buffer; only its luma bands,
+    /// which write the chroma too, for Dolby Vision (`dovi`).
+    fn record_picture(
+        &self,
+        gpu: &Gpu,
+        cmd: vk::CommandBuffer,
+        p: &mut Picture,
+        column: u32,
+        compute_read: (vk::PipelineStageFlags2, vk::AccessFlags2),
+        dovi: bool,
+    ) {
+        let d = &gpu.device;
         if p.imported {
             // From the decoder, as it wrote the buffer: compressed data
             // read in GENERAL, as on the Frame since the first conversion.
@@ -953,10 +1097,13 @@ impl Converter {
         // valid, and each band's descriptors cover its dispatch.
         unsafe {
             self.db.cmd_bind_descriptor_buffers(cmd, &binding);
+            let (w, cw) = (p.geometry.width, p.geometry.width.div_ceil(2));
             for b in &p.bands {
-                let (pipe, width) = match b.plane {
-                    Plane::Y => (self.luma, p.geometry.width),
-                    Plane::Uv => (self.chroma, p.geometry.width.div_ceil(2)),
+                let (pipe, width, rows, column) = match (b.plane, dovi) {
+                    (Plane::Y, false) => (self.luma, w, b.rows, column),
+                    (Plane::Uv, false) => (self.chroma, cw, b.rows, column / 2),
+                    (Plane::Y, true) => (self.dovi, cw, b.rows.div_ceil(2), column),
+                    (Plane::Uv, true) => continue,
                 };
                 d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, pipe);
                 self.db.cmd_set_descriptor_buffer_offsets(
@@ -967,14 +1114,15 @@ impl Converter {
                     &[0],
                     &[b.offset],
                 );
+                let band = [b.row0, column, b.uv_row.unwrap_or(0)];
                 d.cmd_push_constants(
                     cmd,
                     self.layout,
                     vk::ShaderStageFlags::COMPUTE,
                     0,
-                    &b.row0.to_ne_bytes(),
+                    bytemuck::cast_slice(&band),
                 );
-                d.cmd_dispatch(cmd, width.div_ceil(8), b.rows.div_ceil(8), 1);
+                d.cmd_dispatch(cmd, width.div_ceil(8), rows.div_ceil(8), 1);
             }
         }
         if p.imported {
@@ -992,18 +1140,6 @@ impl Converter {
                 );
             }
         }
-        for o in outputs {
-            mem::barrier(
-                gpu,
-                cmd,
-                o.image,
-                mem::range(0, 1),
-                vk::ImageLayout::GENERAL,
-                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                compute_write,
-                mem::SHADER_READ,
-            );
-        }
     }
 
     pub fn destroy(&mut self, gpu: &Gpu) {
@@ -1013,6 +1149,7 @@ impl Converter {
             let d = &gpu.device;
             d.destroy_pipeline(std::mem::take(&mut self.luma), None);
             d.destroy_pipeline(std::mem::take(&mut self.chroma), None);
+            d.destroy_pipeline(std::mem::take(&mut self.dovi), None);
             d.destroy_pipeline_layout(std::mem::take(&mut self.layout), None);
             d.destroy_descriptor_set_layout(std::mem::take(&mut self.set_layout), None);
         }

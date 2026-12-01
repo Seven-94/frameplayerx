@@ -6,13 +6,14 @@ use std::path::{Path, PathBuf};
 
 /// Each SPIR-V module and the WGSL files joined into it: WGSL has no
 /// includes, so shared code is put in front.
-const MODULES: [(&str, &[&str]); 8] = [
+const MODULES: [(&str, &[&str]); 9] = [
     ("scene", &["hdr", "scene", "planes"]),
     ("scene_tp10", &["hdr", "scene", "planes_tp10"]),
     ("quad", &["quad"]),
     ("cinema", &["cinema"]),
     ("egui", &["egui"]),
-    ("q10c", &["q10c"]),
+    ("q10c", &["q10c", "dovi"]),
+    ("dovi_planes", &["dovi_planes", "dovi"]),
     ("peak", &["hdr", "peak"]),
     ("focus", &["focus"]),
 ];

@@ -1950,6 +1950,7 @@ fn hardware_decodes(v: &StreamInfo, ten_bit_q10c: bool, av1: bool) -> bool {
 /// interlaced.
 fn stream_desc(v: &StreamInfo) -> String {
     let codec = match v.codec.as_str() {
+        "hevc" if v.mv_hevc => "MV-HEVC".to_string(),
         "hevc" => "HEVC".to_string(),
         "h264" => "H.264".to_string(),
         "av1" => "AV1".to_string(),
@@ -3149,6 +3150,7 @@ mod tests {
             rotation: 0,
             pixel_aspect: 1.0,
             mvc: false,
+            mv_hevc: false,
             frame_sequential: false,
             sample_rate: 0,
             channels: 0,

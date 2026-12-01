@@ -212,6 +212,9 @@ pub struct Renderer {
     foveation: Foveation,
     /// Where the eyes look, in the play space ([`Renderer::set_gaze`]).
     gaze: Option<Vec3>,
+    /// Turns the Dolby Vision pictures the CPU uploads into BT.2020 PQ;
+    /// without it they show in the wrong colours.
+    dovi: Option<crate::dovi::DoviPlanes>,
     /// Measures HDR frames for `hdr_peak`; without it HDR keeps the
     /// default peak.
     peak: Option<PeakPass>,
@@ -455,6 +458,7 @@ impl Renderer {
                 rates: RateMaps::new(&gpu, SLOTS),
                 foveation: Foveation::Off,
                 gaze: None,
+                dovi: crate::dovi::DoviPlanes::new(&gpu, 2),
                 peak: PeakPass::new(&gpu, SLOTS)
                     .inspect_err(|e| log::warn!("HDR scenes aren't measured: {e}"))
                     .ok(),
@@ -1052,6 +1056,7 @@ impl Renderer {
                 f,
                 &mut slot.garbage,
                 self.q10c.as_ref(),
+                self.dovi.as_mut().map(|p| (p, target)),
             ) {
                 Ok(recreated) => {
                     if recreated {
@@ -1125,10 +1130,12 @@ impl Renderer {
                 self.shared_desc = Some(desc);
                 Ok(())
             }
-            // HDR scenes are measured in converted planes, so HDR converts.
+            // HDR scenes are measured in converted planes, so HDR converts,
+            // as Dolby Vision does to turn into HDR.
             fp_media::PixelLayout::Q10c
                 if self.tp10_eyes.is_some()
-                    && f.color.transfer == fp_media::info::Transfer::Sdr =>
+                    && f.color.transfer == fp_media::info::Transfer::Sdr
+                    && f.dovi.is_none() =>
             {
                 self.sample_shared_q10c(f, p)
             }
@@ -1233,8 +1240,17 @@ impl Renderer {
         let picture = self.imports.q10c(p, (target, self.video_gen[target]), || {
             conv.import(gpu, geometry, p.fd, &set.images)
         })?;
-        set.desc.color = f.color;
-        conv.record(gpu, slot.cmd, picture, &set.images);
+        set.desc.color = if conv.record(
+            gpu,
+            slot.cmd,
+            &mut [(picture, 0)],
+            &set.images,
+            f.dovi.as_deref(),
+        ) {
+            crate::dovi::COLOR
+        } else {
+            f.color
+        };
         set.key = Some(f.id);
         self.video_cur = target;
         // HDR frames are measured in the converted planes, as copied ones are.
@@ -2626,6 +2642,9 @@ impl Drop for Renderer {
             }
             if let Some(mut c) = self.q10c.take() {
                 c.destroy(&gpu);
+            }
+            if let Some(mut p) = self.dovi.take() {
+                p.destroy(&gpu);
             }
             if let Some(mut p) = self.peak.take() {
                 p.destroy(&gpu);

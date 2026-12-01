@@ -603,4 +603,4 @@ pub(crate) unsafe fn side_by_side(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

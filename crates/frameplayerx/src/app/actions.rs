@@ -105,7 +105,10 @@ impl App {
                         p.format.stereo == fp_core::format::StereoLayout::FrameSequential;
                     let deinterlaced = v.is_some_and(|v| v.deinterlaced);
                     let interlaced = v.is_some_and(|v| {
-                        !v.mvc && !sequential && p.format.interlaced.unwrap_or(v.interlaced)
+                        !v.mvc
+                            && !v.mv_hevc
+                            && !sequential
+                            && p.format.interlaced.unwrap_or(v.interlaced)
                     });
                     reopen = p.record_id.is_some()
                         && (paired != sequential || deinterlaced != interlaced);

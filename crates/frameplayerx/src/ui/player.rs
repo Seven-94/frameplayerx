@@ -1009,9 +1009,11 @@ pub(crate) fn stream_info_labels(
         "vp9" => "VP9",
         c => c,
     };
-    // 3D Blu-ray: H.264 with a second view, decoded side by side.
+    // 3D Blu-ray and spatial video: a second view, decoded side by side.
     let codec = if v.mvc {
         format!("{codec} MVC")
+    } else if v.mv_hevc {
+        "MV-HEVC".to_string()
     } else {
         codec.to_string()
     };
@@ -1030,7 +1032,7 @@ pub(crate) fn stream_info_labels(
     } else {
         format!("{} ({}-bit {chroma})", v.pixel_format, v.bit_depth)
     };
-    let size = if v.mvc || v.frame_sequential {
+    let size = if v.mvc || v.mv_hevc || v.frame_sequential {
         let (w, h) = (v.width / 2, v.height);
         tr!("player-size-per-eye", width = w, height = h)
     } else {
@@ -1574,7 +1576,7 @@ fn format_tab(
         .player
         .info()
         .video_stream()
-        .filter(|v| pb.record_id.is_some() && !blu_ray && !v.frame_sequential)
+        .filter(|v| pb.record_id.is_some() && !blu_ray && !v.mv_hevc && !v.frame_sequential)
         .map(|v| v.deinterlaced);
     let stereo = pb.format.stereo.is_stereo();
     if stereo || interlaced.is_some() {
