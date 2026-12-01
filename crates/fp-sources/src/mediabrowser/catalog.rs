@@ -857,6 +857,13 @@ impl crate::Catalog for MediaBrowserSource {
     fn set_version(&self, location: &str, version: Option<&str>) {
         Self::set_version(self, location, version);
     }
+    fn id_of(&self, location: &str) -> Option<String> {
+        let location = self.resolved_location(location).ok()?;
+        match crate::mediabrowser::decode_location(&location)? {
+            ("item", id) => Some(id.to_string()),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]

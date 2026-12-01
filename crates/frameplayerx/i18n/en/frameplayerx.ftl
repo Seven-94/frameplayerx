@@ -395,6 +395,16 @@ player-tracks = Audio and subtitles
 player-browse = Browse
 # A tooltip.
 player-up-next = Up next
+# A button over the video while the intro its server marks plays: jumps past it.
+player-skip-intro = Skip intro
+# The same while the recap of earlier episodes plays.
+player-skip-recap = Skip recap
+# The same while the credits play.
+player-skip-credits = Skip credits
+# After "Up next ·" in the last credits: the next video starts after this many seconds.
+player-up-next-in = Plays in { $seconds } s
+# A button on the Up next card: starts the next video now.
+player-play-now = Play now
 # A tooltip on a key that turns on and off: the video playing starts again when it ends.
 player-loop-video = Loop this video
 # A tooltip on a key that turns on and off: when a video ends, the next in the list plays.

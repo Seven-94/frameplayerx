@@ -634,6 +634,10 @@ impl Catalog for PlexSource {
         lock(&self.metadata).clear();
         Ok(())
     }
+    fn id_of(&self, location: &str) -> Option<String> {
+        let location = self.parse_location(location).ok()?;
+        (location.kind == "item").then_some(location.id)
+    }
     fn set_version(&self, location: &str, version: Option<&str>) {
         let Ok(location) = self.parse_location(location) else {
             return;

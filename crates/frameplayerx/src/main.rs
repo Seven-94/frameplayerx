@@ -35,6 +35,7 @@ mod seektest;
 mod services;
 mod settings;
 mod shuffle;
+mod skips;
 mod subtitles;
 mod trickplay;
 mod ui;

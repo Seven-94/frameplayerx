@@ -2,6 +2,7 @@
 //! draws.
 
 use super::*;
+use crate::skips::Offer;
 use fp_render::CinemaParams;
 
 /// The cinema round a flat video: whether it showed last frame, and its
@@ -296,6 +297,7 @@ impl App {
                 self.play_queued(i);
             }
         }
+        self.update_skip();
         self.give_up_slow_open();
         self.services
             .set_worker_busy(self.playback.is_some() || self.ui.opening.is_some());
@@ -324,6 +326,46 @@ impl App {
         }
         self.publish_status();
         self.publish_details();
+    }
+
+    /// What the server's intro, recap and credits markers offer at this
+    /// moment; the series' next episode plays once its countdown runs out.
+    fn update_skip(&mut self) {
+        let next = self.up_next_after_credits();
+        let autoplay = self.settings.autoplay;
+        let offer = self
+            .playback
+            .as_mut()
+            .and_then(|p| p.skip_offer(next.is_some(), autoplay));
+        if let (Some(Offer::UpNext { left: Some(left) }), Some(i)) = (offer, next)
+            && left <= 0.0
+        {
+            self.ui.skip = None;
+            self.play_queued(i);
+            return;
+        }
+        // Whole seconds, so the countdown repaints once a second.
+        let skip = offer.map(|o| match o {
+            Offer::UpNext { left } => {
+                let card = next
+                    .and_then(|i| self.queue.items.get(i))
+                    .map(|r| ui::player::NextUp {
+                        title: ui::widgets::display_title(&r.shown_title()),
+                        picture: r.entry.as_ref().and_then(|e| e.thumbnail_url.clone()),
+                    });
+                (
+                    Offer::UpNext {
+                        left: left.map(f64::ceil),
+                    },
+                    card,
+                )
+            }
+            skip => (skip, None),
+        });
+        if skip != self.ui.skip {
+            self.ui.skip = skip;
+            self.panels[SKIP].request_repaint();
+        }
     }
 
     /// The room's frame of reference for the panels and the video.
@@ -510,6 +552,7 @@ impl App {
             .as_ref()
             .is_some_and(|(_, t)| t.elapsed().as_secs_f32() < VIDEO_TOAST_SECS);
         self.panels[TOAST].visible = over_video && (live || self.ui.skipping_damaged);
+        self.panels[SKIP].visible = over_video && self.ui.skip.is_some();
         // Said and gone: it doesn't come back when the library opens.
         if over_video && !live {
             self.ui.toast = None;
@@ -557,13 +600,20 @@ impl App {
         }
         self.panels[TRACKS].pose = above_bar(&self.panels[BAR], &self.panels[TRACKS]);
         self.panels[CLOCK].pose = clock_pose(&self.panels[BAR], &self.panels[CLOCK]);
-        self.panels[TOAST].pose = toast_pose(
+        self.panels[SKIP].pose = skip_pose(
             &self.panels[BAR],
             self.panels[TRACKS]
                 .visible
                 .then(|| self.panels[TRACKS].size.y),
-            &self.panels[TOAST],
+            &self.panels[SKIP],
         );
+        // Above the picker and Skip, when they show.
+        let above = [TRACKS, SKIP]
+            .iter()
+            .filter(|&&i| self.panels[i].visible)
+            .map(|&i| self.panels[i].size.y)
+            .reduce(|a, b| a + b);
+        self.panels[TOAST].pose = toast_pose(&self.panels[BAR], above, &self.panels[TOAST]);
         self.panels[ADJUST].pose = place_around(adjust_anchor, beside + ay, ap, 1.15, 0.0);
         // The keyboard sits below the panel it types into, turned with it, so
         // it is where that panel was moved to.
@@ -758,6 +808,9 @@ impl App {
         if self.thumbs.poll(&self.panels[MAIN].ctx) {
             self.panels[MAIN].request_repaint();
         }
+        if self.skip_thumbs.poll(&self.panels[SKIP].ctx) {
+            self.panels[SKIP].request_repaint();
+        }
         // Paint the keyboard first so a pressed key's text reaches its target
         // panel and paints on the same frame.
         if let Some(target) = kb_target {
@@ -784,8 +837,9 @@ impl App {
         }
         let devices = self.services.haptic_statuses();
         let passthrough_available = input.passthrough_available;
-        let mut painted = [false; 8];
-        for idx in [MAIN, BAR, ADJUST, TRACKS, TOAST, WAKE, CLOCK] {
+        let mut painted = [false; 9];
+        let mut skip_card = None;
+        for idx in [MAIN, BAR, ADJUST, TRACKS, TOAST, WAKE, CLOCK, SKIP] {
             if !self.panels[idx].needs_paint() {
                 continue;
             }
@@ -796,6 +850,7 @@ impl App {
                 settings,
                 services,
                 thumbs,
+                skip_thumbs,
                 playback,
                 queue,
                 folder_play_all,
@@ -813,7 +868,7 @@ impl App {
                 folder_play_all,
                 settings,
                 services,
-                thumbs,
+                thumbs: if idx == SKIP { skip_thumbs } else { thumbs },
                 playback: playback.as_mut(),
                 actions: &mut actions,
                 passthrough_available,
@@ -829,11 +884,15 @@ impl App {
                 TOAST => ui::player::toast_panel(ctx, &mut view),
                 CLOCK => ui::player::clock_panel(ctx, &mut view),
                 WAKE => ui::player::wake_panel(ctx, &mut view),
+                SKIP => skip_card = ui::player::skip_panel(ctx, &mut view),
                 _ => ui::player::adjust_panel(ctx, &mut view),
             });
             if let Err(e) = r {
                 log::error!("painting panel: {e}");
             }
+        }
+        if painted[SKIP] {
+            self.panels[SKIP].solid = skip_card;
         }
         // A strip's keys follow its panel's lists, so it paints after it.
         for (strip, &owner) in self.scroll_strips.iter_mut().zip(&SCROLLED) {
@@ -1139,15 +1198,15 @@ pub(super) fn key(key: egui::Key) -> egui::Event {
 
 /// What a pointer can land on, in the order of its panel indices: the
 /// panels up to the toast, which rays pass through as they do the clock, the
-/// performance overlay at [`PERF`], then the scroll strips.
-fn pointable<'a>(
-    panels: &'a mut [Panel; 8],
+/// performance overlay at [`PERF`], then the scroll strips and Skip.
+pub(super) fn pointable<'a>(
+    panels: &'a mut [Panel; 9],
     perf: &'a mut Panel,
     strips: &'a mut [Panel; 3],
-) -> [&'a mut Panel; 10] {
-    let [a, b, c, d, e, wake, _toast, _clock] = panels;
+) -> [&'a mut Panel; 11] {
+    let [a, b, c, d, e, wake, _toast, _clock, skip] = panels;
     let [s0, s1, s2] = strips;
-    [a, b, c, d, e, wake, perf, s0, s1, s2]
+    [a, b, c, d, e, wake, perf, s0, s1, s2, skip]
 }
 
 /// The head (`head`, its position and turn) points within `deg` degrees of
@@ -1185,6 +1244,22 @@ fn clock_pose(bar: &Panel, clock: &Panel) -> Mat4 {
     let left = -bar.size.x / 2.0 + (room.left as f32 + ui::player::BAR_MARGIN as f32) * b;
     let x = left - room.left as f32 * c + clock.size.x / 2.0;
     let y = top + clock.size.y / 2.0;
+    bar.pose * Mat4::from_translation(Vec3::new(x, y, 0.0))
+}
+
+/// Where Skip intro, Skip credits and Up next go: on the control bar's
+/// plane, its bottom edge on the top of the bar's body, or `above` it by the
+/// open audio and subtitles picker, and its card's right edge over the end
+/// of what the bar holds.
+fn skip_pose(bar: &Panel, above: Option<f32>, skip: &Panel) -> Mat4 {
+    let room = ui::widgets::SHADOW_ROOM;
+    // Metres per point of each.
+    let b = bar.size.x / bar.points().x;
+    let k = skip.size.x / skip.points().x;
+    let top = bar.size.y / 2.0 - room.top as f32 * b + above.unwrap_or(0.0);
+    let right = bar.size.x / 2.0 - (room.right as f32 + ui::player::BAR_MARGIN as f32) * b;
+    let x = right + room.right as f32 * k - skip.size.x / 2.0;
+    let y = top + skip.size.y / 2.0;
     bar.pose * Mat4::from_translation(Vec3::new(x, y, 0.0))
 }
 

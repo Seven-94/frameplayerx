@@ -1,0 +1,9 @@
+{
+  "kind": "feat",
+  "en": "Episodes from Jellyfin, Emby and Plex now go on to the series' next episode, with Skip intro, Skip recap and Skip credits where the server marks them and a countdown to the next episode in the credits.",
+  "de": "Episoden von Jellyfin, Emby und Plex gehen jetzt mit der nächsten Folge der Serie weiter, mit „Intro überspringen“, „Rückblick überspringen“ und „Abspann überspringen“, wo der Server sie markiert, und einem Countdown zur nächsten Folge im Abspann.",
+  "es": "Los episodios de Jellyfin, Emby y Plex ahora continúan con el siguiente episodio de la serie, con Saltar intro, Saltar resumen y Saltar créditos donde el servidor los marca y una cuenta atrás hasta el siguiente episodio en los créditos.",
+  "fr": "Les épisodes de Jellyfin, Emby et Plex enchaînent désormais sur l’épisode suivant de la série, avec Passer l’intro, Passer le récap et Passer le générique là où le serveur les marque, et un compte à rebours vers l’épisode suivant pendant le générique.",
+  "ja": "Jellyfin・Emby・Plex のエピソードが、シリーズの次のエピソードへ続けて再生されるようになりました。サーバーが印を付けている場合は「イントロをスキップ」「あらすじをスキップ」「クレジットをスキップ」が表示され、クレジット中には次のエピソードまでのカウントダウンが表示されます。",
+  "zh-CN": "Jellyfin、Emby 和 Plex 的剧集现在会接着播放该剧的下一集；服务器标记了片头、前情提要和片尾时，会显示“跳过片头”“跳过前情提要”和“跳过片尾”，片尾时还会倒计时播放下一集。"
+}
