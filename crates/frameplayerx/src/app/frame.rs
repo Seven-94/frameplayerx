@@ -1140,7 +1140,7 @@ pub(super) fn key(key: egui::Key) -> egui::Event {
 /// What a pointer can land on, in the order of its panel indices: the
 /// panels up to the toast, which rays pass through as they do the clock, the
 /// performance overlay at [`PERF`], then the scroll strips.
-fn pointable<'a>(
+pub(super) fn pointable<'a>(
     panels: &'a mut [Panel; 8],
     perf: &'a mut Panel,
     strips: &'a mut [Panel; 3],

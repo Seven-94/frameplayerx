@@ -447,7 +447,9 @@ impl App {
             }
             Cmd::Page(dir) => {
                 if let Some(i) = self.pointer.hovered() {
-                    let p = &mut self.panels[i];
+                    let pointable =
+                        frame::pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips);
+                    let p = &mut *pointable[i];
                     if ui::widgets::over_slider(&p.ctx) {
                         p.push(key(if dir > 0 {
                             egui::Key::ArrowRight
