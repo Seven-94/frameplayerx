@@ -894,6 +894,7 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
                 reqs: vec![request(source, &item, false)],
                 title: item.name.clone(),
                 from_row: false,
+                play: None,
             });
         }
         Go::Delete(item) => v.actions.push(Action::DeleteFile(super::DeleteTarget {

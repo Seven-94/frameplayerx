@@ -207,7 +207,7 @@ drive, as folders.
 - **Add it:** nothing to add: **On this device** is the first source on
   Home.
 - **Browsing:** folders and files: search the folder you are in, order by
-  name, date or size, and **Play all** (see
+  name, date or size, and **Queue all** (see
   [Up next and playlists](#up-next-and-playlists)).
 - **Watch state:** on the headset.
 
@@ -692,9 +692,10 @@ are deleted too.
 
 **Up next** is the list of videos playing in turn; the button beside
 Browse on the control bar shows it over the video. Opening a video plays it
-alone. **Play all**, at the top of a folder, a library's Videos, a
-Jellyfin, Emby or Plex grid, season or search, a scene grid or a playlist,
-makes that page's videos Up next and plays the first. On a server's grid
+alone, except from a folder with **Queue all** on (below). **Play all**, at
+the top of a library's Videos, a Jellyfin, Emby or Plex grid, season or
+search, a scene grid, a playlist or a folder that holds only folders, makes
+that page's videos Up next and plays the first. On a server's grid
 it's the first 300 in the grid's order, as Jellyfin's own Play does;
 pointing at the button says so. **⏮** and **⏭** either side of the play
 button (or X and Y) step through Up next; pointing at one names the video
@@ -705,18 +706,28 @@ end) are on a video's details, a Jellyfin or scene page and a folder row's
 video to play it, move videos up or down, take them out, *Clear*
 everything but the video playing, or *Save as playlist*.
 
-In a folder with subfolders, **Include subfolders** beside **Play all**
-makes it play the videos in every folder below too, at any depth, in the
-folder's order and matching its search. While it looks, a line under the
-search says so, with **Cancel**, which leaves Up next as it was; leaving
-the folder stops it too. To mix the order, use **Shuffle** on Up next.
+In a folder, **Queue all** at the top, on at first, makes opening a video
+put the folder's videos in Up next, in the folder's order and matching its
+search, playing from the one opened: ⏭ goes on to the next file, ⏮ back to
+the one before, and with Autoplay the next starts by itself. A row's ⋯ ›
+Play does the same. Turn Queue all off to have a video play alone; it's
+kept for each source.
+
+With Queue all on, **Include subfolders** beside it takes in the videos in
+every folder below too, at any depth. The video opened plays straight
+away, and Up next fills in once the folders below have been looked
+through. In a folder that holds only folders, **Play all** plays every
+video below once it has looked. While it looks, a line under the search
+says so, with **Cancel**, which leaves Up next as it was; leaving the
+folder stops Play all's look too. To mix the order, use **Shuffle** on Up
+next.
 
 It takes at most 300 videos, the first it finds going down from the
-folder, and plays them straight away. Edit a source you added to change
-that under **Limit videos from subfolders**, or turn it off to take them
-all: it then says so once it passes 300, and **Cancel** stops it. **On
-this device** always takes 300. If a subfolder can't be read, it offers
-to play the videos it found.
+folder. Edit a source you added to change that under **Limit videos from
+subfolders**, or turn it off to take them all: it then says so once it
+passes 300, and **Cancel** stops it. **On this device** always takes 300.
+If a subfolder can't be read, Play all offers to play the videos it found,
+and a video already playing gets them as Up next.
 
 **Shuffle** on the Up next page puts the current video first and every
 other entry in a new random order, including entries that came before it.

@@ -159,6 +159,9 @@ const SETTINGS_RETRY: Duration = Duration::from_secs(10);
 struct FolderPlayAll {
     source: String,
     location: Option<String>,
+    /// The video opened from the folder, already playing, that what's found
+    /// becomes Up next around; without it, what's found plays from the top.
+    from: Option<String>,
     state: FolderPlayAllState,
     /// Locations of videos deleted since it started, left out of what it
     /// found.
