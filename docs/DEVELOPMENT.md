@@ -288,6 +288,17 @@ wire parsing stays in `mediabrowser/` and `plex/`. Capability flags hide
 unsupported server favorites and filters. The old `Mb*` names remain
 aliases for callers of the MediaBrowser API.
 
+A video's intro, recap and credits (`fp_core::source::Segment`) come with
+its details: Jellyfin's media segments (a `/MediaSegments` request; its
+Outro is the credits), Emby's `IntroStart`, `IntroEnd` and `CreditsStart`
+marker chapters, and Plex's markers (`includeMarkers`); only Jellyfin marks
+recaps. `skips.rs` turns them into Skip intro, Skip recap, Skip credits or
+the Up next card in the last credits. `catalog::next_episode` finds the
+episode after one with `Catalog::item`, `episodes` and `seasons`, so every
+server shares it; the app adds it to Up next while the queue began with one
+video opened alone (`Queue::follows_series`), and the card offers only it
+(`Queue::next_episode`).
+
 Plex genre filters use facet IDs. Studio filters use studio names with the
 string equality operator (`studio==...`), encoded once; PMS may already
 URL-encode studio choice keys.

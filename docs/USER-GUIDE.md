@@ -386,7 +386,10 @@ it.
 Poster grids are searched, sorted (title, date added, release date,
 rating, length, last watched, shuffle) and filtered by the server:
 unwatched, in progress, favorites, and **Filters** for genres, decades,
-resolution, studios and tags. Series open by season and episode. A video's
+resolution, studios and tags. Series open by season and episode, each
+episode opened on its own followed in [Up next](#up-next-and-playlists) by
+the next, with [Skip intro, Skip recap and Skip credits](#skipping-intros-recaps-and-credits)
+where the server marks them. A video's
 details have the story, cast, genres and tags (tap a tag to see everything
 that has it), and a *Version* row when the server keeps more than one
 version of a video (4K and 1080p, a director's cut): *Automatic* plays the
@@ -418,8 +421,11 @@ while you watch.
 - **Browsing:** movie, TV and personal-video libraries; *Continue
   watching* and recent additions; a search of the server; sorted and
   shuffled grids with unwatched and in-progress filters, and genre, studio
-  and decade filters. Shows open by season and episode, and details
-  include artwork, chapters and the versions available. Plex's server
+  and decade filters. Shows open by season and episode, each episode
+  opened on its own followed in [Up next](#up-next-and-playlists) by the
+  next, with [Skip intro and Skip credits](#skipping-intros-recaps-and-credits)
+  where Plex marks them; details include artwork, chapters and the
+  versions available. Plex's server
   favorites, people and tag browsing aren't offered; playlists, Up next,
   history and format adjustments work as with any other source.
 - **Watch state:** on the server, for the Plex account you linked. It
@@ -692,7 +698,8 @@ are deleted too.
 
 **Up next** is the list of videos playing in turn; the button beside
 Browse on the control bar shows it over the video. Opening a video plays it
-alone, except from a folder with **Queue all** on (below). **Play all**, at
+alone, except from a folder with **Queue all** on, or an episode of a
+Jellyfin, Emby or Plex series (both below). **Play all**, at
 the top of a library's Videos, a Jellyfin, Emby or Plex grid, season or
 search, a scene grid, a playlist or a folder that holds only folders, makes
 that page's videos Up next and plays the first. On a server's grid
@@ -728,6 +735,11 @@ subfolders**, or turn it off to take them all: it then says so once it
 passes 300, and **Cancel** stops it. **On this device** always takes 300.
 If a subfolder can't be read, Play all offers to play the videos it found,
 and a video already playing gets them as Up next.
+
+An episode of a Jellyfin, Emby or Plex series opened on its own is
+followed in Up next by the series' next episode, or the next season's
+first after a season's last, and that one by its own next once it plays,
+so ⏭ and Autoplay carry on through the series.
 
 **Shuffle** on the Up next page puts the current video first and every
 other entry in a new random order, including entries that came before it.
@@ -1386,6 +1398,23 @@ controller, adds one where you are), each with a button to go there;
 grip + X and grip + Y step through them. Your bookmarks also have a button
 to remove them. Pressing Bookmark within a second of one you already have
 adds no other: it says "Already bookmarked here".
+
+### Skipping intros, recaps and credits
+
+Where Jellyfin, Emby or Plex marks a video's intro, recap or credits,
+**Skip intro**, **Skip recap** or **Skip credits** shows above the right
+end of the control bar while they play, with the controls hidden too;
+pressing it jumps to their end. The server finds them: Jellyfin (10.10 or
+later) with a plugin such as Intro Skipper, Plex with Plex Pass. Only
+Jellyfin marks recaps.
+
+In the last credits of an episode followed in
+[Up next](#up-next-and-playlists) by the series' next episode, a card
+shows that episode and the server's picture of it instead, with **Play
+now** and **Hide**. With
+Autoplay on it counts down and plays it once the credits have run 10
+seconds. **Hide** keeps you in the credits; Autoplay then plays it when
+the video ends.
 
 ### Changing the controls
 
