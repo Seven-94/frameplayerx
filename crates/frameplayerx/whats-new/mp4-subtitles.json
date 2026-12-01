@@ -1,0 +1,9 @@
+{
+  "kind": "fix",
+  "en": "Subtitles stored inside MP4 files now show; before, choosing them showed nothing.",
+  "de": "In MP4-Dateien enthaltene Untertitel werden jetzt angezeigt; bisher erschien nach der Auswahl nichts.",
+  "es": "Los subtítulos incluidos en archivos MP4 ahora se muestran; antes, al elegirlos no aparecía nada.",
+  "fr": "Les sous-titres intégrés aux fichiers MP4 s’affichent désormais ; auparavant, les choisir n’affichait rien.",
+  "ja": "MP4 ファイルに含まれる字幕が表示されるようになりました。これまでは選択しても何も表示されませんでした。",
+  "zh-CN": "MP4 文件内的字幕现在可以显示了；以前选择后不会显示任何内容。"
+}

@@ -288,6 +288,28 @@ mod tests {
     }
 
     #[test]
+    fn mp4_text_subtitles_decode() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/mov_text.mp4");
+        let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "mov_text.mp4").unwrap();
+        let texts: Vec<_> = cues
+            .iter()
+            .map(|c| (c.start, c.end, c.text.as_str()))
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                (0.2, 1.0, "Hello world"),
+                (
+                    1.2,
+                    1.9,
+                    "Second line
+with break"
+                )
+            ]
+        );
+    }
+
+    #[test]
     fn a_picture_shows_until_cleared_or_replaced() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/pgs.mkv");
         let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "pgs.mkv").unwrap();

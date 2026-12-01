@@ -460,10 +460,12 @@ impl Player {
         }
         let subtitle_decoders: Vec<(usize, Decoder)> = info
             .subtitle_streams()
-            .filter_map(|s| {
-                Decoder::open(&input, s.index, HwDecode::Off)
-                    .ok()
-                    .map(|d| (s.index, d))
+            .filter_map(|s| match Decoder::open(&input, s.index, HwDecode::Off) {
+                Ok(d) => Some((s.index, d)),
+                Err(e) => {
+                    log::warn!("subtitle stream {}: {e}", s.index);
+                    None
+                }
             })
             .collect();
 

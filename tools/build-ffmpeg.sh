@@ -129,11 +129,16 @@ INI
     --enable-decoder=h264_v4l2m2m,hevc_v4l2m2m,vp8_v4l2m2m,vp9_v4l2m2m,mpeg4_v4l2m2m \
     --enable-decoder=aac,aac_latm,ac3,eac3,mp3,mp3float,mp2,opus,vorbis,flac,alac,dca,truehd \
     --enable-decoder=pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s16be,pcm_s24be,pcm_bluray,pcm_dvd \
-    --enable-decoder=srt,subrip,ass,ssa,webvtt,mov_text,pgssub,dvdsub,dvbsub \
+    --enable-decoder=srt,subrip,ass,ssa,webvtt,movtext,pgssub,dvdsub,dvbsub \
     --enable-parser=h264,hevc,vp8,vp9,av1,aac,aac_latm,ac3,mpegaudio,opus,vorbis,flac,mpeg4video,mpegvideo,vc1,dca,mlp,mjpeg,png \
     --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,vp9_superframe_split,extract_extradata,null \
     --extra-ldflags="-Wl,-rpath,\\\$\$ORIGIN" \
     > "$work/configure.log" 2>&1) || { tail -30 "$work/configure.log"; tail -40 "$ff_dir/ffbuild/config.log"; exit 1; }
+  # configure only warns about a component name it doesn't know (the
+  # mov_text decoder is "movtext"), which would leave it out unseen.
+  if grep -q "did not match anything" "$work/configure.log"; then
+    grep "did not match anything" "$work/configure.log" >&2; exit 1
+  fi
   # zig's glibc headers have no <sys/sysctl.h> (removed from glibc 2.32), but
   # configure's link test still finds the symbol; FFmpeg never needs it on Linux.
   sed -i 's/^#define HAVE_SYSCTL 1$/#define HAVE_SYSCTL 0/' "$ff_dir/config.h"
