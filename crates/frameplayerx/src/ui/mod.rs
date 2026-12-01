@@ -117,6 +117,7 @@ pub fn language_name(code: &str) -> Option<String> {
             "bg" => tr!("language-bg"),
             "my" => tr!("language-my"),
             "ca" => tr!("language-ca"),
+            "zh" => tr!("language-zh"),
             "hr" => tr!("language-hr"),
             "cs" => tr!("language-cs"),
             "da" => tr!("language-da"),
@@ -152,6 +153,7 @@ pub fn language_name(code: &str) -> Option<String> {
             "mr" => tr!("language-mr"),
             "mn" => tr!("language-mn"),
             "ne" => tr!("language-ne"),
+            "no" => tr!("language-no"),
             "fa" => tr!("language-fa"),
             "pl" => tr!("language-pl"),
             "pt" => tr!("language-pt"),
@@ -1413,6 +1415,13 @@ pub(super) fn confirm_button(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_language_a_track_can_be_in_has_a_name() {
+        for (code, english, _) in fp_core::language::LANGUAGES {
+            assert!(language_name(code).is_some(), "{english}");
+        }
+    }
 
     #[test]
     fn times() {

@@ -1,0 +1,9 @@
+{
+  "kind": "fix",
+  "en": "Subtitle tracks in MP4 files now show their full names, such as English (SDH) or French (Canada), so tracks in one language can be told apart, and Chinese and Norwegian tracks are named.",
+  "de": "Untertitelspuren in MP4-Dateien zeigen jetzt ihren vollen Namen, etwa „English (SDH)“ oder „French (Canada)“, sodass sich Spuren derselben Sprache unterscheiden lassen, und chinesische und norwegische Spuren werden benannt.",
+  "es": "Las pistas de subtítulos de los archivos MP4 ahora muestran su nombre completo, como «English (SDH)» o «French (Canada)», para distinguir las de un mismo idioma, y las pistas en chino y noruego tienen nombre.",
+  "fr": "Les pistes de sous-titres des fichiers MP4 affichent désormais leur nom complet, comme « English (SDH) » ou « French (Canada) », pour distinguer celles d’une même langue, et les pistes en chinois et en norvégien sont nommées.",
+  "ja": "MP4 ファイルの字幕トラックに「English (SDH)」や「French (Canada)」のような正式な名前が表示されるようになり、同じ言語のトラックを見分けられます。中国語とノルウェー語のトラックにも名前が付きました。",
+  "zh-CN": "MP4 文件中的字幕轨道现在会显示完整名称，如“English (SDH)”或“French (Canada)”，便于区分同一语言的轨道；中文和挪威语轨道也会显示名称。"
+}

@@ -142,6 +142,15 @@ impl MediaInfo {
     }
 }
 
+/// An MP4 track's handler name when it names the track ("English (SDH)",
+/// "French (Canada)"), as streaming services' files do: one that says the
+/// track's language. A muxer's own ("SubtitleHandler") never does.
+fn named_handler(metadata: *mut ff::AVDictionary, language: Option<&str>) -> Option<String> {
+    use fp_core::language::Tag;
+    let code = Tag::parse(language?).code?;
+    dict_get(metadata, "handler_name").filter(|name| Tag::parse(name).code == Some(code))
+}
+
 pub(crate) fn dict_get(dict: *mut ff::AVDictionary, key: &str) -> Option<String> {
     let k = CString::new(key).ok()?;
     // SAFETY: av_dict_get tolerates a null dict; returned entry is owned by it.
@@ -337,12 +346,14 @@ pub fn read_info(input: &Input) -> MediaInfo {
             ff::AVMEDIA_TYPE_SUBTITLE => StreamKind::Subtitle,
             _ => StreamKind::Other,
         };
+        let language = dict_get(st.metadata, "language");
         let mut s = StreamInfo {
             index,
             kind,
             codec,
-            language: dict_get(st.metadata, "language"),
-            title: dict_get(st.metadata, "title"),
+            title: dict_get(st.metadata, "title")
+                .or_else(|| named_handler(st.metadata, language.as_deref())),
+            language,
             default: st.disposition & ff::AV_DISPOSITION_DEFAULT as i32 != 0,
             forced: st.disposition & ff::AV_DISPOSITION_FORCED as i32 != 0,
             hearing_impaired: st.disposition & ff::AV_DISPOSITION_HEARING_IMPAIRED as i32 != 0,
@@ -685,6 +696,17 @@ pub(crate) mod tests {
         assert_eq!(s.codec, "subrip");
         assert_eq!(s.language.as_deref(), Some("eng"));
         assert!(info.audio.is_none());
+    }
+
+    #[test]
+    fn mp4_tracks_are_named_by_their_handler_when_it_names_their_language() {
+        let info = read_info(&open("mov_text.mp4"));
+        let titles: Vec<_> = info
+            .subtitle_streams()
+            .map(|s| s.title.as_deref())
+            .collect();
+        assert_eq!(titles, [Some("English"), Some("English (SDH)"), None]);
+        assert_eq!(info.video_stream().unwrap().title, None);
     }
 
     #[test]
