@@ -149,8 +149,15 @@ impl Sim {
             .set_gaze(self.gaze.map(|g| self.head * g * Vec3::NEG_Z));
         self.renderer
             .set_foveation(self.app.settings.display.foveation);
-        self.renderer
-            .draw(&self.eyes.targets(), &eyes, &out.video, &out.quads)?;
+        let targets = self.eyes.targets();
+        if self
+            .renderer
+            .prepare(targets[0].extent, &eyes, &out.video, &out.quads)?
+        {
+            self.renderer.reuse_eyes();
+        } else {
+            self.renderer.record_eyes(&targets)?;
+        }
         self.renderer.end_frame()?;
         self.frames += 1;
         Ok(out.quit)
@@ -865,11 +872,13 @@ impl Sim {
                     );
                 }
             }
-            // The GPU's time per frame since the last `gpu`: `gpu`.
+            // The GPU's time per frame since the last `gpu`, and the eye
+            // pictures drawn and shown again: `gpu`.
             Some("gpu") => {
                 if let Some(line) = self.gpu_ms.take_line() {
                     println!("{line}");
                 }
+                println!("eye pictures {}", self.renderer.take_eye_frames());
             }
             Some("squeeze") => {
                 self.hand.squeeze = 1.0;
@@ -1490,7 +1499,11 @@ pub fn run(args: &Args, out: &Path) -> Result<(), Error> {
             }
         }
     }
-    println!("{} frames rendered", sim.frames);
+    println!(
+        "{} frames rendered; eye pictures {}",
+        sim.frames,
+        sim.renderer.take_eye_frames()
+    );
     if let Some(line) = sim.gpu_ms.take_line() {
         println!("{line}");
     }
