@@ -1315,6 +1315,13 @@ Changes apply at once, also while a video plays.
   detail anyway. It follows your eyes; without eye tracking it stays in the
   middle of each lens. Menus and the pointer always keep full detail.
 
+A picture that hasn't changed isn't drawn again: between a film's own
+frames, or while a video is paused, and while your head and eyes are
+still, the headset shows the last one again, turned to follow your head.
+The headset runs cooler and uses less battery, most of all while paused;
+as soon as you move, every frame is drawn as usual. With comfort focus
+on, every frame is drawn.
+
 As they start, these settings play the most demanding videos (8K 10-bit,
 and passthrough videos with a mask) at full frame rate. With foveation off,
 8K 10-bit video needs a lower resolution or refresh rate to play smoothly.
