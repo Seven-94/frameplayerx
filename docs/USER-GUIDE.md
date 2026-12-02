@@ -883,8 +883,8 @@ Codecs: H.264, HEVC (8/10-bit, HDR10, HLG and Dolby Vision tone-mapped,
 and MV-HEVC 3D), AV1, VP9, VP8,
 VC-1, MPEG-4, MPEG-2, ProRes. Audio: AAC, AC-3/E-AC-3, Opus, Vorbis, FLAC,
 MP3, DTS, TrueHD, PCM (Blu-ray and DVD LPCM too), and spatial (ambisonic)
-audio that follows your head. Subtitles: SRT, ASS/SSA, WebVTT, and
-embedded text or picture subtitles. Which of these the Frame decodes in
+audio that follows your head. Subtitles: SRT, ASS/SSA (with their styles),
+WebVTT, Blu-ray SUP, and embedded text or picture subtitles. Which of these the Frame decodes in
 hardware is under [Hardware decoding](#hardware-decoding).
 
 HDR videos (HDR10, HLG and Dolby Vision) are fitted to the headset's screen as they play.
@@ -1040,7 +1040,8 @@ adjust panel, above the tabs:
 ## Subtitles
 
 Subtitles come from inside the video or from files beside it, named after
-it: `Movie.srt`, `Movie.en.srt`, `Movie.de.forced.ass`. Jellyfin and Emby
+it: `Movie.srt`, `Movie.en.srt`, `Movie.de.forced.ass`, and Blu-ray
+pictures in `Movie.en.sup`. Jellyfin and Emby
 servers offer the subtitle files they keep, and DeoVR feeds and HereSphere
 APIs those they list. Any video can also get subtitles from
 [OpenSubtitles](#find-subtitles-on-opensubtitles).
@@ -1087,6 +1088,16 @@ that covers them. If subtitles in a language show nothing or boxes, copy a
 font for it (the Noto fonts cover every language) into
 `~/.local/share/fonts` and restart FramePlayerX; frameplayerx.log names
 the characters it had no font for.
+
+ASS and SSA subtitles, common on anime, keep their own fonts, colours,
+outlines and effects on a flat video and in the cinema: they are drawn
+onto the picture where their file puts them, signs over the text they
+translate. They use the fonts the video carries, those their styles name
+when the headset has them, and Noto Sans CJK for the rest. **Subtitle
+size** scales them, and **Subtitle height** above its usual setting lifts
+the lines at the bottom up the picture; **Subtitle depth** doesn't apply,
+as they lie on the screen. On 180° and 360° videos they show as plain
+text, like other subtitles.
 
 ### Find subtitles on OpenSubtitles
 

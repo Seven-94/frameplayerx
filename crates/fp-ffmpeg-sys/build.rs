@@ -1,4 +1,5 @@
-//! Links the FFmpeg shared libraries built by tools/build-ffmpeg.sh.
+//! Links the FFmpeg shared libraries built by tools/build-ffmpeg.sh, and
+//! libass beside them.
 //!
 //! Library directory: `$FP_FFMPEG_LIB_DIR`, else
 //! `<workspace>/third_party/ffmpeg/<target arch>/lib`.
@@ -33,6 +34,7 @@ fn main() {
         "swresample",
         "swscale",
         "avutil",
+        "ass",
     ] {
         println!("cargo:rustc-link-lib=dylib={lib}");
     }

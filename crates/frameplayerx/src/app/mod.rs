@@ -231,6 +231,12 @@ pub struct App {
     /// Sets subtitle text in any script, once its fonts have loaded.
     sub_shaper: Option<ui::subtitle_text::SubtitleText>,
     sub_fonts: Jobs<ui::subtitle_text::SubtitleText>,
+    /// ASS or SSA subtitles drawn onto a flat picture.
+    styled: Option<crate::styled_subtitles::StyledSubtitles>,
+    /// The opened video and the track `styled` draws.
+    styled_for: Option<(u64, Arc<str>)>,
+    /// They are on the picture.
+    styled_shown: bool,
     pointer: Pointer,
     head_pointer: hands_free::HeadPointer,
     evdev: Option<crate::evdev::EvdevReader>,
@@ -431,6 +437,9 @@ impl App {
             subs_split: false,
             sub_shaper: None,
             sub_fonts,
+            styled: None,
+            styled_for: None,
+            styled_shown: false,
             pointer: Pointer::default(),
             head_pointer: hands_free::HeadPointer::default(),
             evdev: None,

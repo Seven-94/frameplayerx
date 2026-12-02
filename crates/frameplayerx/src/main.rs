@@ -36,6 +36,7 @@ mod services;
 mod settings;
 mod shuffle;
 mod skips;
+mod styled_subtitles;
 mod subtitles;
 mod trickplay;
 mod ui;

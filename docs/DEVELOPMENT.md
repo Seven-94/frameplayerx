@@ -10,9 +10,11 @@ together. For using the app, see the [user guide](USER-GUIDE.md).
 - Rust through rustup, which installs the version in `rust-toolchain.toml`
   (the one CI uses) with clippy, rustfmt and the ARM64 target.
 - The tools in `tools/requirements.txt`, from a virtualenv (the file says
-  how): zig and cargo-zigbuild for builds for the Frame, meson for FFmpeg
-  (Ubuntu's 1.3 can't use zig's linker), and git-cliff for releases.
-- For FFmpeg: ninja, nasm and pkg-config.
+  how): zig and cargo-zigbuild for builds for the Frame, meson for dav1d
+  and libass's libraries (Ubuntu's 1.3 can't use zig's linker), and
+  git-cliff for releases.
+- For FFmpeg and libass: ninja, nasm, pkg-config and a C++ compiler
+  (HarfBuzz).
 
 On Ubuntu, `tools/local-xr.sh setup` installs Monado and the tools FFmpeg
 needs with apt, then builds FFmpeg, in one go.
@@ -20,7 +22,7 @@ needs with apt, then builds FFmpeg, in one go.
 ## Build and test
 
 ```bash
-tools/build-ffmpeg.sh x86_64 aarch64      # FFmpeg 7.1 with dav1d and zlib into third_party/
+tools/build-ffmpeg.sh x86_64 aarch64      # FFmpeg 7.1 with dav1d and zlib, and libass, into third_party/
 export LD_LIBRARY_PATH=$PWD/third_party/ffmpeg/x86_64/lib
 cargo test --workspace                    # GPU tests use any Vulkan device (lavapipe is fine)
 cargo clippy --workspace --all-targets   # lints are in [workspace.lints]
@@ -101,7 +103,7 @@ headset's Noto Sans CJK; for the preview, install it with
 | `frameplayerx` | The app: the XR loop, the interface, and wiring everything together |
 | `fp-core` | Shared types: formats and their detection, view settings, the source contract, data folders |
 | `fp-ffmpeg-sys` | Bindings to the bundled FFmpeg 7.1, per architecture (`tools/gen-ffmpeg-bindings.sh`) |
-| `fp-media` | Demuxing, decoding (V4L2 hardware, 10-bit HEVC as Q10C; software; 3D Blu-ray and MV-HEVC rewritten for the hardware decoder), Dolby Vision RPUs, the A/V clock, ALSA audio, subtitles, thumbnails |
+| `fp-media` | Demuxing, decoding (V4L2 hardware, 10-bit HEVC as Q10C; software; 3D Blu-ray and MV-HEVC rewritten for the hardware decoder), Dolby Vision RPUs, the A/V clock, ALSA audio, subtitles (libass for ASS), thumbnails |
 | `fp-render` | The Vulkan renderer: the projection shader for every format, the Q10C to P010 conversion (Dolby Vision applied in it), egui panels, quads |
 | `fp-xr` | OpenXR: the session and swapchains, controller input, passthrough |
 | `fp-xr-loader` | Finds the active OpenXR runtime and loads it directly, with no Khronos loader to ship (shared with `frame-probe`) |
@@ -381,6 +383,15 @@ with, from the Subtitles setting and the tracks' languages
 embedded tracks itself; files are loaded whole. Text cues are set by
 cosmic-text (`ui/subtitle_text.rs`) with the system's fonts, loaded on a
 thread at startup, so every script is shaped; egui sets them until then.
+ASS and SSA tracks keep each event line as FFmpeg's decoder gives it
+(`Cue::ass`) and the stream's or file's header; on a flat picture
+`styled_subtitles.rs` hands them to libass (`fp_media::ass`, built by
+`tools/build-ffmpeg.sh` without fontconfig, so fonts come from the video's
+attachments, `fc-match` for the styles' families, and Noto Sans CJK as the
+default) on a thread of its own, once a video frame, as animated
+typesetting can take libass longer than a frame on the Frame; the renderer
+lays the newest drawing over the picture (`Renderer::set_subtitle_overlay`,
+binding 14 of the eye passes).
 
 **OpenSubtitles.** The client lives in `fp-sources/src/opensubtitles`.
 The app searches only when the search panel is opened or submitted, using
@@ -483,7 +494,7 @@ checked again; any other is checked once a day with `If-None-Match` /
 
 | Folder | What's in it |
 |---|---|
-| `~/frameplayerx` | The app: binary, launcher, `lib/` (FFmpeg, dav1d), artwork, `VERSION` |
+| `~/frameplayerx` | The app: binary, launcher, `lib/` (FFmpeg with dav1d, libass, FriBidi), artwork, `VERSION` |
 | `~/frameplayerx.old` | The previous version, kept for rollback |
 | `~/.config/frameplayerx` | `settings.json`, `sources.json` (passwords, readable only by the user) and the optional `env` file |
 | `~/.local/share/frameplayerx` | The database, `frameplayerx.log` (and `.log.old`), and `Interactive/`, searched for scripts not next to their video |
@@ -695,7 +706,7 @@ What the code relies on about the platform:
   finds the active runtime's manifest and talks to it directly, so there's
   no Khronos loader to ship.
 - Native ARM64 apps run **outside the Steam Linux Runtime** container, so
-  the release carries FFmpeg and dav1d in `lib/` and asks nothing newer
+  the release carries FFmpeg, dav1d and libass in `lib/` and asks nothing newer
   than glibc 2.28 of the system.
 - The Frame controllers have their own interaction profile,
   `/interaction_profiles/valve/frame_controller_valve`, from the

@@ -9,6 +9,7 @@ use fp_library::{
     UserSubtitle,
 };
 use fp_media::Cue;
+use fp_media::subtitle::Subtitles;
 use fp_sources::media_identity::{MediaIdentity, movie_hash};
 use fp_sources::opensubtitles::{self as api, Client, Error, Language, SearchQuery, Subtitle};
 use std::collections::HashMap;
@@ -433,7 +434,13 @@ impl App {
                         && self.subtitle_search.selection == request.selection
                         && self.ui.subtitle_search.as_ref().is_some_and(|s| !s.dirty)
                     {
-                        self.use_subtitle_cues(index, cues);
+                        self.use_subtitle_cues(
+                            index,
+                            Subtitles {
+                                cues,
+                                ass_header: None,
+                            },
+                        );
                         self.close_subtitle_search();
                     }
                 }
@@ -501,11 +508,11 @@ impl App {
             seq,
             selection,
             search,
-            result: playback::read_subtitle_file(&opener, &file).and_then(|cues| {
-                if cues.is_empty() {
+            result: playback::read_subtitle_file(&opener, &file).and_then(|subs| {
+                if subs.cues.is_empty() {
                     Err(tr!("subtitle-error-invalid").into())
                 } else {
-                    Ok(cues)
+                    Ok(subs)
                 }
             }),
             location: file.location,
@@ -518,7 +525,7 @@ impl App {
         selection: u64,
         search: Option<u64>,
         location: String,
-        result: Result<Vec<Cue>, String>,
+        result: Result<Subtitles, String>,
     ) {
         let Some(p) = &self.playback else { return };
         if seq != self.open_seq
@@ -543,8 +550,8 @@ impl App {
         };
         let from_search = search.is_some();
         match result {
-            Ok(cues) => {
-                self.use_subtitle_cues(index, cues);
+            Ok(subs) => {
+                self.use_subtitle_cues(index, subs);
                 if from_search {
                     self.close_subtitle_search();
                 }
@@ -561,11 +568,11 @@ impl App {
         self.repaint_all();
     }
 
-    fn use_subtitle_cues(&mut self, index: usize, cues: Vec<Cue>) {
+    fn use_subtitle_cues(&mut self, index: usize, subs: Subtitles) {
         let Some(p) = &mut self.playback else { return };
         let restart = p.server_subtitles_active();
         p.active_subtitle_file = Some(index);
-        p.player.set_external_subtitles(cues);
+        p.player.set_external_subtitles(subs);
         save_pick(p, &self.services.library, Pick::File(index));
         if restart && p.request.source_subtitle.as_deref() == Some("0") {
             let request = OpenRequest {
@@ -728,7 +735,8 @@ fn persist_download(
     let staged = store.stage(&download.bytes).map_err(|_| Error::Storage)?;
     let input = FileSource::open(staged.path()).map_err(|_| Error::Storage)?;
     let cues = fp_media::subtitle::load_file(Arc::new(input), "download.srt")
-        .map_err(|_| Error::InvalidSubtitle)?;
+        .map_err(|_| Error::InvalidSubtitle)?
+        .cues;
     if !cues
         .iter()
         .any(|c| c.end > c.start && !c.text.trim().is_empty())
@@ -776,6 +784,7 @@ fn persist_download(
             .map_err(|_| Error::Storage)?;
         fp_media::subtitle::load_file(Arc::new(input), "download.srt")
             .map_err(|_| Error::InvalidSubtitle)?
+            .cues
     };
     Ok((attachment, cues))
 }

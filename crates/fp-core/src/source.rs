@@ -307,7 +307,7 @@ pub const VIDEO_EXTENSIONS: &[&str] = &[
 ];
 
 /// File extensions treated as subtitles.
-pub const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt"];
+pub const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt", "sup"];
 
 /// Whether a source location ends in a server's ID for the video rather than a
 /// file name: an ID of 180 is no format hint.
@@ -375,6 +375,7 @@ mod tests {
         assert!(!is_video_name("a.funscript"));
         assert!(is_script_name("a.funscript"));
         assert!(is_subtitle_name("a.en.srt"));
+        assert!(is_subtitle_name("Film.en.SUP"));
         assert!(!is_video_name("mp4"));
     }
 

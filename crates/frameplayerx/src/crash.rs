@@ -323,6 +323,7 @@ const PRIVATE_EXTENSIONS: &[&str] = &[
     "ass",
     "ssa",
     "vtt",
+    "sup",
     "sub",
     "funscript",
     "jpg",

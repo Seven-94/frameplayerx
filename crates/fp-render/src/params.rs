@@ -63,6 +63,10 @@ pub(crate) struct SceneParams {
     /// left and right, y off the top and bottom, shares of each eye's
     /// picture.
     pub crop: Vec4,
+    /// Styled subtitles laid over a flat picture
+    /// ([`crate::Renderer::set_subtitle_overlay`]): where, as shares of each
+    /// eye's upright picture, left, top, right and bottom; all 0 for none.
+    pub overlay: Vec4,
 }
 
 /// Sets `p` up for a Q10C picture of `height` rows sampled where it lies
@@ -506,6 +510,7 @@ pub(crate) fn build(
         glow: Vec4::ZERO,
         glow_colours: [[0; 4]; crate::glow::COLOURS / 4],
         crop: crop.extend(0.0).extend(0.0),
+        overlay: Vec4::ZERO,
     }
 }
 

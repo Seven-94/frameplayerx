@@ -12,7 +12,7 @@ use fp_core::view::{BackgroundEnvironment, Keyframes, ViewSettings};
 use fp_core::{PlaybackStatus, playback::now_ms};
 use fp_haptics::{Axis, Heatmap, Script};
 use fp_library::{Library, MediaId, SessionId, TimedTrack};
-use fp_media::{Cue, Player, PlayerConfig, PlayerState, StreamInfo};
+use fp_media::{Player, PlayerConfig, PlayerState, StreamInfo};
 use fp_sources::sidecar::subtitle_file;
 use fp_sources::urlutil::last_segment;
 use fp_sources::{Source, TranscodeTarget};
@@ -782,8 +782,8 @@ pub fn open(
         .filter(|_| duration_ms > 0)
         .map(|(_, s)| fp_haptics::heatmap_range(s, 0, duration_ms, 240));
     let active_subtitle_file = match pick {
-        Pick::File(i) => read_subtitle_file(opener, &subs[i]).ok().map(|cues| {
-            player.set_external_subtitles(cues);
+        Pick::File(i) => read_subtitle_file(opener, &subs[i]).ok().map(|file| {
+            player.set_external_subtitles(file);
             i
         }),
         _ => None,
@@ -1210,7 +1210,10 @@ fn subtitle_signature(
 
 /// A subtitle file's cues. Blocks while a server answers, so not on the
 /// frame loop.
-pub fn read_subtitle_file(opener: &Opener, file: &SubtitleFile) -> Result<Vec<Cue>, String> {
+pub fn read_subtitle_file(
+    opener: &Opener,
+    file: &SubtitleFile,
+) -> Result<fp_media::subtitle::Subtitles, String> {
     let read = opener.open(&file.location).and_then(|s| {
         fp_media::subtitle::load_file(s, &last_segment(&file.location)).map_err(|e| e.to_string())
     });
