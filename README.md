@@ -22,7 +22,7 @@ A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fis
 
 - **Video formats**: flat, 180°, 360° and fisheye videos in 2D or 3D, 3D Blu-rays, MV-HEVC 3D films and spatial video, and interlaced video, detected automatically
 - **Hardware decoding**: HEVC and H.264 up to 8K, and AV1 on SteamOS 0.5.10 and later, on the Frame's own video decoder
-- **Performance**: foveated rendering that follows your eyes keeps 8K 10-bit video at full frame rate, with the CPU almost idle
+- **Performance**: foveated rendering that follows your eyes keeps 8K 10-bit video at full frame rate, a picture that hasn't changed isn't drawn again, and the CPU stays almost idle
 - **HDR**: HDR10, HLG and Dolby Vision videos fitted to the Frame's screen
 - **Cinema**: a full-size cinema for flat videos, with house lights that dim as the film starts
 - **Your videos**: on the headset, a microSD card or a USB drive, network shares, Jellyfin, Emby, Plex and any server with a DeoVR feed or HereSphere API, with downloads to watch offline
@@ -101,7 +101,7 @@ FramePlayerX comes in English, German, Spanish, French, Japanese and Simplified 
 |---|---|
 | Language | Rust |
 | VR | OpenXR, talking to the runtime directly (no Khronos loader) |
-| Graphics | Vulkan through [ash](https://github.com/ash-rs/ash); the projections are drawn per pixel in a shader, straight from the decoder's buffers, and foveated through variable-rate shading guided by eye tracking |
+| Graphics | Vulkan through [ash](https://github.com/ash-rs/ash); the projections are drawn per pixel in a shader, straight from the decoder's buffers, foveated through variable-rate shading guided by eye tracking, and not drawn again while nothing in them changes |
 | Interface | [egui](https://github.com/emilk/egui) panels in VR, with the [Inter](https://rsms.me/inter/) font and [Phosphor](https://phosphoricons.com/) icons; subtitle text set by [cosmic-text](https://github.com/pop-os/cosmic-text), and ASS subtitles drawn by [libass](https://github.com/libass/libass) |
 | Video | [FFmpeg](https://ffmpeg.org/) 7.1 for demuxing and software decoding, the Frame's V4L2 hardware decoder (H.264, 8- and 10-bit HEVC, and 8- and 10-bit AV1 on SteamOS 0.5.10+), [dav1d](https://code.videolan.org/videolan/dav1d) for software AV1 fallback |
 | Audio | ALSA |

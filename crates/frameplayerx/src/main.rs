@@ -512,7 +512,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
             SessionEvent::Running => {}
         }
         session.close_dashboard_at_launch();
-        let frame = session.begin_frame()?;
+        let mut frame = session.begin_frame()?;
         let recentred = session.recentred_by(frame.state.predicted_display_time);
         let work = Instant::now();
         let input = session.input(frame.state.predicted_display_time);
@@ -549,9 +549,16 @@ fn run_xr(args: &Args) -> Result<(), Error> {
             let _ = renderer.set_video(None);
         }
         let mut submits = Vec::new();
-        if let (Some(targets), Some(eyes)) = (frame.targets, frame.eyes) {
+        if let Some(eyes) = frame.eyes {
             renderer.set_gaze(input.gaze.map(|(_, q)| q * glam::Vec3::NEG_Z));
-            renderer.draw(&targets, &eyes, &out.video, &out.quads)?;
+            if renderer.prepare(session.extent, &eyes, &out.video, &out.quads)?
+                && session.can_reuse_eyes()
+            {
+                renderer.reuse_eyes();
+            } else {
+                let targets = session.acquire_eyes(&mut frame)?;
+                renderer.record_eyes(&targets)?;
+            }
             for l in &out.layers {
                 match *l {
                     LayerDraw::Panel {
@@ -627,6 +634,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
             if let Some(line) = gpu_ms.take_line() {
                 log::info!("{line}");
             }
+            log::info!("eye pictures {}", renderer.take_eye_frames());
             if let Some(line) = renderer.focus_line() {
                 log::info!("{line}");
             }

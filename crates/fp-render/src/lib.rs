@@ -42,7 +42,10 @@ pub use foveation::Foveation;
 pub use glow::ScreenGlow;
 pub use gpu::{Creator, DirectCreator, Gpu};
 pub use params::{CinemaParams, CinemaRoom, VideoParams};
-pub use renderer::{EyeTarget, EyeView, PanelId, QuadDraw, QuadTexture, Renderer, SubtitleOverlay};
+pub use renderer::{
+    EyeFrames, EyeTarget, EyeView, PanelId, QuadDraw, QuadTexture, Redraw, Renderer,
+    SubtitleOverlay,
+};
 pub use timing::GpuTimes;
 
 use ash::vk;

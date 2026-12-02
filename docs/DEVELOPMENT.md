@@ -241,6 +241,23 @@ radius round that camera (`Params.focus.w` and `eyes`), and turn the eyes'
 pictures apart about the head's up to ease close things (`focus.z` and
 `relief`); the measurement leaves both out, reading the video as filmed.
 
+A frame whose eye pictures wouldn't change isn't drawn. `Renderer::prepare`
+works out the eye passes and compares them with the last drawn: the
+scene's parameters without each eye's view (nor, for a 180°/360° video,
+where the picture is placed, which follows the head's position), the
+video frame, the subtitle overlay, the cinema, the foveation and the quads
+drawn into the eyes (the subtitle strip, a menu while it fades), each
+panel's picture by its version and within 3 mm of where it was. With them
+all the same, comfort focus off, the eyes within 3 mm and 5° of where
+they were and the gaze within 15° (well inside foveation's 30° of full
+detail), for at most half a second, `Renderer::reuse_eyes` records nothing
+and `XrSession::end_frame` submits the eye images last released again
+with the views they were drawn for; the runtime turns them to where the
+head is (by rotation only, as no depth is submitted). Otherwise
+`XrSession::acquire_eyes` takes new ones for `Renderer::record_eyes`. An
+HDR scene's peak, read back two frames late, draws again only once it
+moves by more than 0.01 of a PQ code.
+
 **Sources and browsing.** Every source implements one `Source` trait
 (`list`, `open`, `details`). Each kind gets its own browser in `ui/`:
 `local.rs`, `folders.rs`, `catalog.rs` and `feeds.rs`, built from the
@@ -599,6 +616,8 @@ A skip slower than 2 s counts as a failure, so a slow route ends in `FAIL`; the 
 ### Measuring GPU time
 
 Every 10 s the log has a `frame GPU ms` line beside `frame CPU ms`: the GPU's time per frame (median, 95th percentile, longest) and the median of each part of a frame (`video`: an upload, a 10-bit conversion and HDR measuring; `eyes`: both eye passes; `panels`: painting the menus; `layers`: copying them into the compositor's layers), from timestamps the renderer writes between the parts. The compositor's own work isn't in it. The same work takes longer at a lower GPU clock, so the line ends with the clock. In `--preview`, the `gpu` script command prints the same line for the frames since the last one, and the run ends with one for the rest; `--size 2160` renders the eyes at the headset's size.
+
+An `eye pictures` line follows: how many frames' eye pictures were drawn, with why (the first, a new video frame, changed, HDR, something in the eyes, comfort focus, the head moved or turned, the gaze moved, or half a second passed), and how many were shown again. Frames shown again count in `frame GPU ms` with no eye time, so with more than half of them shown again the `eyes` median reads 0.
 
 While comfort focus draws, a `comfort focus` line follows: how many measurements it made a second, how many were read back and what share of them gave a distance, what is in focus now (its distance and the easing), in what share of frames the aim followed the eyes, and the eye passes' mean GPU time with a measurement and without, whose difference is what a measurement costs. A `--preview` run ends with the same line.
 

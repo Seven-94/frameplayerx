@@ -7,10 +7,10 @@ use fp_media::PixelLayout;
 use fp_render::capture::OffscreenEyes;
 use fp_render::math::{Fov, projection, view};
 use fp_render::{
-    CinemaParams, CinemaRoom, EyeView, Foveation, Gpu, QuadDraw, QuadTexture, Renderer, ScreenGlow,
-    SubtitleOverlay, VideoParams,
+    CinemaParams, CinemaRoom, EyeView, Foveation, Gpu, QuadDraw, QuadTexture, Redraw, Renderer,
+    ScreenGlow, SubtitleOverlay, VideoParams,
 };
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -443,6 +443,117 @@ fn styled_subtitles_lie_on_a_flat_picture_where_they_are_placed() {
         px(&l, 38, SIZE / 2)[1] > 200,
         "after {:?}",
         px(&l, 38, SIZE / 2)
+    );
+    e.destroy(&r);
+}
+
+/// One frame with `f` and `p` and the eyes `height` up, its eye pictures
+/// drawn or shown again as the renderer finds; true when shown again.
+fn step(
+    r: &mut Renderer,
+    e: &OffscreenEyes,
+    f: &Arc<fp_media::VideoFrame>,
+    p: &VideoParams,
+    height: f32,
+    quads: &[QuadDraw],
+) -> bool {
+    let targets = e.targets();
+    r.begin_frame().unwrap();
+    r.set_video(Some(f)).unwrap();
+    let reuse = r
+        .prepare(targets[0].extent, &eyes_at(height), p, quads)
+        .unwrap();
+    if reuse {
+        r.reuse_eyes();
+    } else {
+        r.record_eyes(&targets).unwrap();
+    }
+    r.end_frame().unwrap();
+    reuse
+}
+
+#[test]
+fn eye_pictures_are_shown_again_only_while_nothing_in_them_changes() {
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    let green = frame(160, 90, |_, _| [0, 255, 0]);
+    let mut p = params(
+        Projection::Flat,
+        StereoLayout::Mono,
+        ViewSettings::default(),
+    );
+    p.screen_pose = Mat4::from_translation(Vec3::new(0.0, 1.6, -4.0));
+    p.background = [0.0, 0.0, 0.0, 1.0];
+    assert!(
+        !step(&mut r, &e, &green, &p, 1.6, &[]),
+        "the first frame is drawn"
+    );
+    assert!(
+        step(&mut r, &e, &green, &p, 1.6, &[]),
+        "the same frame, head still"
+    );
+    assert!(step(&mut r, &e, &green, &p, 1.601, &[]), "the head 1 mm up");
+    assert!(!step(&mut r, &e, &green, &p, 1.61, &[]), "the head 1 cm up");
+    let red = frame(160, 90, |_, _| [255, 0, 0]);
+    assert!(!step(&mut r, &e, &red, &p, 1.61, &[]), "a new video frame");
+    p.background = [0.0, 0.0, 0.2, 1.0];
+    assert!(!step(&mut r, &e, &red, &p, 1.61, &[]), "another background");
+    let frames = r.take_eye_frames();
+    assert_eq!((frames.total_drawn(), frames.reused), (4, 2));
+    for why in [
+        Redraw::First,
+        Redraw::Moved,
+        Redraw::NewFrame,
+        Redraw::Changed,
+    ] {
+        assert_eq!(frames.drawn(why), 1, "{why:?}");
+    }
+    // What was drawn last is what shows.
+    assert!(is_red(centre(&e.read(&r, 0).unwrap())));
+
+    // A quad drawn into the eyes, the way the subtitle strip is: drawn
+    // again only when it changes.
+    let mut quad = QuadDraw {
+        texture: QuadTexture::White,
+        corners: [
+            Vec3::new(-0.5, 1.2, -2.0),
+            Vec3::new(0.5, 1.2, -2.0),
+            Vec3::new(0.5, 1.0, -2.0),
+            Vec3::new(-0.5, 1.0, -2.0),
+        ],
+        uv: [Vec2::ZERO, Vec2::ONE],
+        color: [1.0, 1.0, 1.0, 1.0],
+        eye: None,
+    };
+    assert!(!step(&mut r, &e, &red, &p, 1.61, &[quad]), "it appears");
+    assert!(step(&mut r, &e, &red, &p, 1.61, &[quad]), "it stays");
+    quad.corners = quad.corners.map(|c| c + Vec3::new(0.0, 0.001, 0.0));
+    assert!(step(&mut r, &e, &red, &p, 1.61, &[quad]), "it moves 1 mm");
+    quad.color = [0.5, 0.5, 0.5, 0.5];
+    assert!(!step(&mut r, &e, &red, &p, 1.61, &[quad]), "it fades");
+    assert!(!step(&mut r, &e, &red, &p, 1.61, &[]), "it goes");
+    assert_eq!(r.take_eye_frames().drawn(Redraw::InEyes), 3);
+
+    // A 180° picture is placed at the head, which moves a little every
+    // frame: only the head's own check counts.
+    let at = |y: f32| Mat4::from_translation(Vec3::new(0.0, y, 0.0));
+    let mut sphere = params(
+        Projection::EQUIRECT_180,
+        StereoLayout::Mono,
+        ViewSettings::default(),
+    );
+    sphere.screen_pose = at(1.61);
+    assert!(!step(&mut r, &e, &red, &sphere, 1.61, &[]), "a 180° video");
+    sphere.screen_pose = at(1.6105);
+    assert!(
+        step(&mut r, &e, &red, &sphere, 1.6105, &[]),
+        "the head 0.5 mm up"
+    );
+    sphere.screen_pose = at(1.62);
+    assert!(
+        !step(&mut r, &e, &red, &sphere, 1.62, &[]),
+        "the head 1 cm up"
     );
     e.destroy(&r);
 }

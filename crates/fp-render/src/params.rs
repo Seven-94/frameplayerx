@@ -140,7 +140,7 @@ impl Default for VideoParams {
 }
 
 /// The cinema drawn round a flat video.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CinemaParams {
     pub room: CinemaRoom,
     /// Room metres to world space, from [`CinemaRoom::pose`].
