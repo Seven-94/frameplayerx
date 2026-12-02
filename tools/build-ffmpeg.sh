@@ -25,9 +25,9 @@ src="$root/third_party/src"
 mkdir -p "$src"
 
 # The upstream release tarballs (ffmpeg.org, VideoLAN), which Ubuntu's
-# archive serves unchanged, zlib's from zlib.net, FreeType's from Savannah
-# and the others' GitHub releases. Nothing is extracted, cached or
-# downloaded, unless it matches.
+# archive serves unchanged, zlib's from zlib.net, FreeType's from its
+# SourceForge releases, else Savannah's, and the others' GitHub releases.
+# Nothing is extracted, cached or downloaded, unless it matches.
 FFMPEG_SHA256=733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
 DAV1D_SHA256=732010aa5ef461fa93355ed2c6c5fedb48ddc4b74e697eaabe8907eaeb943011
 ZLIB_SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
@@ -36,18 +36,28 @@ FRIBIDI_SHA256=1de5e8073d035388b71d0b2d452b1da1f8caeea8a7702997b401fe1b6250727f
 HARFBUZZ_SHA256=e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb
 LIBASS_SHA256=2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc
 
-fetch() { # url dest sha256
-  if [ -f "$2" ] && echo "$3  $2" | sha256sum -c --status; then return; fi
-  rm -f "$2"
-  curl -fsSL --retry 4 "$1" -o "$2.part" || { echo "download failed: $1" >&2; exit 1; }
-  echo "$3  $2.part" | sha256sum -c --status || {
-    rm -f "$2.part"; echo "checksum mismatch: $1" >&2; exit 1; }
-  mv -f "$2.part" "$2"
+fetch() { # url dest sha256 [url...]: the first that downloads and matches
+  local dest=$2 sum=$3 url
+  if [ -f "$dest" ] && echo "$sum  $dest" | sha256sum -c --status; then return; fi
+  rm -f "$dest"
+  for url in "$1" "${@:4}"; do
+    if ! curl -fsSL --retry 4 "$url" -o "$dest.part"; then
+      echo "download failed: $url" >&2
+    elif ! echo "$sum  $dest.part" | sha256sum -c --status; then
+      echo "checksum mismatch: $url" >&2
+    else
+      mv -f "$dest.part" "$dest"
+      return
+    fi
+    rm -f "$dest.part"
+  done
+  exit 1
 }
 fetch "https://archive.ubuntu.com/ubuntu/pool/universe/f/ffmpeg/ffmpeg_${FFMPEG_VER}.orig.tar.xz" "$src/ffmpeg-$FFMPEG_VER.tar.xz" "$FFMPEG_SHA256"
 fetch "https://archive.ubuntu.com/ubuntu/pool/main/d/dav1d/dav1d_${DAV1D_VER}.orig.tar.xz" "$src/dav1d-$DAV1D_VER.tar.xz" "$DAV1D_SHA256"
 fetch "https://zlib.net/fossils/zlib-${ZLIB_VER}.tar.gz" "$src/zlib-$ZLIB_VER.tar.gz" "$ZLIB_SHA256"
-fetch "https://download.savannah.gnu.org/releases/freetype/freetype-$FREETYPE_VER.tar.xz" "$src/freetype-$FREETYPE_VER.tar.xz" "$FREETYPE_SHA256"
+fetch "https://downloads.sourceforge.net/project/freetype/freetype2/$FREETYPE_VER/freetype-$FREETYPE_VER.tar.xz" "$src/freetype-$FREETYPE_VER.tar.xz" "$FREETYPE_SHA256" \
+  "https://download.savannah.gnu.org/releases/freetype/freetype-$FREETYPE_VER.tar.xz"
 fetch "https://github.com/fribidi/fribidi/releases/download/v$FRIBIDI_VER/fribidi-$FRIBIDI_VER.tar.xz" "$src/fribidi-$FRIBIDI_VER.tar.xz" "$FRIBIDI_SHA256"
 fetch "https://github.com/harfbuzz/harfbuzz/releases/download/$HARFBUZZ_VER/harfbuzz-$HARFBUZZ_VER.tar.xz" "$src/harfbuzz-$HARFBUZZ_VER.tar.xz" "$HARFBUZZ_SHA256"
 fetch "https://github.com/libass/libass/releases/download/$LIBASS_VER/libass-$LIBASS_VER.tar.xz" "$src/libass-$LIBASS_VER.tar.xz" "$LIBASS_SHA256"
