@@ -3,7 +3,8 @@
 // Every fragment builds its view ray from the eye's inverse view-projection,
 // maps the ray to a video coordinate for the active projection, picks the
 // eye's half of a stereo frame, converts YUV to RGB, applies HDR tone mapping
-// and picture adjustments, and writes linear colour to an sRGB target.
+// and picture adjustments, lays styled subtitles over a flat picture, and
+// writes linear colour to an sRGB target.
 
 struct Params {
     inv_view_proj: array<mat4x4<f32>, 2>,

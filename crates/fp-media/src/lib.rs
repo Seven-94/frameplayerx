@@ -14,6 +14,7 @@
 //! - [`frame`]: decoded video frames in GPU-uploadable layouts.
 //! - [`player`]: the threaded player with a video-master clock.
 //! - [`audio`]: output, time-stretch and ambisonic rendering.
+//! - [`subtitle`]: subtitle cues; [`ass`]: ASS and SSA drawn by libass.
 //! - [`thumb`]: probing and frame grabs for the library.
 
 pub mod ass;

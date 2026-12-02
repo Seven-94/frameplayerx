@@ -27,7 +27,7 @@ A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fis
 - **Cinema**: a full-size cinema for flat videos, with house lights that dim as the film starts
 - **Your videos**: on the headset, a microSD card or a USB drive, network shares, Jellyfin, Emby, Plex and any server with a DeoVR feed or HereSphere API, with downloads to watch offline
 - **Watch history, Up next and playlists**: carry on where you left off, skip intros, recaps and credits and go on to a series' next episode from Jellyfin, Emby or Plex, queue videos and keep playlists from any source
-- **Audio and subtitles**: subtitles from a file, inside the video or found on OpenSubtitles from the player, and sound or subtitles moved earlier or later to match the picture
+- **Audio and subtitles**: subtitles from a file (Blu-ray SUP pictures too), inside the video or found on OpenSubtitles from the player, ASS subtitles in their own fonts, colours and places on the picture, and sound or subtitles moved earlier or later to match the picture
 - **Adjustments**: position, depth, picture and comfort focus for each video, and a screen that follows you lying down
 - **Passthrough videos**: your room around the people in passthrough videos and behind green or blue screens
 - **Controls**: use the controllers, a Bluetooth or USB keyboard, mouse or media remote, your phone, or go hands-free, and choose what each button and key does
@@ -102,7 +102,7 @@ FramePlayerX comes in English, German, Spanish, French, Japanese and Simplified 
 | Language | Rust |
 | VR | OpenXR, talking to the runtime directly (no Khronos loader) |
 | Graphics | Vulkan through [ash](https://github.com/ash-rs/ash); the projections are drawn per pixel in a shader, straight from the decoder's buffers, and foveated through variable-rate shading guided by eye tracking |
-| Interface | [egui](https://github.com/emilk/egui) panels in VR, with the [Inter](https://rsms.me/inter/) font and [Phosphor](https://phosphoricons.com/) icons; subtitle text set by [cosmic-text](https://github.com/pop-os/cosmic-text) |
+| Interface | [egui](https://github.com/emilk/egui) panels in VR, with the [Inter](https://rsms.me/inter/) font and [Phosphor](https://phosphoricons.com/) icons; subtitle text set by [cosmic-text](https://github.com/pop-os/cosmic-text), and ASS subtitles drawn by [libass](https://github.com/libass/libass) |
 | Video | [FFmpeg](https://ffmpeg.org/) 7.1 for demuxing and software decoding, the Frame's V4L2 hardware decoder (H.264, 8- and 10-bit HEVC, and 8- and 10-bit AV1 on SteamOS 0.5.10+), [dav1d](https://code.videolan.org/videolan/dav1d) for software AV1 fallback |
 | Audio | ALSA |
 | Storage | SQLite (videos, watch history, adjustments), JSON settings |
