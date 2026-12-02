@@ -41,9 +41,9 @@ pub struct Subtitles {
 
 /// Whether `dec` decodes ASS or SSA, which libass draws.
 fn styled(dec: &Decoder) -> bool {
-    // SAFETY: an open decoder.
-    let id = unsafe { (*dec.as_ptr()).codec_id };
-    id == ff::AV_CODEC_ID_ASS || id == ff::AV_CODEC_ID_SSA
+    // SAFETY: the context is open, or null while a native decoder runs.
+    unsafe { dec.as_ptr().as_ref() }
+        .is_some_and(|c| c.codec_id == ff::AV_CODEC_ID_ASS || c.codec_id == ff::AV_CODEC_ID_SSA)
 }
 
 /// An ASS or SSA decoder's script info and styles.
@@ -51,10 +51,10 @@ pub(crate) fn ass_header(dec: &Decoder) -> Option<Arc<str>> {
     if !styled(dec) {
         return None;
     }
-    // SAFETY: an open decoder, whose subtitle_header holds
+    // SAFETY: the context is open or null, as above; subtitle_header holds
     // subtitle_header_size bytes.
     let header = unsafe {
-        let c = &*dec.as_ptr();
+        let c = dec.as_ptr().as_ref()?;
         if c.subtitle_header.is_null() || c.subtitle_header_size <= 0 {
             return None;
         }
