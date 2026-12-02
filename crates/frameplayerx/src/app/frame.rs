@@ -3,7 +3,10 @@
 
 use super::*;
 use crate::skips::Offer;
+use crate::styled_subtitles::StyledSubtitles;
+use fp_media::ass::Drawn;
 use fp_render::CinemaParams;
+use fp_render::SubtitleOverlay;
 
 /// The cinema round a flat video: whether it showed last frame, and its
 /// house lights.
@@ -1027,6 +1030,7 @@ impl App {
             self.subtitles(renderer, input.time, subtitles, &s);
         } else {
             self.subs.visible = false;
+            self.hide_styled(renderer);
         }
         if !showing {
             self.cinema = Cinema::default();
@@ -1144,6 +1148,26 @@ impl App {
         }
         let Some(p) = &self.playback else { return };
         let cues = p.player.subtitles();
+        // ASS and SSA on a flat picture are drawn onto it where their file
+        // puts them, and the strip shows nothing of them.
+        if let Some(header) = p
+            .player
+            .ass_header()
+            .filter(|_| p.format.projection == Projection::Flat)
+        {
+            let t = p.player.subtitle_time();
+            let fonts = p.player.fonts();
+            let video = p
+                .player
+                .info()
+                .video_stream()
+                .map(|v| styled_video(v, fonts));
+            self.subs.visible = false;
+            self.draw_styled(renderer, header, video, &cues, t, s);
+            return;
+        }
+        self.hide_styled(renderer);
+        let Some(p) = &self.playback else { return };
         let pictures = cues.iter().any(|c| !c.bitmaps.is_empty());
         let video = p.player.info().video_stream();
         let pixel_aspect = video.map_or(1.0, |v| v.pixel_aspect as f32);
@@ -1177,6 +1201,105 @@ impl App {
                 log::error!("subtitles: {e}");
             }
         }
+    }
+}
+
+impl App {
+    /// Draws an ASS track onto the picture at `t` from `cues`, on its own
+    /// thread, and lays the newest drawing over it.
+    fn draw_styled(
+        &mut self,
+        renderer: &mut Renderer,
+        header: Arc<str>,
+        video: Option<StyledVideo>,
+        cues: &[fp_media::Cue],
+        t: f64,
+        s: &fp_core::view::ViewSettings,
+    ) {
+        let fps = video.as_ref().map_or(0.0, |v| v.fps);
+        let seq = self.open_seq;
+        let current = self
+            .styled_for
+            .as_ref()
+            .is_some_and(|(q, h)| *q == seq && Arc::ptr_eq(h, &header));
+        if !current {
+            self.hide_styled(renderer);
+            let Some(v) = video else {
+                return;
+            };
+            self.styled_for = Some((seq, header.clone()));
+            self.styled = Some(StyledSubtitles::start(
+                header, v.fonts, v.picture, v.storage,
+            ));
+        }
+        let Some(styled) = &mut self.styled else {
+            return;
+        };
+        // Once a frame of the video: drawing more often shows nothing new.
+        let t = if fps > 0.0 {
+            (t * fps).floor() / fps
+        } else {
+            t
+        };
+        let Some(drawn) = styled.draw(cues, t, s.subtitle_size, s.subtitle_height) else {
+            return;
+        };
+        let (fw, fh) = styled.frame();
+        let overlay = match &drawn {
+            Drawn::Unchanged => return,
+            Drawn::Nothing => None,
+            Drawn::Picture(p) => Some(SubtitleOverlay {
+                rgba: &p.rgba,
+                width: p.width,
+                height: p.height,
+                rect: [
+                    p.x as f32 / fw as f32,
+                    p.y as f32 / fh as f32,
+                    (p.x + p.width) as f32 / fw as f32,
+                    (p.y + p.height) as f32 / fh as f32,
+                ],
+            }),
+        };
+        self.styled_shown = overlay.is_some();
+        if let Err(e) = renderer.set_subtitle_overlay(overlay) {
+            log::error!("styled subtitles: {e}");
+        }
+    }
+
+    /// Takes styled subtitles off the picture and forgets their track.
+    pub(super) fn hide_styled(&mut self, renderer: &mut Renderer) {
+        self.styled = None;
+        self.styled_for = None;
+        if std::mem::take(&mut self.styled_shown)
+            && let Err(e) = renderer.set_subtitle_overlay(None)
+        {
+            log::error!("styled subtitles: {e}");
+        }
+    }
+}
+
+/// What styled subtitles are drawn for: a video's upright picture as
+/// shown and its size as stored, in pixels, its frame rate and the fonts it
+/// carries.
+struct StyledVideo {
+    picture: (u32, u32),
+    storage: (u32, u32),
+    fps: f64,
+    fonts: Arc<Vec<fp_media::ass::Font>>,
+}
+
+fn styled_video(v: &fp_media::StreamInfo, fonts: Arc<Vec<fp_media::ass::Font>>) -> StyledVideo {
+    let wide = (f64::from(v.width) * v.pixel_aspect.max(0.01)).round() as u32;
+    let (picture, storage) = if v.rotation % 180 == 90 {
+        ((v.height, wide), (v.height, v.width))
+    } else {
+        ((wide, v.height), (v.width, v.height))
+    };
+    StyledVideo {
+        picture,
+        storage,
+        fps: v.fps,
+        fonts,
     }
 }
 

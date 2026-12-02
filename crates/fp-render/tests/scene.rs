@@ -8,7 +8,7 @@ use fp_render::capture::OffscreenEyes;
 use fp_render::math::{Fov, projection, view};
 use fp_render::{
     CinemaParams, CinemaRoom, EyeView, Foveation, Gpu, QuadDraw, QuadTexture, Renderer, ScreenGlow,
-    VideoParams,
+    SubtitleOverlay, VideoParams,
 };
 use glam::{Mat4, Quat, Vec3};
 use std::sync::Arc;
@@ -394,6 +394,56 @@ fn flat_screen_sits_in_front_and_background_surrounds_it() {
     assert!(is_blue(px(&l, 2, 2)), "corner {:?}", px(&l, 2, 2));
     let [l, _] = render(&mut r, &mut e, None, &p, &[]);
     assert!(is_blue(centre(&l)), "no video {:?}", centre(&l));
+    e.destroy(&r);
+}
+
+#[test]
+fn styled_subtitles_lie_on_a_flat_picture_where_they_are_placed() {
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    let green = frame(160, 90, |_, _| [0, 255, 0]);
+    let mut p = params(
+        Projection::Flat,
+        StereoLayout::Mono,
+        ViewSettings::default(),
+    );
+    p.screen_pose = Mat4::from_translation(Vec3::new(0.0, 1.6, -4.0));
+    p.background = [0.0, 0.0, 0.0, 1.0];
+    // Over the whole picture: opaque red on its left half, clear on its right.
+    let rgba = [255, 0, 0, 255, 0, 0, 0, 0];
+    let mut show = |overlay: Option<SubtitleOverlay>| {
+        r.begin_frame().unwrap();
+        r.set_video(Some(&green)).unwrap();
+        r.set_subtitle_overlay(overlay).unwrap();
+        r.draw(&e.targets(), &eyes_at(1.6), &p, &[]).unwrap();
+        r.end_frame().unwrap();
+        e.read(&r, 0).unwrap()
+    };
+    // The 6 m screen spans x 16 to 112 of the eye's 128 pixels.
+    let l = show(Some(SubtitleOverlay {
+        rgba: &rgba,
+        width: 2,
+        height: 1,
+        rect: [0.0, 0.0, 1.0, 1.0],
+    }));
+    assert!(
+        is_red(px(&l, 38, SIZE / 2)),
+        "left quarter {:?}",
+        px(&l, 38, SIZE / 2)
+    );
+    assert!(
+        px(&l, 90, SIZE / 2)[1] > 200,
+        "right quarter {:?}",
+        px(&l, 90, SIZE / 2)
+    );
+    // Taken off, the picture shows again.
+    let l = show(None);
+    assert!(
+        px(&l, 38, SIZE / 2)[1] > 200,
+        "after {:?}",
+        px(&l, 38, SIZE / 2)
+    );
     e.destroy(&r);
 }
 

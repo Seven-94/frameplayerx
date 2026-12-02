@@ -1,0 +1,9 @@
+{
+  "kind": "feat",
+  "en": "Anime and other ASS subtitles now keep their own fonts, colours and effects on flat videos and in the cinema, with signs placed on the picture where they belong, and Blu-ray subtitle files (.sup) beside a video now show.",
+  "de": "Anime- und andere ASS-Untertitel behalten bei flachen Videos und im Kino jetzt ihre eigenen Schriften, Farben und Effekte, Schilder stehen dort im Bild, wo sie hingehören, und Blu-ray-Untertiteldateien (.sup) neben einem Video werden jetzt angezeigt.",
+  "es": "Los subtítulos ASS, como los de anime, conservan ahora sus propias fuentes, colores y efectos en los vídeos planos y en el cine, con los carteles colocados en la imagen donde corresponden, y ahora se muestran los archivos de subtítulos de Blu-ray (.sup) junto a un vídeo.",
+  "fr": "Les sous-titres ASS, ceux des animés notamment, gardent désormais leurs polices, couleurs et effets sur les vidéos plates et au cinéma, avec les panneaux placés sur l’image là où ils doivent être, et les fichiers de sous-titres Blu-ray (.sup) à côté d’une vidéo s’affichent désormais.",
+  "ja": "アニメなどの ASS 字幕が、平面の映像や映画館で独自のフォント・色・エフェクトを保ったまま表示され、看板の字幕も画面上の本来の位置に表示されるようになりました。映像と同じ場所にある Blu-ray 字幕ファイル（.sup）も表示されるようになりました。",
+  "zh-CN": "动漫等 ASS 字幕现在在平面视频和影厅中会保留自己的字体、颜色和特效，招牌字幕会显示在画面中应有的位置；视频旁的蓝光字幕文件（.sup）现在也能显示。"
+}

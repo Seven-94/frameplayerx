@@ -295,6 +295,8 @@ struct Shared {
     error: Mutex<Option<String>>,
     cues: Mutex<Vec<Cue>>,
     external_cues: Mutex<Vec<Cue>>,
+    /// The external file's script info and styles, when it is ASS or SSA.
+    external_ass: Mutex<Option<Arc<str>>>,
     /// Milliseconds later (earlier when negative) the subtitles show and
     /// the sound plays.
     subtitle_delay_ms: AtomicI32,
@@ -336,6 +338,10 @@ pub struct Player {
     shared: Arc<Shared>,
     info: MediaInfo,
     threads: Vec<JoinHandle<()>>,
+    /// Each embedded ASS or SSA stream's script info and styles.
+    ass_headers: Vec<(usize, Arc<str>)>,
+    /// The fonts the video carries, for its ASS subtitles.
+    fonts: Arc<Vec<crate::ass::Font>>,
 }
 
 /// The streams a video starts with: an audio stream in place of the file's
@@ -412,6 +418,7 @@ impl Player {
             error: Mutex::new(None),
             cues: Mutex::new(Vec::new()),
             external_cues: Mutex::default(),
+            external_ass: Mutex::default(),
             subtitle_delay_ms: AtomicI32::new(0),
             audio_delay_ms: AtomicI32::new(0),
             read_ahead_secs: config.read_ahead_secs,
@@ -468,6 +475,11 @@ impl Player {
                 }
             })
             .collect();
+        let ass_headers = subtitle_decoders
+            .iter()
+            .filter_map(|(i, d)| subtitle::ass_header(d).map(|h| (*i, h)))
+            .collect();
+        let fonts = Arc::new(subtitle::attached_fonts(&input));
 
         let mut threads = Vec::new();
         if config.start_at > 0.0 && config.timeline.is_none() {
@@ -508,6 +520,8 @@ impl Player {
             shared,
             info,
             threads,
+            ass_headers,
+            fonts,
         })
     }
 
@@ -671,20 +685,40 @@ impl Player {
 
     /// Loads an external subtitle file; replaces any previous one.
     pub fn load_subtitles(&self, src: Arc<dyn ByteSource>, name: &str) -> Result<usize> {
-        let cues = subtitle::load_file(src, name)?;
-        let n = cues.len();
-        self.set_external_subtitles(cues);
+        let subs = subtitle::load_file(src, name)?;
+        let n = subs.cues.len();
+        self.set_external_subtitles(subs);
         Ok(n)
     }
 
-    /// Shows `cues` (from [`subtitle::load_file`]) in place of the
-    /// embedded subtitles.
-    pub fn set_external_subtitles(&self, cues: Vec<Cue>) {
-        *lock(&self.shared.external_cues) = cues;
+    /// Shows a file's subtitles (from [`subtitle::load_file`]) in place of
+    /// the embedded ones.
+    pub fn set_external_subtitles(&self, subs: subtitle::Subtitles) {
+        *lock(&self.shared.external_cues) = subs.cues;
+        *lock(&self.shared.external_ass) = subs.ass_header;
     }
 
     pub fn clear_external_subtitles(&self) {
         lock(&self.shared.external_cues).clear();
+        *lock(&self.shared.external_ass) = None;
+    }
+
+    /// The script info and styles of the ASS or SSA subtitles showing,
+    /// which libass draws them with ([`crate::ass`]).
+    pub fn ass_header(&self) -> Option<Arc<str>> {
+        if !lock(&self.shared.external_cues).is_empty() {
+            return lock(&self.shared.external_ass).clone();
+        }
+        let stream = self.subtitle_stream()?;
+        self.ass_headers
+            .iter()
+            .find(|(i, _)| *i == stream)
+            .map(|(_, h)| h.clone())
+    }
+
+    /// The fonts the video carries, for its ASS subtitles.
+    pub fn fonts(&self) -> Arc<Vec<crate::ass::Font>> {
+        self.fonts.clone()
     }
 
     /// Shows subtitles, from a file or embedded, `delay_ms` later (earlier
@@ -710,10 +744,16 @@ impl Player {
         self.shared.read_ahead_secs
     }
 
+    /// Where in the subtitles' time the video is: its position less their
+    /// delay.
+    pub fn subtitle_time(&self) -> f64 {
+        let delay = f64::from(self.shared.subtitle_delay_ms.load(Ordering::Relaxed)) / 1000.0;
+        self.position() - delay
+    }
+
     /// Subtitle cues visible now (external file first, then embedded).
     pub fn subtitles(&self) -> Vec<Cue> {
-        let delay = f64::from(self.shared.subtitle_delay_ms.load(Ordering::Relaxed)) / 1000.0;
-        let at = self.position() - delay;
+        let at = self.subtitle_time();
         let ext = lock(&self.shared.external_cues);
         if !ext.is_empty() {
             return subtitle::active(&ext, at).into_iter().cloned().collect();
@@ -2192,12 +2232,16 @@ mod tests {
             end: t + end,
             text: text.into(),
             bitmaps: Vec::new(),
+            ass: None,
         };
-        p.set_external_subtitles(vec![
-            cue(-0.35, -0.15, "earlier cue"),
-            cue(-0.10, 0.10, "current cue"),
-            cue(0.15, 0.35, "later cue"),
-        ]);
+        p.set_external_subtitles(subtitle::Subtitles {
+            cues: vec![
+                cue(-0.35, -0.15, "earlier cue"),
+                cue(-0.10, 0.10, "current cue"),
+                cue(0.15, 0.35, "later cue"),
+            ],
+            ass_header: None,
+        });
         assert_eq!(p.subtitles()[0].text, "current cue");
         p.set_subtitle_delay(250);
         assert_eq!(p.subtitles()[0].text, "earlier cue");

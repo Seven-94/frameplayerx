@@ -125,7 +125,7 @@ pub(super) enum Job {
         selection: u64,
         search: Option<u64>,
         location: String,
-        result: Result<Vec<fp_media::Cue>, String>,
+        result: Result<fp_media::subtitle::Subtitles, String>,
     },
 }
 

@@ -20,6 +20,26 @@ zlib 1.3.1 (statically linked into libavformat and libavcodec)
   Licence: zlib licence, text in zlib-LICENSE.txt.
   Source: https://zlib.net/fossils/zlib-1.3.1.tar.gz
 
+libass 0.17.5 (libass.so.9), which draws ASS and SSA subtitles
+  Licence: ISC, text in libass-COPYING.txt.
+  Source: https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz
+
+FreeType 2.15.0 (statically linked into libass)
+  Licence: FreeType License, text in FreeType-FTL.txt. Portions of this
+  software are copyright (c) The FreeType Project (https://freetype.org).
+  All rights reserved.
+  Source: https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz
+
+HarfBuzz 15.2.0 (statically linked into libass)
+  Licence: MIT ("Old MIT"), text in HarfBuzz-COPYING.txt.
+  Source: https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz
+
+GNU FriBidi 1.0.18 (libfribidi.so.0)
+  Licence: GNU Lesser General Public License 2.1 or later, full text in
+  LGPL-2.1.txt. You may replace lib/libfribidi.so.0 with your own build.
+  Source: https://github.com/fribidi/fribidi/releases/download/v1.0.18/fribidi-1.0.18.tar.xz
+  Build recipe: tools/build-ffmpeg.sh, as for FFmpeg.
+
 Rust crates compiled into the frameplayerx binary are under MIT, Apache-2.0,
 BSD, ISC, Zlib, Unicode-3.0 and similar licences. rust-crates.txt lists them,
 then gives the licence, copyright and notice files each one ships;

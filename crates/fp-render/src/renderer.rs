@@ -24,13 +24,28 @@ use crate::{CinemaRoom, Result, VkContext};
 use ash::vk;
 use egui::epaint::{ClippedPrimitive, Primitive, TextureId, textures::TexturesDelta};
 use fp_media::VideoFrame;
-use glam::{Mat4, Vec2, Vec3, Vec4Swizzles};
+use glam::{Mat4, Vec2, Vec3, Vec4, Vec4Swizzles};
 use gpu_allocator::MemoryLocation;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
 const SLOTS: usize = 2;
+/// The eye passes' binding for styled subtitles (`scene.wgsl`), past the
+/// planes of every pipeline.
+pub(crate) const SUBTITLES_BINDING: u32 = 14;
+
+/// Styled subtitles to lay over a flat picture
+/// ([`Renderer::set_subtitle_overlay`]).
+pub struct SubtitleOverlay<'a> {
+    /// Premultiplied RGBA, sRGB-encoded, `width` by `height`.
+    pub rgba: &'a [u8],
+    pub width: u32,
+    pub height: u32,
+    /// Where it lies, as shares of each eye's upright picture: left, top,
+    /// right and bottom.
+    pub rect: [f32; 4],
+}
 const ROOMS: usize = CinemaRoom::ALL.len();
 /// Linear-light background format of eye targets.
 pub const PANEL_FORMATS: [vk::Format; 2] = [vk::Format::R8G8B8A8_UNORM, vk::Format::R8G8B8A8_SRGB];
@@ -207,6 +222,8 @@ pub struct Renderer {
     q10c: Option<Converter>,
     /// Samples 10-bit frames read in place without converting them.
     tp10_eyes: Option<Tp10Eyes>,
+    /// Styled subtitles over a flat picture, and where on it.
+    subtitles: Option<(Image, [f32; 4])>,
     /// Each eye's shading rates, where the GPU takes them.
     rates: Option<RateMaps>,
     foveation: Foveation,
@@ -317,6 +334,7 @@ impl Renderer {
                     (2, vk::DescriptorType::SAMPLED_IMAGE),
                     (3, vk::DescriptorType::SAMPLED_IMAGE),
                     (4, vk::DescriptorType::SAMPLED_IMAGE),
+                    (SUBTITLES_BINDING, vk::DescriptorType::SAMPLED_IMAGE),
                 ],
             )?;
             let scene_pl = pipeline::layout(&gpu, &[scene_layout], 4)?;
@@ -455,6 +473,7 @@ impl Renderer {
                 video_gen: [0, 0],
                 q10c: Converter::new(&gpu),
                 tp10_eyes: None,
+                subtitles: None,
                 rates: RateMaps::new(&gpu, SLOTS),
                 foveation: Foveation::Off,
                 gaze: None,
@@ -1646,7 +1665,15 @@ impl Renderer {
                     .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)]
             })
             .collect();
+        let subtitles = [vk::DescriptorImageInfo::default()
+            .image_view(self.subtitles.as_ref().map_or(dummy, |(i, _)| i.views[0]))
+            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
         let mut writes = vec![
+            vk::WriteDescriptorSet::default()
+                .dst_set(slot.scene_set)
+                .dst_binding(SUBTITLES_BINDING)
+                .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                .image_info(&subtitles),
             vk::WriteDescriptorSet::default()
                 .dst_set(slot.scene_set)
                 .dst_binding(0)
@@ -1671,6 +1698,82 @@ impl Renderer {
         // fence was waited on in begin_frame).
         unsafe { self.gpu.device.update_descriptor_sets(&writes, &[]) };
         slot.scene_set_dirty = false;
+    }
+
+    /// Lays `subtitles` over a flat picture from the next [`Renderer::draw`]
+    /// on, or takes them off; between `begin_frame` and `draw`, and only
+    /// when they change.
+    pub fn set_subtitle_overlay(&mut self, subtitles: Option<SubtitleOverlay>) -> Result<()> {
+        let old = self.subtitles.take();
+        if let Some(s) = subtitles
+            && s.width > 0
+            && s.height > 0
+            && s.rgba.len() >= (s.width * s.height * 4) as usize
+        {
+            let (buf, off) = self.staging_alloc(s.rgba)?;
+            let image = Image::new(
+                &self.gpu,
+                s.width,
+                s.height,
+                &[vk::Format::R8G8B8A8_UNORM],
+                usage_sampled(),
+                1,
+                "subtitles",
+            )?;
+            let (gpu, cmd) = (&self.gpu, self.slots[self.current].cmd);
+            mem::barrier(
+                gpu,
+                cmd,
+                image.image,
+                mem::range(0, 1),
+                vk::ImageLayout::UNDEFINED,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                mem::TOP,
+                mem::TRANSFER_WRITE,
+            );
+            let region = vk::BufferImageCopy::default()
+                .buffer_offset(off)
+                .image_subresource(vk::ImageSubresourceLayers {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    mip_level: 0,
+                    base_array_layer: 0,
+                    layer_count: 1,
+                })
+                .image_extent(vk::Extent3D {
+                    width: s.width,
+                    height: s.height,
+                    depth: 1,
+                });
+            // SAFETY: recording; the staging bytes hold width*height texels.
+            unsafe {
+                gpu.device.cmd_copy_buffer_to_image(
+                    cmd,
+                    buf,
+                    image.image,
+                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                    &[region],
+                );
+            };
+            mem::barrier(
+                gpu,
+                cmd,
+                image.image,
+                mem::range(0, 1),
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                mem::TRANSFER_WRITE,
+                mem::SHADER_READ,
+            );
+            self.subtitles = Some((image, s.rect));
+        }
+        if let Some((image, _)) = old {
+            self.slots[self.current].garbage.push(image);
+        }
+        // Frames still in flight keep the old one until their slot comes round.
+        for slot in &mut self.slots {
+            slot.scene_set_dirty = true;
+        }
+        Ok(())
     }
 
     /// How much the next [`Renderer::draw`]s give up away from the gaze;
@@ -1775,6 +1878,9 @@ impl Renderer {
             && frame_desc.is_some();
         let crop = if flat { self.crop.shown(now) } else { [0.0; 2] };
         let mut p = params::build(&video, frame_desc.as_ref(), inv, crop);
+        if flat && let Some((_, rect)) = &self.subtitles {
+            p.overlay = Vec4::from(*rect);
+        }
         if video.cinema.is_some() {
             let depth = eyes.map(|e| {
                 crate::cinema::screen_depth(
@@ -1887,7 +1993,8 @@ impl Renderer {
         let tp10 = match (self.slots[slot_idx].tp10_bound, self.tp10_eyes.as_mut()) {
             (Some((buffer, desc)), Some(t)) => self.imports.tp10_picture(buffer).map(|pic| {
                 params::sample_tp10(&mut p, desc.height, pic.luma_bands, pic.chroma_bands);
-                t.write(slot_idx, &p, pic);
+                let subtitles = self.subtitles.as_ref().map(|(i, _)| i.views[0]);
+                t.write(slot_idx, &p, pic, subtitles.unwrap_or(self.dummy.views[0]));
             }),
             _ => None,
         }
@@ -2695,6 +2802,9 @@ impl Drop for Renderer {
             }
             self.white.image.destroy(&gpu);
             self.dummy.destroy(&gpu);
+            if let Some((mut image, _)) = self.subtitles.take() {
+                image.destroy(&gpu);
+            }
             for p in [
                 self.scene_pipe,
                 self.comfort_pipe,

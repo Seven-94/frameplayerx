@@ -16,6 +16,7 @@
 //! - [`audio`]: output, time-stretch and ambisonic rendering.
 //! - [`thumb`]: probing and frame grabs for the library.
 
+pub mod ass;
 pub mod audio;
 pub mod bench;
 pub(crate) mod bluray;
