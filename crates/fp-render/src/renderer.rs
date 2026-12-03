@@ -13,7 +13,7 @@ use crate::foveation::{Foveation, RateMaps};
 use crate::gpu::Gpu;
 use crate::hdr::PeakDetector;
 use crate::mem::{self, Buffer, Image};
-use crate::params::{self, SceneParams, VideoParams};
+use crate::params::{self, CinemaParams, SceneParams, VideoParams};
 use crate::peak::PeakPass;
 use crate::pipeline::{self, Depth, PipelineDesc, ShadingRate};
 use crate::q10c::Converter;
@@ -24,13 +24,278 @@ use crate::{CinemaRoom, Result, VkContext};
 use ash::vk;
 use egui::epaint::{ClippedPrimitive, Primitive, TextureId, textures::TexturesDelta};
 use fp_media::VideoFrame;
-use glam::{Mat4, Vec2, Vec3, Vec4Swizzles};
+use glam::{Mat4, Vec2, Vec3, Vec4, Vec4Swizzles};
 use gpu_allocator::MemoryLocation;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
 const SLOTS: usize = 2;
+/// The eye passes' binding for styled subtitles (`scene.wgsl`), past the
+/// planes of every pipeline.
+pub(crate) const SUBTITLES_BINDING: u32 = 14;
+
+/// How far an eye may move, in metres, before its picture is drawn again:
+/// the runtime turns a picture it shows again to follow the head, but
+/// can't shift it.
+const REUSE_MOVE: f32 = 0.003;
+/// How far the head may turn, in degrees: further, the edge of a picture
+/// shown again would come into view.
+const REUSE_TURN_DEG: f32 = 5.0;
+/// How far the gaze may move, in degrees: well inside foveated rendering's
+/// 30° of full detail round where the picture was drawn for.
+const REUSE_GAZE_DEG: f32 = 15.0;
+/// The longest the same eye pictures are shown.
+const REUSE_FOR: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// A frame's eye passes as [`Renderer::prepare`] works them out.
+struct Planned {
+    video: VideoParams,
+    eyes: [EyeView; 2],
+    vp: [Mat4; 2],
+    p: SceneParams,
+    frame_desc: Option<params::FrameDesc>,
+    glow_eyes: Option<(vk::Pipeline, vk::Pipeline)>,
+    measure: Option<f32>,
+    measure_glow: bool,
+    want_focus: bool,
+    tp10: bool,
+    sets: Vec<(vk::DescriptorSet, Option<usize>)>,
+    quads: bool,
+    now: std::time::Instant,
+    shows: Shows,
+    still: Still,
+    /// Why the eye passes must be drawn; `None` when the last can be shown.
+    redraw: Option<Redraw>,
+}
+
+/// How far an HDR scene's peak brightness (a PQ code) may drift before the
+/// eye pictures are drawn again for it: it is read back a couple of frames
+/// after each new picture, in small steps that the next picture takes in
+/// anyway, and a cut moves it much further.
+const REUSE_HDR: f32 = 0.01;
+
+/// Why eye pictures were drawn rather than shown again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Redraw {
+    /// The first frame, or none the runtime can show again.
+    First,
+    NewFrame,
+    /// A setting, the subtitles, the cinema or the foveation changed.
+    Changed,
+    /// The HDR scene's brightness moved.
+    Hdr,
+    /// What is drawn into the eyes changed: a menu fading, the subtitles.
+    InEyes,
+    /// Comfort focus follows the eyes every frame.
+    Focus,
+    Moved,
+    Turned,
+    Looked,
+    /// The same pictures were shown for as long as they may be.
+    Waited,
+}
+
+impl Redraw {
+    const ALL: [Redraw; 10] = [
+        Redraw::First,
+        Redraw::NewFrame,
+        Redraw::Changed,
+        Redraw::Hdr,
+        Redraw::InEyes,
+        Redraw::Focus,
+        Redraw::Moved,
+        Redraw::Turned,
+        Redraw::Looked,
+        Redraw::Waited,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Redraw::First => "first",
+            Redraw::NewFrame => "new frame",
+            Redraw::Changed => "changed",
+            Redraw::Hdr => "HDR",
+            Redraw::InEyes => "in the eyes",
+            Redraw::Focus => "comfort focus",
+            Redraw::Moved => "head moved",
+            Redraw::Turned => "head turned",
+            Redraw::Looked => "gaze moved",
+            Redraw::Waited => "waited",
+        }
+    }
+}
+
+/// Eye passes drawn, by why, and shown again
+/// ([`Renderer::take_eye_frames`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EyeFrames {
+    pub drawn: [u64; Redraw::ALL.len()],
+    pub reused: u64,
+}
+
+impl EyeFrames {
+    pub fn drawn(&self, why: Redraw) -> u64 {
+        self.drawn[why as usize]
+    }
+
+    pub fn total_drawn(&self) -> u64 {
+        self.drawn.iter().sum()
+    }
+}
+
+impl std::fmt::Display for EyeFrames {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let why: Vec<String> = Redraw::ALL
+            .iter()
+            .filter(|&&r| self.drawn(r) > 0)
+            .map(|&r| format!("{} {}", r.label(), self.drawn(r)))
+            .collect();
+        write!(f, "drawn {}", self.total_drawn())?;
+        if !why.is_empty() {
+            write!(f, " ({})", why.join(", "))?;
+        }
+        write!(f, ", shown again {}", self.reused)
+    }
+}
+
+/// A quad drawn into the eyes, as it shows: its panel's picture by version.
+#[derive(Clone, Copy)]
+struct QuadShows {
+    texture: Option<(PanelId, u64)>,
+    corners: [Vec3; 4],
+    uv: [Vec2; 2],
+    color: [f32; 4],
+    eye: Option<usize>,
+}
+
+impl QuadShows {
+    /// The same quad within [`REUSE_MOVE`] of where it was: during a
+    /// 180°/360° video the subtitles and panels move with the head's
+    /// position.
+    fn same(&self, other: &Self) -> bool {
+        self.texture == other.texture
+            && self.uv == other.uv
+            && self.color == other.color
+            && self.eye == other.eye
+            && self
+                .corners
+                .iter()
+                .zip(&other.corners)
+                .all(|(a, b)| a.distance(*b) <= REUSE_MOVE)
+    }
+}
+
+/// What eye pictures show, apart from where the head is.
+#[derive(Clone)]
+struct Shows {
+    /// The scene's parameters without what follows the head, nor the HDR
+    /// scene's peak (`hdr`).
+    params: SceneParams,
+    hdr: f32,
+    frame: Option<u64>,
+    subtitles: u64,
+    cinema: Option<CinemaParams>,
+    foveation: Foveation,
+    extent: (u32, u32),
+    quads: Vec<QuadShows>,
+}
+
+impl Shows {
+    /// Why pictures drawn for `self` don't show `now`, if they don't.
+    fn differs(&self, now: &Shows) -> Option<Redraw> {
+        if self.frame != now.frame {
+            return Some(Redraw::NewFrame);
+        }
+        let changed = bytemuck::bytes_of(&self.params) != bytemuck::bytes_of(&now.params)
+            || self.subtitles != now.subtitles
+            || self.cinema != now.cinema
+            || self.foveation != now.foveation
+            || self.extent != now.extent;
+        if changed {
+            return Some(Redraw::Changed);
+        }
+        let same_quads = self.quads.len() == now.quads.len()
+            && self.quads.iter().zip(&now.quads).all(|(a, b)| a.same(b));
+        if !same_quads {
+            return Some(Redraw::InEyes);
+        }
+        ((self.hdr - now.hdr).abs() > REUSE_HDR).then_some(Redraw::Hdr)
+    }
+}
+
+/// `p` without what follows the head (each eye's view, in a cinema the
+/// screen's depth in each eye, and where a 180°/360° picture is placed,
+/// which only a flat screen is drawn from) and the HDR scene's peak.
+fn shown_params(p: &SceneParams) -> SceneParams {
+    let mut p = *p;
+    p.inv_view_proj = [Mat4::ZERO; 2];
+    (p.fill.z, p.fill.w) = (0.0, 0.0);
+    p.hdr.x = 0.0;
+    if p.mode[0] != 0 {
+        p.screen_inv = Mat4::ZERO;
+    }
+    p
+}
+
+/// Where the eyes were and looked when a frame was drawn.
+#[derive(Clone, Copy, Debug)]
+struct Still {
+    eyes: [Vec3; 2],
+    forward: Vec3,
+    gaze: Option<Vec3>,
+    at: std::time::Instant,
+}
+
+impl Still {
+    fn of(eyes: &[EyeView; 2], gaze: Option<Vec3>, at: std::time::Instant) -> Still {
+        let to_world = eyes.map(|e| e.view.inverse());
+        Still {
+            eyes: to_world.map(|m| m.w_axis.truncate()),
+            forward: (to_world[0].z_axis + to_world[1].z_axis).truncate(),
+            gaze,
+            at,
+        }
+    }
+}
+
+/// Why the pictures drawn `then` can't be shown `now`, turned to follow
+/// the head, if they can't: too long since, the eyes moved, the head turned
+/// or, when `foveated`, the gaze left their detailed middle.
+fn moved(then: &Still, now: &Still, foveated: bool) -> Option<Redraw> {
+    let looked = match (then.gaze, now.gaze) {
+        (Some(a), Some(b)) => a.angle_between(b) >= REUSE_GAZE_DEG.to_radians(),
+        (a, b) => a.is_some() != b.is_some(),
+    };
+    if now.at.saturating_duration_since(then.at) >= REUSE_FOR {
+        Some(Redraw::Waited)
+    } else if then
+        .eyes
+        .iter()
+        .zip(&now.eyes)
+        .any(|(a, b)| a.distance(*b) >= REUSE_MOVE)
+    {
+        Some(Redraw::Moved)
+    } else if then.forward.angle_between(now.forward) >= REUSE_TURN_DEG.to_radians() {
+        Some(Redraw::Turned)
+    } else if foveated && looked {
+        Some(Redraw::Looked)
+    } else {
+        None
+    }
+}
+
+/// Styled subtitles to lay over a flat picture
+/// ([`Renderer::set_subtitle_overlay`]).
+pub struct SubtitleOverlay<'a> {
+    /// Premultiplied RGBA, sRGB-encoded, `width` by `height`.
+    pub rgba: &'a [u8],
+    pub width: u32,
+    pub height: u32,
+    /// Where it lies, as shares of each eye's upright picture: left, top,
+    /// right and bottom.
+    pub rect: [f32; 4],
+}
 const ROOMS: usize = CinemaRoom::ALL.len();
 /// Linear-light background format of eye targets.
 pub const PANEL_FORMATS: [vk::Format; 2] = [vk::Format::R8G8B8A8_UNORM, vk::Format::R8G8B8A8_SRGB];
@@ -207,11 +472,23 @@ pub struct Renderer {
     q10c: Option<Converter>,
     /// Samples 10-bit frames read in place without converting them.
     tp10_eyes: Option<Tp10Eyes>,
+    /// Styled subtitles over a flat picture, and where on it.
+    subtitles: Option<(Image, [f32; 4])>,
+    /// Counts the changes of `subtitles`.
+    subtitles_version: u64,
+    /// The eye passes [`Renderer::prepare`] worked out, to record or reuse.
+    planned: Option<Planned>,
+    /// What the eye pictures last drawn show, and where the eyes were.
+    last_drawn: Option<(Shows, Still)>,
+    eye_frames: EyeFrames,
     /// Each eye's shading rates, where the GPU takes them.
     rates: Option<RateMaps>,
     foveation: Foveation,
     /// Where the eyes look, in the play space ([`Renderer::set_gaze`]).
     gaze: Option<Vec3>,
+    /// Turns the Dolby Vision pictures the CPU uploads into BT.2020 PQ;
+    /// without it they show in the wrong colours.
+    dovi: Option<crate::dovi::DoviPlanes>,
     /// Measures HDR frames for `hdr_peak`; without it HDR keeps the
     /// default peak.
     peak: Option<PeakPass>,
@@ -314,6 +591,7 @@ impl Renderer {
                     (2, vk::DescriptorType::SAMPLED_IMAGE),
                     (3, vk::DescriptorType::SAMPLED_IMAGE),
                     (4, vk::DescriptorType::SAMPLED_IMAGE),
+                    (SUBTITLES_BINDING, vk::DescriptorType::SAMPLED_IMAGE),
                 ],
             )?;
             let scene_pl = pipeline::layout(&gpu, &[scene_layout], 4)?;
@@ -452,9 +730,15 @@ impl Renderer {
                 video_gen: [0, 0],
                 q10c: Converter::new(&gpu),
                 tp10_eyes: None,
+                subtitles: None,
+                subtitles_version: 0,
+                planned: None,
+                last_drawn: None,
+                eye_frames: EyeFrames::default(),
                 rates: RateMaps::new(&gpu, SLOTS),
                 foveation: Foveation::Off,
                 gaze: None,
+                dovi: crate::dovi::DoviPlanes::new(&gpu, 2),
                 peak: PeakPass::new(&gpu, SLOTS)
                     .inspect_err(|e| log::warn!("HDR scenes aren't measured: {e}"))
                     .ok(),
@@ -1052,6 +1336,7 @@ impl Renderer {
                 f,
                 &mut slot.garbage,
                 self.q10c.as_ref(),
+                self.dovi.as_mut().map(|p| (p, target)),
             ) {
                 Ok(recreated) => {
                     if recreated {
@@ -1125,10 +1410,12 @@ impl Renderer {
                 self.shared_desc = Some(desc);
                 Ok(())
             }
-            // HDR scenes are measured in converted planes, so HDR converts.
+            // HDR scenes are measured in converted planes, so HDR converts,
+            // as Dolby Vision does to turn into HDR.
             fp_media::PixelLayout::Q10c
                 if self.tp10_eyes.is_some()
-                    && f.color.transfer == fp_media::info::Transfer::Sdr =>
+                    && f.color.transfer == fp_media::info::Transfer::Sdr
+                    && f.dovi.is_none() =>
             {
                 self.sample_shared_q10c(f, p)
             }
@@ -1233,8 +1520,17 @@ impl Renderer {
         let picture = self.imports.q10c(p, (target, self.video_gen[target]), || {
             conv.import(gpu, geometry, p.fd, &set.images)
         })?;
-        set.desc.color = f.color;
-        conv.record(gpu, slot.cmd, picture, &set.images);
+        set.desc.color = if conv.record(
+            gpu,
+            slot.cmd,
+            &mut [(picture, 0)],
+            &set.images,
+            f.dovi.as_deref(),
+        ) {
+            crate::dovi::COLOR
+        } else {
+            f.color
+        };
         set.key = Some(f.id);
         self.video_cur = target;
         // HDR frames are measured in the converted planes, as copied ones are.
@@ -1630,7 +1926,15 @@ impl Renderer {
                     .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)]
             })
             .collect();
+        let subtitles = [vk::DescriptorImageInfo::default()
+            .image_view(self.subtitles.as_ref().map_or(dummy, |(i, _)| i.views[0]))
+            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
         let mut writes = vec![
+            vk::WriteDescriptorSet::default()
+                .dst_set(slot.scene_set)
+                .dst_binding(SUBTITLES_BINDING)
+                .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                .image_info(&subtitles),
             vk::WriteDescriptorSet::default()
                 .dst_set(slot.scene_set)
                 .dst_binding(0)
@@ -1655,6 +1959,83 @@ impl Renderer {
         // fence was waited on in begin_frame).
         unsafe { self.gpu.device.update_descriptor_sets(&writes, &[]) };
         slot.scene_set_dirty = false;
+    }
+
+    /// Lays `subtitles` over a flat picture from the next [`Renderer::draw`]
+    /// on, or takes them off; between `begin_frame` and `draw`, and only
+    /// when they change.
+    pub fn set_subtitle_overlay(&mut self, subtitles: Option<SubtitleOverlay>) -> Result<()> {
+        let old = self.subtitles.take();
+        self.subtitles_version += 1;
+        if let Some(s) = subtitles
+            && s.width > 0
+            && s.height > 0
+            && s.rgba.len() >= (s.width * s.height * 4) as usize
+        {
+            let (buf, off) = self.staging_alloc(s.rgba)?;
+            let image = Image::new(
+                &self.gpu,
+                s.width,
+                s.height,
+                &[vk::Format::R8G8B8A8_UNORM],
+                usage_sampled(),
+                1,
+                "subtitles",
+            )?;
+            let (gpu, cmd) = (&self.gpu, self.slots[self.current].cmd);
+            mem::barrier(
+                gpu,
+                cmd,
+                image.image,
+                mem::range(0, 1),
+                vk::ImageLayout::UNDEFINED,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                mem::TOP,
+                mem::TRANSFER_WRITE,
+            );
+            let region = vk::BufferImageCopy::default()
+                .buffer_offset(off)
+                .image_subresource(vk::ImageSubresourceLayers {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    mip_level: 0,
+                    base_array_layer: 0,
+                    layer_count: 1,
+                })
+                .image_extent(vk::Extent3D {
+                    width: s.width,
+                    height: s.height,
+                    depth: 1,
+                });
+            // SAFETY: recording; the staging bytes hold width*height texels.
+            unsafe {
+                gpu.device.cmd_copy_buffer_to_image(
+                    cmd,
+                    buf,
+                    image.image,
+                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                    &[region],
+                );
+            };
+            mem::barrier(
+                gpu,
+                cmd,
+                image.image,
+                mem::range(0, 1),
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                mem::TRANSFER_WRITE,
+                mem::SHADER_READ,
+            );
+            self.subtitles = Some((image, s.rect));
+        }
+        if let Some((image, _)) = old {
+            self.slots[self.current].garbage.push(image);
+        }
+        // Frames still in flight keep the old one until their slot comes round.
+        for slot in &mut self.slots {
+            slot.scene_set_dirty = true;
+        }
+        Ok(())
     }
 
     /// How much the next [`Renderer::draw`]s give up away from the gaze;
@@ -1693,19 +2074,23 @@ impl Renderer {
         video: &VideoParams,
         quads: &[QuadDraw],
     ) -> Result<()> {
-        self.stamp(Mark::Eyes);
-        let r = self.draw_eyes(targets, eyes, video, quads);
-        self.stamp(Mark::EyesDone);
-        r
+        self.prepare(targets[0].extent, eyes, video, quads)?;
+        self.record_eyes(targets)
     }
 
-    fn draw_eyes(
+    /// Works out the next eye passes, `extent` big, and whether the eye
+    /// pictures last drawn already show them, turned to follow the head as
+    /// the runtime turns a picture it shows again: the same video frame,
+    /// subtitles, parameters and quads drawn into the eyes, comfort focus
+    /// off, and the head and gaze still enough. Then [`Self::record_eyes`]
+    /// draws them, or [`Self::reuse_eyes`] doesn't.
+    pub fn prepare(
         &mut self,
-        targets: &[EyeTarget; 2],
+        extent: vk::Extent2D,
         eyes: &[EyeView; 2],
         video: &VideoParams,
         quads: &[QuadDraw],
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let mut video = *video;
         video.cinema = video.cinema.filter(|cinema| {
             cinema.room.is_available()
@@ -1717,7 +2102,7 @@ impl Renderer {
             && self.load_cinema(cinema.room)
             && let Some(room) = &mut self.cinemas[cinema.room.slot()]
             && let Err(e) =
-                room.prepare_depth(&self.gpu, targets, &mut self.slots[self.current].garbage)
+                room.prepare_depth(&self.gpu, extent, &mut self.slots[self.current].garbage)
         {
             log::warn!(
                 "{:?} cinema unavailable, showing the flat video: {e}",
@@ -1759,6 +2144,9 @@ impl Renderer {
             && frame_desc.is_some();
         let crop = if flat { self.crop.shown(now) } else { [0.0; 2] };
         let mut p = params::build(&video, frame_desc.as_ref(), inv, crop);
+        if flat && let Some((_, rect)) = &self.subtitles {
+            p.overlay = Vec4::from(*rect);
+        }
         if video.cinema.is_some() {
             let depth = eyes.map(|e| {
                 crate::cinema::screen_depth(
@@ -1871,7 +2259,8 @@ impl Renderer {
         let tp10 = match (self.slots[slot_idx].tp10_bound, self.tp10_eyes.as_mut()) {
             (Some((buffer, desc)), Some(t)) => self.imports.tp10_picture(buffer).map(|pic| {
                 params::sample_tp10(&mut p, desc.height, pic.luma_bands, pic.chroma_bands);
-                t.write(slot_idx, &p, pic);
+                let subtitles = self.subtitles.as_ref().map(|(i, _)| i.views[0]);
+                t.write(slot_idx, &p, pic, subtitles.unwrap_or(self.dummy.views[0]));
             }),
             _ => None,
         }
@@ -1921,6 +2310,111 @@ impl Renderer {
             }
             slot.quad_vb.bytes()[..bytes.len()].copy_from_slice(bytes);
         }
+        let shows = Shows {
+            params: shown_params(&p),
+            hdr: p.hdr.x,
+            frame: self.shown_frame,
+            subtitles: self.subtitles_version,
+            cinema: video.cinema,
+            foveation: self.foveation,
+            extent: (extent.width, extent.height),
+            quads: quads
+                .iter()
+                .map(|q| QuadShows {
+                    texture: match q.texture {
+                        QuadTexture::White => None,
+                        QuadTexture::Panel(id) => Some((id, self.panel_version(id))),
+                    },
+                    corners: q.corners,
+                    uv: q.uv,
+                    color: q.color,
+                    eye: q.eye,
+                })
+                .collect(),
+        };
+        let still = Still::of(eyes, self.gaze, now);
+        let redraw = if want_focus {
+            Some(Redraw::Focus)
+        } else {
+            match &self.last_drawn {
+                None => Some(Redraw::First),
+                Some((then, at)) => then
+                    .differs(&shows)
+                    .or_else(|| moved(at, &still, self.foveation != Foveation::Off)),
+            }
+        };
+        self.planned = Some(Planned {
+            video,
+            eyes: *eyes,
+            vp,
+            p,
+            frame_desc,
+            glow_eyes,
+            measure,
+            measure_glow,
+            want_focus,
+            tp10,
+            sets,
+            quads: !verts.is_empty(),
+            now,
+            shows,
+            still,
+            redraw,
+        });
+        Ok(redraw.is_none())
+    }
+
+    /// Shows the eye pictures last drawn again, as [`Self::prepare`] found
+    /// they can be: the eye passes aren't drawn.
+    pub fn reuse_eyes(&mut self) {
+        let Some(plan) = self.planned.take() else {
+            return;
+        };
+        self.stamp(Mark::Eyes);
+        self.stamp(Mark::EyesDone);
+        if plan.measure_glow {
+            self.record_glow(self.current, plan.tp10, plan.now);
+        }
+        self.eye_frames.reused += 1;
+    }
+
+    /// Records the eye passes [`Self::prepare`] worked out into `targets`.
+    pub fn record_eyes(&mut self, targets: &[EyeTarget; 2]) -> Result<()> {
+        let Some(plan) = self.planned.take() else {
+            return Ok(());
+        };
+        self.stamp(Mark::Eyes);
+        let r = self.record_planned(targets, &plan);
+        self.stamp(Mark::EyesDone);
+        self.last_drawn = Some((plan.shows, plan.still));
+        // Reusable here, but the runtime had none to show again.
+        self.eye_frames.drawn[plan.redraw.unwrap_or(Redraw::First) as usize] += 1;
+        r
+    }
+
+    /// Eye passes drawn, by why, and reused since the last call.
+    pub fn take_eye_frames(&mut self) -> EyeFrames {
+        std::mem::take(&mut self.eye_frames)
+    }
+
+    fn record_planned(&mut self, targets: &[EyeTarget; 2], plan: &Planned) -> Result<()> {
+        let Planned {
+            video,
+            eyes,
+            vp,
+            p,
+            frame_desc,
+            glow_eyes,
+            measure,
+            measure_glow,
+            want_focus,
+            tp10,
+            ref sets,
+            quads,
+            now,
+            ..
+        } = *plan;
+        let slot_idx = self.current;
         let slot = &self.slots[slot_idx];
         let (gpu, cmd) = (&self.gpu, slot.cmd);
         let d = &gpu.device;
@@ -2056,7 +2550,7 @@ impl Renderer {
                     );
                     d.cmd_draw(cmd, 3, 1, 0, 0);
                 }
-                if !verts.is_empty() {
+                if quads {
                     d.cmd_set_scissor(cmd, 0, &[area]);
                     let pipe = room.map_or(self.quad_pipe, |(_, room)| room.quad_pipe);
                     d.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipe);
@@ -2627,6 +3121,9 @@ impl Drop for Renderer {
             if let Some(mut c) = self.q10c.take() {
                 c.destroy(&gpu);
             }
+            if let Some(mut p) = self.dovi.take() {
+                p.destroy(&gpu);
+            }
             if let Some(mut p) = self.peak.take() {
                 p.destroy(&gpu);
             }
@@ -2676,6 +3173,9 @@ impl Drop for Renderer {
             }
             self.white.image.destroy(&gpu);
             self.dummy.destroy(&gpu);
+            if let Some((mut image, _)) = self.subtitles.take() {
+                image.destroy(&gpu);
+            }
             for p in [
                 self.scene_pipe,
                 self.comfort_pipe,
@@ -2694,5 +3194,58 @@ impl Drop for Renderer {
             d.destroy_descriptor_pool(self.dpool, None);
             d.destroy_command_pool(self.pool, None);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Quat;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn eye_pictures_are_shown_again_only_while_the_head_and_gaze_stay_near() {
+        let start = Instant::now();
+        let at = |x: f32, turn: f32, gaze: f32, ms: u64| Still {
+            eyes: [
+                Vec3::new(x - 0.032, 1.6, 0.0),
+                Vec3::new(x + 0.032, 1.6, 0.0),
+            ],
+            forward: Quat::from_rotation_y(turn.to_radians()) * Vec3::Z,
+            gaze: Some(Quat::from_rotation_y(gaze.to_radians()) * Vec3::NEG_Z),
+            at: start + Duration::from_millis(ms),
+        };
+        let then = at(0.0, 0.0, 0.0, 0);
+        assert_eq!(moved(&then, &at(0.002, 4.0, 12.0, 100), true), None);
+        let why = |x, turn, gaze, ms, foveated| moved(&then, &at(x, turn, gaze, ms), foveated);
+        assert_eq!(why(0.004, 0.0, 0.0, 100, true), Some(Redraw::Moved));
+        assert_eq!(why(0.0, 6.0, 0.0, 100, true), Some(Redraw::Turned));
+        assert_eq!(why(0.0, 0.0, 20.0, 100, true), Some(Redraw::Looked));
+        // Without foveation the gaze doesn't count.
+        assert_eq!(why(0.0, 0.0, 20.0, 100, false), None);
+        assert_eq!(why(0.0, 0.0, 0.0, 600, true), Some(Redraw::Waited));
+    }
+
+    #[test]
+    fn an_hdr_scenes_brightness_draws_again_only_once_it_moves_more_than_a_step() {
+        let shows = |frame, hdr, white: f32| {
+            let mut params: SceneParams = bytemuck::Zeroable::zeroed();
+            params.hdr.y = white;
+            Shows {
+                params: shown_params(&params),
+                hdr,
+                frame: Some(frame),
+                subtitles: 0,
+                cinema: None,
+                foveation: Foveation::Low,
+                extent: (2160, 2160),
+                quads: Vec::new(),
+            }
+        };
+        let then = shows(1, 0.60, 0.58);
+        assert_eq!(then.differs(&shows(1, 0.605, 0.58)), None);
+        assert_eq!(then.differs(&shows(1, 0.62, 0.58)), Some(Redraw::Hdr));
+        assert_eq!(then.differs(&shows(2, 0.60, 0.58)), Some(Redraw::NewFrame));
+        assert_eq!(then.differs(&shows(1, 0.60, 0.50)), Some(Redraw::Changed));
     }
 }

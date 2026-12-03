@@ -311,8 +311,9 @@ pub fn picker(ui: &mut egui::Ui, v: &mut View) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             if widgets::button(ui, Some(icons::PLAY), tr!("player-play"), Kind::Primary).clicked() {
-                v.actions.push(Action::Open(req.clone()));
-                v.state.picking = None;
+                let play = v.state.picking.take().and_then(|p| p.play);
+                v.actions
+                    .push(play.unwrap_or_else(|| Action::Open(req.clone())));
             }
             if widgets::button(
                 ui,

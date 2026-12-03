@@ -53,6 +53,7 @@ pub fn buttons(ui: &mut egui::Ui, v: &mut View, req: &OpenRequest) {
             reqs: vec![req.clone()],
             title: req.shown_title(),
             from_row: false,
+            play: None,
         });
     }
 }
@@ -154,6 +155,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
                 reqs: q.items.clone(),
                 title: tr!("player-up-next").into(),
                 from_row: false,
+                play: None,
             });
         }
     });

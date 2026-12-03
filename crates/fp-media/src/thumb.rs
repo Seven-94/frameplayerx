@@ -268,7 +268,9 @@ impl Grabber {
 
 /// Crops and scales `frame` as shown: unsqueezed and turned upright by
 /// `(rotation, pixel_aspect)`, the eye's pixel aspect as the player has it
-/// ([`StereoLayout::eye_pixel_aspect`]).
+/// ([`StereoLayout::eye_pixel_aspect`]). A Dolby Vision IPT-PQ-c2 picture
+/// comes out in the colours its RPU gives, as BT.2020 PQ like an HDR10
+/// picture's: scaled first, then each of its few pixels turned.
 fn scale(
     frame: &Frame,
     max_w: u32,
@@ -301,13 +303,18 @@ fn scale(
             .min(1.0);
         let dw = ((aspect_w * s).round() as i32).max(2) & !1;
         let dh = ((aspect_h * s).round() as i32).max(2) & !1;
+        let dovi = crate::dovi::of_frame(f);
         let ctx = ff::sws_getContext(
             sw,
             sh,
             f.format,
             dw,
             dh,
-            ff::AV_PIX_FMT_RGBA,
+            if dovi.is_some() {
+                ff::AV_PIX_FMT_YUV444P10LE
+            } else {
+                ff::AV_PIX_FMT_RGBA
+            },
             (ff::SWS_AREA | ff::SWS_ACCURATE_RND | ff::SWS_FULL_CHR_H_INT) as i32,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
@@ -319,14 +326,27 @@ fn scale(
                 f.format
             )));
         }
-        let mut pixels = vec![0u8; (dw * dh * 4) as usize];
-        let dst = [
-            pixels.as_mut_ptr(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        ];
-        let dst_stride = [dw * 4, 0, 0, 0];
+        let n = (dw * dh) as usize;
+        let mut pixels = vec![0u8; n * 4];
+        let mut planes = vec![0u16; if dovi.is_some() { 3 * n } else { 0 }];
+        let (dst, dst_stride) = if dovi.is_some() {
+            // Three planes of 10-bit samples, one after another.
+            let at = planes.as_mut_ptr();
+            (
+                [at, at.add(n), at.add(2 * n), std::ptr::null_mut()].map(<*mut u16>::cast::<u8>),
+                [dw * 2, dw * 2, dw * 2, 0],
+            )
+        } else {
+            (
+                [
+                    pixels.as_mut_ptr(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                ],
+                [dw * 4, 0, 0, 0],
+            )
+        };
         ff::sws_scale(
             ctx,
             f.data.as_ptr() as *const *const u8,
@@ -337,6 +357,17 @@ fn scale(
             dst_stride.as_ptr(),
         );
         ff::sws_freeContext(ctx);
+        if let Some(d) = &dovi {
+            let (y, rest) = planes.split_at(n);
+            let (cb, cr) = rest.split_at(n);
+            for (i, px) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let ycc = [y[i], cb[i], cr[i]].map(|v| f32::from(v) / 1024.0);
+                let rgb = d
+                    .pq_rgb(ycc)
+                    .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                *px = [rgb[0], rgb[1], rgb[2], 255];
+            }
+        }
         let img = Rgba {
             width: dw as u32,
             height: dh as u32,

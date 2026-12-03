@@ -11,8 +11,8 @@ use fp_core::sync::lock;
 use fp_core::view::{BackgroundEnvironment, Keyframes, ViewSettings};
 use fp_core::{PlaybackStatus, playback::now_ms};
 use fp_haptics::{Axis, Heatmap, Script};
-use fp_library::{Library, MediaId, SessionId};
-use fp_media::{Cue, Player, PlayerConfig, PlayerState, StreamInfo};
+use fp_library::{Library, MediaId, SessionId, TimedTrack};
+use fp_media::{Player, PlayerConfig, PlayerState, StreamInfo};
 use fp_sources::sidecar::subtitle_file;
 use fp_sources::urlutil::last_segment;
 use fp_sources::{Source, TranscodeTarget};
@@ -43,6 +43,32 @@ pub struct OpenRequest {
     pub source_subtitle: Option<String>,
     /// Keep the current pause state while changing quality or server tracks.
     pub paused: bool,
+}
+
+/// How far a track can be moved either way, in milliseconds.
+pub const MAX_DELAY_MS: i32 = 10_000;
+
+/// Seconds short of the player's read-ahead that subtitles inside the video
+/// may be moved earlier, so each is decoded before it is due.
+const EMBEDDED_LEAD_MARGIN: f64 = 0.5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackKind {
+    Audio,
+    Subtitles,
+}
+
+/// What moving the playing audio or the subtitles showing moves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Timing {
+    /// A track whose timing is kept with the video.
+    Kept(TimedTrack),
+    /// A downloaded subtitle, which keeps its own.
+    Download,
+    /// Subtitles the server draws into the picture.
+    InPicture,
+    /// No audio, or no subtitles showing.
+    Nothing,
 }
 
 /// Whether the file plays as it is or the server transcodes it, as the
@@ -147,6 +173,8 @@ pub struct Playback {
     /// What the server is transcoding it to; `None` for the file as it is.
     pub transcoding: Option<TranscodeTarget>,
     pub source_tracks: Vec<fp_sources::PlaybackTrack>,
+    /// Skip intro, Skip credits and Up next as it plays.
+    pub skips: crate::skips::Skips,
 }
 
 /// The size, each way, the backdrop's picture is scaled to fit: plenty of
@@ -754,14 +782,8 @@ pub fn open(
         .filter(|_| duration_ms > 0)
         .map(|(_, s)| fp_haptics::heatmap_range(s, 0, duration_ms, 240));
     let active_subtitle_file = match pick {
-        Pick::File(i) => read_subtitle_file(opener, &subs[i]).ok().map(|cues| {
-            player.set_external_subtitles(cues);
-            if let Some(download) = managed_subtitles
-                .iter()
-                .find(|s| s.location() == subs[i].location)
-            {
-                player.set_external_subtitle_delay(download.delay_ms);
-            }
+        Pick::File(i) => read_subtitle_file(opener, &subs[i]).ok().map(|file| {
+            player.set_external_subtitles(file);
             i
         }),
         _ => None,
@@ -809,58 +831,58 @@ pub fn open(
         (None, _) => (None, None),
     };
     let backdrop = BackdropSearch::new(req.source_id.clone(), location.clone());
-    Ok(Opened {
-        playback: Playback {
-            player,
-            request: OpenRequest {
-                // A legacy row retained after a migration collision keeps
-                // its own user state across quality changes and reopens.
-                location: record.as_ref().map_or(location, |r| r.location.clone()),
-                entry,
-                transcode: transcoding.as_ref().map(|t| t.id.clone()),
-                ..req
-            },
-            title,
-            record_id,
-            session,
-            format: resolved.format,
-            evidence: resolved.evidence,
-            detected,
-            settings: settings_v,
-            saved_settings: settings_v,
-            key_pending: false,
-            key_saved_at: Instant::now(),
-            backdrop,
-            colour_open: !settings_v.own_key(),
-            keyframes,
-            settings_dirty: false,
-            heatmap,
-            markers,
-            trickplay,
-            subtitle_files: subs,
-            active_subtitle_file,
-            managed_subtitles,
-            subtitle_signature: original,
-            last_subtitles: None,
-            picked,
-            script_count: scripts.len(),
-            last_save: Instant::now(),
-            notice,
-            decode_check: (Instant::now(), 0, 0, 0),
-            damaged_jumps: 0,
-            damaged_skipped: 0.0,
-            skipping_since: None,
-            watch,
-            pending_watch,
-            reports: reports.clone(),
-            downloaded: download.is_some(),
-            streams,
-            targets,
-            transcoding,
-            source_tracks,
+    let playback = Playback {
+        player,
+        request: OpenRequest {
+            // A legacy row retained after a migration collision keeps
+            // its own user state across quality changes and reopens.
+            location: record.as_ref().map_or(location, |r| r.location.clone()),
+            entry,
+            transcode: transcoding.as_ref().map(|t| t.id.clone()),
+            ..req
         },
-        scripts,
-    })
+        title,
+        record_id,
+        session,
+        format: resolved.format,
+        evidence: resolved.evidence,
+        detected,
+        settings: settings_v,
+        saved_settings: settings_v,
+        key_pending: false,
+        key_saved_at: Instant::now(),
+        backdrop,
+        colour_open: !settings_v.own_key(),
+        keyframes,
+        settings_dirty: false,
+        heatmap,
+        markers,
+        trickplay,
+        subtitle_files: subs,
+        active_subtitle_file,
+        managed_subtitles,
+        subtitle_signature: original,
+        last_subtitles: None,
+        picked,
+        script_count: scripts.len(),
+        last_save: Instant::now(),
+        notice,
+        decode_check: (Instant::now(), 0, 0, 0),
+        damaged_jumps: 0,
+        damaged_skipped: 0.0,
+        skipping_since: None,
+        watch,
+        pending_watch,
+        reports: reports.clone(),
+        downloaded: download.is_some(),
+        streams,
+        targets,
+        transcoding,
+        source_tracks,
+        skips: Default::default(),
+    };
+    playback.apply_timing();
+    Ok(Opened { playback, scripts })
 }
 
 /// The finished download of the video at `location`, under the location
@@ -1188,7 +1210,10 @@ fn subtitle_signature(
 
 /// A subtitle file's cues. Blocks while a server answers, so not on the
 /// frame loop.
-pub fn read_subtitle_file(opener: &Opener, file: &SubtitleFile) -> Result<Vec<Cue>, String> {
+pub fn read_subtitle_file(
+    opener: &Opener,
+    file: &SubtitleFile,
+) -> Result<fp_media::subtitle::Subtitles, String> {
     let read = opener.open(&file.location).and_then(|s| {
         fp_media::subtitle::load_file(s, &last_segment(&file.location)).map_err(|e| e.to_string())
     });
@@ -1327,6 +1352,81 @@ impl Playback {
             (None, Some(s)) => Pick::Stream(s),
             (None, None) => Pick::Off,
         }
+    }
+
+    /// Whether the picker lists the server's own tracks, which it puts in
+    /// the stream it transcodes.
+    pub fn server_tracks(&self) -> bool {
+        self.transcoding.is_some() && !self.source_tracks.is_empty()
+    }
+
+    /// Whether one of the server's own subtitles is showing, drawn into the
+    /// picture.
+    pub fn server_subtitles_active(&self) -> bool {
+        self.server_tracks()
+            && self
+                .request
+                .source_subtitle
+                .as_deref()
+                .is_some_and(|id| id != "0")
+    }
+
+    pub fn timing(&self, kind: TrackKind) -> Timing {
+        let kept = |track: Option<TimedTrack>| track.map_or(Timing::Nothing, Timing::Kept);
+        match kind {
+            TrackKind::Audio if self.server_tracks() => {
+                let picked = self.request.source_audio.as_deref();
+                kept(
+                    self.source_tracks
+                        .iter()
+                        .find(|t| !t.subtitle && picked.map_or(t.selected, |id| id == t.id))
+                        .and_then(|t| t.index)
+                        .map(TimedTrack::Audio),
+                )
+            }
+            TrackKind::Audio => kept(self.player.audio_stream().map(TimedTrack::Audio)),
+            TrackKind::Subtitles if self.server_subtitles_active() => Timing::InPicture,
+            TrackKind::Subtitles if self.active_managed_subtitle().is_some() => Timing::Download,
+            TrackKind::Subtitles => kept(match self.subtitles_showing() {
+                Pick::File(i) => self
+                    .subtitle_files
+                    .get(i)
+                    .map(|f| TimedTrack::SubtitleFile(f.location.clone())),
+                Pick::Stream(i) => Some(TimedTrack::SubtitleStream(i)),
+                Pick::Off => None,
+            }),
+        }
+    }
+
+    /// Milliseconds the playing audio or the subtitles showing are moved:
+    /// later, or earlier when negative.
+    pub fn delay_ms(&self, kind: TrackKind) -> i32 {
+        match self.timing(kind) {
+            Timing::Kept(track) => self.picked.delay_ms(&track),
+            Timing::Download => self.active_managed_subtitle().map_or(0, |s| s.delay_ms),
+            Timing::InPicture | Timing::Nothing => 0,
+        }
+    }
+
+    /// How far earlier, in milliseconds (negative), the playing track can
+    /// be moved: subtitles inside the video only as far as it is read ahead.
+    pub fn earliest_delay_ms(&self, kind: TrackKind) -> i32 {
+        match self.timing(kind) {
+            Timing::Kept(TimedTrack::SubtitleStream(_)) => {
+                let lead = self.player.embedded_subtitle_lead() - EMBEDDED_LEAD_MARGIN;
+                -(((lead * 10.0).floor() as i32) * 100).clamp(0, MAX_DELAY_MS)
+            }
+            _ => -MAX_DELAY_MS,
+        }
+    }
+
+    /// Puts the playing tracks' timing on the player.
+    pub fn apply_timing(&self) {
+        self.player.set_audio_delay(self.delay_ms(TrackKind::Audio));
+        let subtitles = self
+            .delay_ms(TrackKind::Subtitles)
+            .max(self.earliest_delay_ms(TrackKind::Subtitles));
+        self.player.set_subtitle_delay(subtitles);
     }
 
     pub fn status(&self) -> PlaybackStatus {
@@ -1602,6 +1702,22 @@ impl Playback {
         }
     }
 
+    /// The offer at this moment: Skip intro, Skip credits, or Up next in
+    /// the last credits when `next` (another video follows), counting down
+    /// with `autoplay`.
+    pub fn skip_offer(&mut self, next: bool, autoplay: bool) -> Option<crate::skips::Offer> {
+        let segments = self
+            .request
+            .entry
+            .as_ref()
+            .map_or(&[][..], |e| e.segments.as_slice());
+        let (t, duration) = (self.player.position(), self.player.duration());
+        if segments.is_empty() || duration <= 0.0 {
+            return None;
+        }
+        self.skips.offer(segments, t, duration, next, autoplay)
+    }
+
     /// Puts a flat screen the way the browse panel is turned, `yaw`
     /// degrees (left positive), as it opens: upright, at eye height.
     pub fn place_flat(&mut self, yaw: f32) {
@@ -1856,6 +1972,7 @@ fn hardware_decodes(v: &StreamInfo, ten_bit_q10c: bool, av1: bool) -> bool {
 /// interlaced.
 fn stream_desc(v: &StreamInfo) -> String {
     let codec = match v.codec.as_str() {
+        "hevc" if v.mv_hevc => "MV-HEVC".to_string(),
         "hevc" => "HEVC".to_string(),
         "h264" => "H.264".to_string(),
         "av1" => "AV1".to_string(),
@@ -2778,6 +2895,7 @@ mod tests {
                 &PickedTracks {
                     audio: None,
                     subtitles: Some(PickedSubtitles::File(attachment.location())),
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -2836,6 +2954,75 @@ mod tests {
         assert_eq!(*lock(&server.transcode_subtitles), [Some("0".into())]);
         store.remove(&library, id, &attachment.id).unwrap();
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn a_tracks_timing_is_kept_with_the_video_and_put_on_the_player() {
+        use fp_library::{PickedSubtitles, PickedTracks};
+
+        let dir = std::env::temp_dir().join(format!("fp-playback-timing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fp-media/tests/data");
+        let video = dir.join("Film.mp4");
+        let subtitles = dir.join("Film.en.srt");
+        std::fs::copy(data.join("h264_aac_180_LR.mp4"), &video).unwrap();
+        std::fs::copy(data.join("h264_aac_180_LR.srt"), &subtitles).unwrap();
+        let location = video.to_string_lossy().into_owned();
+        let file = subtitles.to_string_lossy().into_owned();
+        let library = Library::open_in_memory().unwrap();
+        let mut upsert = fp_library::MediaUpsert::new(&location, "local");
+        upsert.subtitles = vec![file.clone()];
+        let id = library.upsert(&upsert).unwrap().id;
+        let mut picked = PickedTracks {
+            subtitles: Some(PickedSubtitles::File(file.clone())),
+            ..Default::default()
+        };
+        picked.set_delay_ms(TimedTrack::SubtitleFile(file.clone()), 600);
+        library.set_tracks(id, &picked).unwrap();
+        let settings = Settings {
+            hardware_decoding: false,
+            resume: false,
+            ..Default::default()
+        };
+        let request = OpenRequest {
+            location,
+            start_at: Some(1.5),
+            paused: true,
+            ..Default::default()
+        };
+        let mut pb = open(
+            request,
+            &Opener::new(),
+            &library,
+            &settings,
+            &Reports::start(),
+        )
+        .unwrap()
+        .playback;
+        let until = Instant::now() + Duration::from_secs(5);
+        while pb.player.current_frame().is_none() {
+            assert!(Instant::now() < until, "{:?}", pb.player.error());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            pb.timing(TrackKind::Subtitles),
+            Timing::Kept(TimedTrack::SubtitleFile(file.clone()))
+        );
+        assert_eq!(pb.delay_ms(TrackKind::Subtitles), 600);
+        assert_eq!(pb.earliest_delay_ms(TrackKind::Subtitles), -MAX_DELAY_MS);
+        // 1.5 s in and 0.6 s later: the line due at 0.9 s.
+        assert_eq!(pb.player.subtitles()[0].text, "Hello world");
+
+        let Timing::Kept(audio) = pb.timing(TrackKind::Audio) else {
+            panic!("its audio can be moved");
+        };
+        pb.picked.set_delay_ms(audio, -150);
+        pb.picked.set_delay_ms(TimedTrack::SubtitleFile(file), 0);
+        pb.apply_timing();
+        assert_eq!(pb.delay_ms(TrackKind::Audio), -150);
+        assert_eq!(pb.player.subtitles()[0].text, "Second line\nwith break");
+        drop(pb);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -2985,6 +3172,7 @@ mod tests {
             rotation: 0,
             pixel_aspect: 1.0,
             mvc: false,
+            mv_hevc: false,
             frame_sequential: false,
             sample_rate: 0,
             channels: 0,
@@ -3135,8 +3323,16 @@ mod tests {
             track("301", Some(3), None, true),
             track("302", None, Some("plex://sub"), true),
         ];
-        let saved =
-            |audio, subtitles| saved_source_tracks(&PickedTracks { audio, subtitles }, &tracks);
+        let saved = |audio, subtitles| {
+            saved_source_tracks(
+                &PickedTracks {
+                    audio,
+                    subtitles,
+                    ..Default::default()
+                },
+                &tracks,
+            )
+        };
         assert_eq!(saved(None, None), (None, None), "nothing picked");
         assert_eq!(
             saved(Some(2), Some(PickedSubtitles::Stream(3))),
@@ -3178,6 +3374,7 @@ mod tests {
             &PickedTracks {
                 audio: Some(2),
                 subtitles: Some(PickedSubtitles::Off),
+                ..Default::default()
             },
             &tracks,
         );

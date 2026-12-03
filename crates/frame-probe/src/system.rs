@@ -21,6 +21,16 @@ pub struct SystemReport {
     pub container_hints: Vec<String>,
     /// Removable and home storage with free space, for the media library.
     pub storage: Vec<Mount>,
+    /// `/dev/input/event*` nodes and whether this user can open them.
+    pub input_devices: Vec<InputNode>,
+}
+
+#[derive(Serialize)]
+pub struct InputNode {
+    pub node: String,
+    pub name: String,
+    pub readable: bool,
+    pub open_error: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -120,6 +130,7 @@ pub fn probe() -> SystemReport {
     }
 
     r.storage = mounts();
+    r.input_devices = input_nodes();
     r
 }
 
@@ -199,6 +210,52 @@ fn statvfs_gib(path: &str) -> (Option<f64>, Option<f64>) {
     }
     let gib = |blocks: u64| (blocks as f64 * s.f_frsize as f64) / (1u64 << 30) as f64;
     (Some(gib(s.f_bavail as u64)), Some(gib(s.f_blocks as u64)))
+}
+
+fn input_nodes() -> Vec<InputNode> {
+    let Ok(dir) = std::fs::read_dir("/sys/class/input") else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in dir.flatten() {
+        let fname = entry.file_name().to_string_lossy().into_owned();
+        if !fname.starts_with("event") {
+            continue;
+        }
+        let name =
+            read_trimmed(&entry.path().join("device/name").to_string_lossy()).unwrap_or_default();
+        let node = format!("/dev/input/{fname}");
+        let (readable, open_error) = match std::ffi::CString::new(node.as_str()) {
+            Ok(c) => {
+                // SAFETY: `c` is NUL-terminated; opening read-only non-blocking
+                // has no side effects and is closed immediately.
+                let fd = unsafe {
+                    libc::open(
+                        c.as_ptr(),
+                        libc::O_RDONLY | libc::O_NONBLOCK | libc::O_CLOEXEC,
+                    )
+                };
+                if fd >= 0 {
+                    // SAFETY: `fd` was just returned by `libc::open`.
+                    unsafe {
+                        libc::close(fd);
+                    }
+                    (true, None)
+                } else {
+                    (false, Some(std::io::Error::last_os_error().to_string()))
+                }
+            }
+            Err(e) => (false, Some(e.to_string())),
+        };
+        out.push(InputNode {
+            node,
+            name,
+            readable,
+            open_error,
+        });
+    }
+    out.sort_by(|a, b| a.node.cmp(&b.node));
+    out
 }
 
 #[cfg(test)]

@@ -2,7 +2,11 @@
 //! draws.
 
 use super::*;
+use crate::skips::Offer;
+use crate::styled_subtitles::StyledSubtitles;
+use fp_media::ass::Drawn;
 use fp_render::CinemaParams;
+use fp_render::SubtitleOverlay;
 
 /// The cinema round a flat video: whether it showed last frame, and its
 /// house lights.
@@ -92,6 +96,12 @@ impl App {
         [MAIN, ADJUST, TRACKS]
             .into_iter()
             .find(|&i| self.panels[i].visible && self.panels[i].wants_keyboard())
+    }
+
+    /// The floating keyboard shows under a text field being typed in, unless
+    /// a keyboard with letter keys is connected to type with.
+    pub(super) fn floating_keyboard_wanted(&self) -> bool {
+        self.keyboard_target().is_some() && !self.ui.km_status.keyboard
     }
 
     /// Squeezing a grip on the library panel, the control bar, the adjust
@@ -190,7 +200,29 @@ impl App {
         self.update();
         if input.recentred {
             self.recenter();
+            self.mouse.reseed_on_recenter();
         }
+        let mut km_events = Vec::new();
+        if let Some(reader) = &mut self.evdev {
+            km_events = reader.poll(!input.unfocused);
+            let status = reader.status();
+            if self.ui.km_status != status {
+                self.ui.km_status = status;
+                self.panels[MAIN].request_repaint();
+            }
+        }
+        if !self.injected_km.is_empty() {
+            let queued = std::mem::take(&mut self.injected_km);
+            if !input.unfocused {
+                km_events.extend(queued);
+            }
+        }
+        let mouse_frame = self.mouse.begin_frame(
+            &input.hands,
+            &km_events,
+            self.settings.keyboard_mouse.pointer_speed,
+            self.settings.keyboard_mouse.natural_scroll,
+        );
         if self.settings.hands_free != self.hands_free_ui {
             self.hands_free_ui = self.settings.hands_free;
             for panel in &mut self.panels {
@@ -201,14 +233,17 @@ impl App {
         let head = self.head_pointer.aim(
             input.head_aim.filter(|_| self.hands_free_ui),
             &input.hands,
-            self.pointer.pressed().is_some() || self.panel_drag.is_some(),
+            self.pointer.pressed().is_some()
+                || self.panel_drag.is_some()
+                || self.mouse.is_dragging_panel()
+                || mouse_frame.busy,
             input.dt,
         );
         let anchor = self.anchor(&input);
         let eye = input.head.map(|h| h.0).unwrap_or(anchor.w_axis.truncate());
         self.update_visibility();
         let kb_target = self.keyboard_target();
-        self.panels[KEYBOARD].visible = kb_target.is_some();
+        self.panels[KEYBOARD].visible = self.floating_keyboard_wanted();
         self.place_panels(anchor, kb_target);
         self.panels[WAKE].visible = self.playback.is_some()
             && !self.ui_visible
@@ -219,7 +254,8 @@ impl App {
                 head.is_some() && owner.visible && !hands_free::lists(&owner.ctx).is_empty();
         }
         let mut buzz = Vec::new();
-        let head_hit = self.route_input(&input, anchor, head, &mut buzz);
+        let head_hit = self.route_input(&input, anchor, head, mouse_frame, &km_events, &mut buzz);
+        self.panels[KEYBOARD].visible = self.floating_keyboard_wanted();
         // Faint until the dot is on it.
         self.panels[WAKE].opacity = if head_hit.is_some_and(|(i, _)| i == WAKE) {
             1.0
@@ -264,6 +300,7 @@ impl App {
                 self.play_queued(i);
             }
         }
+        self.update_skip();
         self.give_up_slow_open();
         self.services
             .set_worker_busy(self.playback.is_some() || self.ui.opening.is_some());
@@ -292,6 +329,46 @@ impl App {
         }
         self.publish_status();
         self.publish_details();
+    }
+
+    /// What the server's intro, recap and credits markers offer at this
+    /// moment; the series' next episode plays once its countdown runs out.
+    fn update_skip(&mut self) {
+        let next = self.up_next_after_credits();
+        let autoplay = self.settings.autoplay;
+        let offer = self
+            .playback
+            .as_mut()
+            .and_then(|p| p.skip_offer(next.is_some(), autoplay));
+        if let (Some(Offer::UpNext { left: Some(left) }), Some(i)) = (offer, next)
+            && left <= 0.0
+        {
+            self.ui.skip = None;
+            self.play_queued(i);
+            return;
+        }
+        // Whole seconds, so the countdown repaints once a second.
+        let skip = offer.map(|o| match o {
+            Offer::UpNext { left } => {
+                let card = next
+                    .and_then(|i| self.queue.items.get(i))
+                    .map(|r| ui::player::NextUp {
+                        title: ui::widgets::display_title(&r.shown_title()),
+                        picture: r.entry.as_ref().and_then(|e| e.thumbnail_url.clone()),
+                    });
+                (
+                    Offer::UpNext {
+                        left: left.map(f64::ceil),
+                    },
+                    card,
+                )
+            }
+            skip => (skip, None),
+        });
+        if skip != self.ui.skip {
+            self.ui.skip = skip;
+            self.panels[SKIP].request_repaint();
+        }
     }
 
     /// The room's frame of reference for the panels and the video.
@@ -466,6 +543,10 @@ impl App {
         self.panels[BAR].visible = playing && self.ui_visible && !self.show_browser;
         self.panels[ADJUST].visible = self.panels[BAR].visible && self.ui.adjust_open;
         self.panels[TRACKS].visible = self.panels[BAR].visible && self.ui.tracks_open;
+        // The picker opens on its lists, however it was closed.
+        if !self.ui.tracks_open {
+            self.ui.timing_open = None;
+        }
         self.panels[CLOCK].visible = self.panels[BAR].visible;
         let over_video = playing && !browser;
         let live = self
@@ -474,6 +555,7 @@ impl App {
             .as_ref()
             .is_some_and(|(_, t)| t.elapsed().as_secs_f32() < VIDEO_TOAST_SECS);
         self.panels[TOAST].visible = over_video && (live || self.ui.skipping_damaged);
+        self.panels[SKIP].visible = over_video && self.ui.skip.is_some();
         // Said and gone: it doesn't come back when the library opens.
         if over_video && !live {
             self.ui.toast = None;
@@ -521,13 +603,20 @@ impl App {
         }
         self.panels[TRACKS].pose = above_bar(&self.panels[BAR], &self.panels[TRACKS]);
         self.panels[CLOCK].pose = clock_pose(&self.panels[BAR], &self.panels[CLOCK]);
-        self.panels[TOAST].pose = toast_pose(
+        self.panels[SKIP].pose = skip_pose(
             &self.panels[BAR],
             self.panels[TRACKS]
                 .visible
                 .then(|| self.panels[TRACKS].size.y),
-            &self.panels[TOAST],
+            &self.panels[SKIP],
         );
+        // Above the picker and Skip, when they show.
+        let above = [TRACKS, SKIP]
+            .iter()
+            .filter(|&&i| self.panels[i].visible)
+            .map(|&i| self.panels[i].size.y)
+            .reduce(|a, b| a + b);
+        self.panels[TOAST].pose = toast_pose(&self.panels[BAR], above, &self.panels[TOAST]);
         self.panels[ADJUST].pose = place_around(adjust_anchor, beside + ay, ap, 1.15, 0.0);
         // The keyboard sits below the panel it types into, turned with it, so
         // it is where that panel was moved to.
@@ -559,14 +648,17 @@ impl App {
         self.perf.pose = place_around(anchor, start + py, pp, PERF_DISTANCE, 0.0);
     }
 
-    /// Pointer rays (or with `head`, the head's) to panel events, grips
-    /// moving panels, and controller commands, adding the haptic pulses to
-    /// play to `buzz`; returns the panel and point the head's dot is on.
+    /// Pointer rays (or with `head`, the head's, or the mouse's) to panel
+    /// events, grips moving panels, and controller / keyboard commands, adding
+    /// the haptic pulses to play to `buzz`; returns the panel and point the
+    /// head's dot is on.
     fn route_input(
         &mut self,
         input: &FrameInput,
         anchor: Mat4,
         head: Option<(Vec3, Quat)>,
+        mouse_frame: crate::mouse::MouseFrame,
+        km_events: &[crate::evdev::KmEvent],
         buzz: &mut Vec<(usize, f32, i64)>,
     ) -> Option<(usize, egui::Pos2)> {
         self.pointer.rays_shown = self.any_ui();
@@ -576,13 +668,54 @@ impl App {
             &mut self.scroll_strips,
         ));
         if let Some(head) = head {
+            self.mouse.deactivate();
             let hit = self.pointer.route_head(
                 &mut pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips),
                 head,
                 !pressing,
             );
             self.controller(input, hit.is_some(), false, anchor, buzz);
+            self.keyboard_and_mouse(input, km_events, Vec::new(), hit.is_some(), 0.0, buzz);
             return hit;
+        }
+        if mouse_frame.active {
+            let default_target = if self.panels[MAIN].visible {
+                Some(self.panels[MAIN].pose)
+            } else if self.panels[BAR].visible {
+                Some(self.panels[BAR].pose)
+            } else {
+                None
+            };
+            let ray = self.mouse.ray(anchor, default_target);
+            let routed = self.pointer.route_mouse(
+                &mut pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips),
+                ray,
+                mouse_frame.left_transition,
+                mouse_frame.alt_held,
+                mouse_frame.wheel_lines,
+            );
+            self.move_panel_with_mouse(routed.grab, ray.1, anchor);
+            let over_ui = routed.over_ui || self.mouse.is_dragging_panel();
+            if mouse_frame.busy && over_ui {
+                self.last_activity = Instant::now();
+            }
+            let mut outside_cmds = Vec::new();
+            self.mouse.update_outside_drag(
+                mouse_frame.left_transition,
+                over_ui,
+                self.playback.is_some(),
+                &mut outside_cmds,
+            );
+            self.controller(input, over_ui, false, anchor, buzz);
+            self.keyboard_and_mouse(
+                input,
+                km_events,
+                outside_cmds,
+                over_ui,
+                mouse_frame.raw_wheel_dy,
+                buzz,
+            );
+            return None;
         }
         let routed = self.pointer.route(
             &mut pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips),
@@ -593,14 +726,59 @@ impl App {
         if let Some(hand) = routed.pressed {
             buzz.push((hand, 0.2, 8));
         }
-        self.controller(
-            input,
-            routed.over_ui || self.panel_drag.is_some(),
-            routed.click_outside,
-            anchor,
-            buzz,
-        );
+        let over_ui = routed.over_ui || self.panel_drag.is_some();
+        self.controller(input, over_ui, routed.click_outside, anchor, buzz);
+        self.keyboard_and_mouse(input, km_events, Vec::new(), over_ui, 0.0, buzz);
         None
+    }
+
+    fn move_panel_with_mouse(&mut self, grab: Option<usize>, ray_rot: Quat, anchor: Mat4) {
+        let room = anchor.to_scale_rotation_translation().1;
+        let rotation = |m: Mat4| m.to_scale_rotation_translation().1;
+        let beside_bar = rotation(self.player_anchor(anchor));
+        let flat = self
+            .playback
+            .as_ref()
+            .is_some_and(|p| p.format.projection == Projection::Flat);
+        let under = if flat {
+            rotation(self.picture_anchor(anchor))
+        } else {
+            room
+        };
+        let frame_of = move |panel: usize| match panel {
+            ADJUST => beside_bar,
+            BAR => under,
+            _ => room,
+        };
+        let grab = grab.and_then(|panel| {
+            let target = match panel {
+                KEYBOARD => self
+                    .keyboard_target()
+                    .map(|t| if t == TRACKS { BAR } else { t })?,
+                MAIN | ADJUST | PERF => panel,
+                BAR | TRACKS if self.playback.is_some() => BAR,
+                _ => return None,
+            };
+            let start = match target {
+                MAIN => self.offsets.main,
+                ADJUST => self.offsets.adjust,
+                PERF => self.offsets.perf,
+                _ => self.offsets.bar,
+            };
+            Some((target, start))
+        });
+        let (updated, ended) = self.mouse.update_panel_drag(grab, ray_rot, frame_of);
+        if let Some((panel, to)) = updated {
+            match panel {
+                MAIN => self.offsets.main = to,
+                ADJUST => self.offsets.adjust = to,
+                PERF => self.offsets.perf = to,
+                _ => self.offsets.bar = to,
+            }
+            self.last_activity = Instant::now();
+        } else if ended {
+            self.settings.panel_offsets = self.offsets;
+        }
     }
 
     /// Counts the head's hold on what its dot is on (`hit`), now that the
@@ -633,6 +811,9 @@ impl App {
         if self.thumbs.poll(&self.panels[MAIN].ctx) {
             self.panels[MAIN].request_repaint();
         }
+        if self.skip_thumbs.poll(&self.panels[SKIP].ctx) {
+            self.panels[SKIP].request_repaint();
+        }
         // Paint the keyboard first so a pressed key's text reaches its target
         // panel and paints on the same frame.
         if let Some(target) = kb_target {
@@ -659,8 +840,9 @@ impl App {
         }
         let devices = self.services.haptic_statuses();
         let passthrough_available = input.passthrough_available;
-        let mut painted = [false; 8];
-        for idx in [MAIN, BAR, ADJUST, TRACKS, TOAST, WAKE, CLOCK] {
+        let mut painted = [false; 9];
+        let mut skip_card = None;
+        for idx in [MAIN, BAR, ADJUST, TRACKS, TOAST, WAKE, CLOCK, SKIP] {
             if !self.panels[idx].needs_paint() {
                 continue;
             }
@@ -671,6 +853,7 @@ impl App {
                 settings,
                 services,
                 thumbs,
+                skip_thumbs,
                 playback,
                 queue,
                 folder_play_all,
@@ -688,7 +871,7 @@ impl App {
                 folder_play_all,
                 settings,
                 services,
-                thumbs,
+                thumbs: if idx == SKIP { skip_thumbs } else { thumbs },
                 playback: playback.as_mut(),
                 actions: &mut actions,
                 passthrough_available,
@@ -704,11 +887,15 @@ impl App {
                 TOAST => ui::player::toast_panel(ctx, &mut view),
                 CLOCK => ui::player::clock_panel(ctx, &mut view),
                 WAKE => ui::player::wake_panel(ctx, &mut view),
+                SKIP => skip_card = ui::player::skip_panel(ctx, &mut view),
                 _ => ui::player::adjust_panel(ctx, &mut view),
             });
             if let Err(e) = r {
                 log::error!("painting panel: {e}");
             }
+        }
+        if painted[SKIP] {
+            self.panels[SKIP].solid = skip_card;
         }
         // A strip's keys follow its panel's lists, so it paints after it.
         for (strip, &owner) in self.scroll_strips.iter_mut().zip(&SCROLLED) {
@@ -843,6 +1030,7 @@ impl App {
             self.subtitles(renderer, input.time, subtitles, &s);
         } else {
             self.subs.visible = false;
+            self.hide_styled(renderer);
         }
         if !showing {
             self.cinema = Cinema::default();
@@ -960,6 +1148,26 @@ impl App {
         }
         let Some(p) = &self.playback else { return };
         let cues = p.player.subtitles();
+        // ASS and SSA on a flat picture are drawn onto it where their file
+        // puts them, and the strip shows nothing of them.
+        if let Some(header) = p
+            .player
+            .ass_header()
+            .filter(|_| p.format.projection == Projection::Flat)
+        {
+            let t = p.player.subtitle_time();
+            let fonts = p.player.fonts();
+            let video = p
+                .player
+                .info()
+                .video_stream()
+                .map(|v| styled_video(v, p.format.stereo, fonts));
+            self.subs.visible = false;
+            self.draw_styled(renderer, header, video, &cues, t, s);
+            return;
+        }
+        self.hide_styled(renderer);
+        let Some(p) = &self.playback else { return };
         let pictures = cues.iter().any(|c| !c.bitmaps.is_empty());
         let video = p.player.info().video_stream();
         let pixel_aspect = video.map_or(1.0, |v| v.pixel_aspect as f32);
@@ -996,6 +1204,129 @@ impl App {
     }
 }
 
+impl App {
+    /// Draws an ASS track onto the picture at `t` from `cues`, on its own
+    /// thread, and lays the newest drawing over it.
+    fn draw_styled(
+        &mut self,
+        renderer: &mut Renderer,
+        header: Arc<str>,
+        video: Option<StyledVideo>,
+        cues: &[fp_media::Cue],
+        t: f64,
+        s: &fp_core::view::ViewSettings,
+    ) {
+        let fps = video.as_ref().map_or(0.0, |v| v.fps);
+        let seq = self.open_seq;
+        let current = self
+            .styled_for
+            .as_ref()
+            .is_some_and(|(q, h)| *q == seq && Arc::ptr_eq(h, &header));
+        if !current {
+            self.hide_styled(renderer);
+            let Some(v) = video else {
+                return;
+            };
+            self.styled_for = Some((seq, header.clone()));
+            self.styled = Some(StyledSubtitles::start(
+                header, v.fonts, v.picture, v.storage,
+            ));
+        }
+        let Some(styled) = &mut self.styled else {
+            return;
+        };
+        // Once a frame of the video: drawing more often shows nothing new.
+        let t = if fps > 0.0 {
+            (t * fps).floor() / fps
+        } else {
+            t
+        };
+        let Some(drawn) = styled.draw(cues, t, s.subtitle_size, s.subtitle_height) else {
+            return;
+        };
+        let (fw, fh) = styled.frame();
+        let overlay = match &drawn {
+            Drawn::Unchanged => return,
+            Drawn::Nothing => None,
+            Drawn::Picture(p) => Some(SubtitleOverlay {
+                rgba: &p.rgba,
+                width: p.width,
+                height: p.height,
+                rect: [
+                    p.x as f32 / fw as f32,
+                    p.y as f32 / fh as f32,
+                    (p.x + p.width) as f32 / fw as f32,
+                    (p.y + p.height) as f32 / fh as f32,
+                ],
+            }),
+        };
+        self.styled_shown = overlay.is_some();
+        if let Err(e) = renderer.set_subtitle_overlay(overlay) {
+            log::error!("styled subtitles: {e}");
+        }
+    }
+
+    /// Takes styled subtitles off the picture and forgets their track.
+    pub(super) fn hide_styled(&mut self, renderer: &mut Renderer) {
+        self.styled = None;
+        self.styled_for = None;
+        if std::mem::take(&mut self.styled_shown)
+            && let Err(e) = renderer.set_subtitle_overlay(None)
+        {
+            log::error!("styled subtitles: {e}");
+        }
+    }
+}
+
+/// What styled subtitles are drawn for: a video's upright picture as
+/// shown and its size as stored, in pixels, its frame rate and the fonts it
+/// carries.
+struct StyledVideo {
+    picture: (u32, u32),
+    storage: (u32, u32),
+    fps: f64,
+    fonts: Arc<Vec<fp_media::ass::Font>>,
+}
+
+fn styled_video(
+    v: &fp_media::StreamInfo,
+    stereo: fp_core::format::StereoLayout,
+    fonts: Arc<Vec<fp_media::ass::Font>>,
+) -> StyledVideo {
+    let (picture, storage) = eye_picture(stereo, (v.width, v.height), v.pixel_aspect, v.rotation);
+    StyledVideo {
+        picture,
+        storage,
+        fps: v.fps,
+        fonts,
+    }
+}
+
+/// One eye's upright picture as shown and its size as stored, in pixels,
+/// for a frame of `size` in the `stereo` layout: subtitles are drawn for an
+/// eye's picture, not for a frame that holds both side by side or one above
+/// the other.
+fn eye_picture(
+    stereo: fp_core::format::StereoLayout,
+    size: (u32, u32),
+    pixel_aspect: f64,
+    rotation: u32,
+) -> ((u32, u32), (u32, u32)) {
+    let eyes = crate::subtitles::StereoSubs {
+        layout: stereo,
+        canvas: size,
+        swap_eyes: false,
+    };
+    let ((w, h), (sx, sy)) = eyes.half();
+    let wide = (f64::from(w) * f64::from(sx) * pixel_aspect.max(0.01)).round() as u32;
+    let tall = (f64::from(h) * f64::from(sy)).round() as u32;
+    if rotation % 180 == 90 {
+        ((tall, wide), (h, w))
+    } else {
+        ((wide, tall), (w, h))
+    }
+}
+
 /// The Escape key, which closes the focused text field's keyboard.
 pub(super) fn escape() -> egui::Event {
     key(egui::Key::Escape)
@@ -1014,15 +1345,15 @@ pub(super) fn key(key: egui::Key) -> egui::Event {
 
 /// What a pointer can land on, in the order of its panel indices: the
 /// panels up to the toast, which rays pass through as they do the clock, the
-/// performance overlay at [`PERF`], then the scroll strips.
-fn pointable<'a>(
-    panels: &'a mut [Panel; 8],
+/// performance overlay at [`PERF`], then the scroll strips and Skip.
+pub(super) fn pointable<'a>(
+    panels: &'a mut [Panel; 9],
     perf: &'a mut Panel,
     strips: &'a mut [Panel; 3],
-) -> [&'a mut Panel; 10] {
-    let [a, b, c, d, e, wake, _toast, _clock] = panels;
+) -> [&'a mut Panel; 11] {
+    let [a, b, c, d, e, wake, _toast, _clock, skip] = panels;
     let [s0, s1, s2] = strips;
-    [a, b, c, d, e, wake, perf, s0, s1, s2]
+    [a, b, c, d, e, wake, perf, s0, s1, s2, skip]
 }
 
 /// The head (`head`, its position and turn) points within `deg` degrees of
@@ -1060,6 +1391,22 @@ fn clock_pose(bar: &Panel, clock: &Panel) -> Mat4 {
     let left = -bar.size.x / 2.0 + (room.left as f32 + ui::player::BAR_MARGIN as f32) * b;
     let x = left - room.left as f32 * c + clock.size.x / 2.0;
     let y = top + clock.size.y / 2.0;
+    bar.pose * Mat4::from_translation(Vec3::new(x, y, 0.0))
+}
+
+/// Where Skip intro, Skip credits and Up next go: on the control bar's
+/// plane, its bottom edge on the top of the bar's body, or `above` it by the
+/// open audio and subtitles picker, and its card's right edge over the end
+/// of what the bar holds.
+fn skip_pose(bar: &Panel, above: Option<f32>, skip: &Panel) -> Mat4 {
+    let room = ui::widgets::SHADOW_ROOM;
+    // Metres per point of each.
+    let b = bar.size.x / bar.points().x;
+    let k = skip.size.x / skip.points().x;
+    let top = bar.size.y / 2.0 - room.top as f32 * b + above.unwrap_or(0.0);
+    let right = bar.size.x / 2.0 - (room.right as f32 + ui::player::BAR_MARGIN as f32) * b;
+    let x = right + room.right as f32 * k - skip.size.x / 2.0;
+    let y = top + skip.size.y / 2.0;
     bar.pose * Mat4::from_translation(Vec3::new(x, y, 0.0))
 }
 
@@ -1133,6 +1480,37 @@ fn perf_video(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn styled_subtitles_are_drawn_for_one_eyes_picture() {
+        use fp_core::format::StereoLayout as S;
+        let at = |s, size| eye_picture(s, size, 1.0, 0);
+        assert_eq!(at(S::Mono, (1920, 1080)), ((1920, 1080), (1920, 1080)));
+        // Full side by side and top-bottom: half the frame each.
+        assert_eq!(
+            at(S::SideBySide, (3840, 1080)),
+            ((1920, 1080), (1920, 1080))
+        );
+        assert_eq!(at(S::TopBottom, (1920, 2160)), ((1920, 1080), (1920, 1080)));
+        // Half: each eye stored squeezed, shown at the frame's shape.
+        assert_eq!(
+            at(S::HalfSideBySide, (1920, 1080)),
+            ((1920, 1080), (960, 1080))
+        );
+        assert_eq!(
+            at(S::HalfTopBottom, (1920, 1080)),
+            ((1920, 1080), (1920, 540))
+        );
+        // Anamorphic and turned.
+        assert_eq!(
+            eye_picture(S::Mono, (720, 480), 1.5, 0),
+            ((1080, 480), (720, 480))
+        );
+        assert_eq!(
+            eye_picture(S::Mono, (1920, 1080), 1.0, 90),
+            ((1080, 1920), (1080, 1920))
+        );
+    }
 
     #[test]
     fn house_lights_dim_for_playback_hold_through_buffering_and_rise_on_pause() {

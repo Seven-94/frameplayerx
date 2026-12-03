@@ -4,7 +4,7 @@ use crate::cinema_mesh::{Placement, RoomData, Texture, Vertex};
 use crate::gpu::Gpu;
 use crate::mem::{self, Buffer, Image};
 use crate::pipeline::{self, Depth, PipelineDesc, ShadingRate};
-use crate::{CinemaParams, EyeTarget, Renderer, Result, VkContext};
+use crate::{CinemaParams, Renderer, Result, VkContext};
 use ash::vk;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
@@ -304,11 +304,10 @@ impl Cinema {
     pub fn prepare_depth(
         &mut self,
         gpu: &Gpu,
-        targets: &[EyeTarget; 2],
+        extent: vk::Extent2D,
         garbage: &mut Vec<Image>,
     ) -> Result<()> {
-        let [a, b] = targets.map(|eye| eye.extent);
-        let (w, h) = (a.width.max(b.width), a.height.max(b.height));
+        let (w, h) = (extent.width, extent.height);
         if self
             .depth
             .as_ref()

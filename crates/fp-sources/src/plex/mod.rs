@@ -455,7 +455,7 @@ impl PlexSource {
             return Ok(item.clone());
         }
         let v = self.json(&format!(
-            "/library/metadata/{}?includeChapters=1",
+            "/library/metadata/{}?includeChapters=1&includeMarkers=1",
             encode_form_value(id)
         ))?;
         let item = crate::json::array(container(&v), "Metadata")

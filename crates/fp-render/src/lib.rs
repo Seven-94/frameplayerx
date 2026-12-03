@@ -20,6 +20,7 @@ pub mod capture;
 mod cinema;
 mod cinema_mesh;
 mod crop;
+mod dovi;
 mod focus;
 mod foveation;
 mod glow;
@@ -41,7 +42,10 @@ pub use foveation::Foveation;
 pub use glow::ScreenGlow;
 pub use gpu::{Creator, DirectCreator, Gpu};
 pub use params::{CinemaParams, CinemaRoom, VideoParams};
-pub use renderer::{EyeTarget, EyeView, PanelId, QuadDraw, QuadTexture, Renderer};
+pub use renderer::{
+    EyeFrames, EyeTarget, EyeView, PanelId, QuadDraw, QuadTexture, Redraw, Renderer,
+    SubtitleOverlay,
+};
 pub use timing::GpuTimes;
 
 use ash::vk;
@@ -79,5 +83,7 @@ pub(crate) const EGUI_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/egu
 pub(crate) const Q10C_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/q10c.spv"));
 pub(crate) const PEAK_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/peak.spv"));
 pub(crate) const FOCUS_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/focus.spv"));
+pub(crate) const DOVI_PLANES_SPV: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/dovi_planes.spv"));
 pub(crate) const SCENE_TP10_SPV: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/scene_tp10.spv"));

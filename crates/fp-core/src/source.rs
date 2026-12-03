@@ -209,6 +209,45 @@ pub struct Entry {
     /// The source's tags for it.
     #[serde(default)]
     pub tags: Vec<String>,
+    /// The intro, recap and credits its server marks, in time order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub segments: Vec<Segment>,
+}
+
+/// A part of a video its server marks, which the player offers to skip.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Segment {
+    pub kind: SegmentKind,
+    /// Seconds.
+    pub start: f64,
+    /// Seconds; `None` runs to the end of the video.
+    pub end: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SegmentKind {
+    Intro,
+    /// The previous episodes' story.
+    Recap,
+    Credits,
+}
+
+impl Segment {
+    /// Puts `segments` in time order without empty ones or repeats: a server
+    /// with two plugins that find them reports each twice.
+    pub fn tidy(segments: &mut Vec<Segment>) {
+        segments.retain(|s| s.start.is_finite() && s.end.is_none_or(|e| e > s.start));
+        // By start, then kind and end, so repeats lie together.
+        let end = |s: &Segment| s.end.unwrap_or(f64::INFINITY);
+        segments.sort_by(|a, b| {
+            a.start
+                .total_cmp(&b.start)
+                .then((a.kind as u8).cmp(&(b.kind as u8)))
+                .then(end(a).total_cmp(&end(b)))
+        });
+        segments.dedup();
+    }
 }
 
 /// A subtitle file belonging to a video.
@@ -263,6 +302,7 @@ impl Entry {
             resume: None,
             description: None,
             tags: Vec::new(),
+            segments: Vec::new(),
         }
     }
 }
@@ -274,7 +314,7 @@ pub const VIDEO_EXTENSIONS: &[&str] = &[
 ];
 
 /// File extensions treated as subtitles.
-pub const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt"];
+pub const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt", "sup"];
 
 /// Whether a source location ends in a server's ID for the video rather than a
 /// file name: an ID of 180 is no format hint.
@@ -313,6 +353,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tidy_segments_drop_repeats_wherever_they_were() {
+        let seg = |kind, start, end| Segment { kind, start, end };
+        let mut s = vec![
+            seg(SegmentKind::Credits, 1300.0, None),
+            seg(SegmentKind::Intro, 0.0, Some(60.0)),
+            seg(SegmentKind::Recap, 0.0, Some(30.0)),
+            seg(SegmentKind::Intro, 0.0, Some(60.0)),
+            seg(SegmentKind::Intro, 90.0, Some(90.0)),
+        ];
+        Segment::tidy(&mut s);
+        assert_eq!(
+            s,
+            [
+                seg(SegmentKind::Intro, 0.0, Some(60.0)),
+                seg(SegmentKind::Recap, 0.0, Some(30.0)),
+                seg(SegmentKind::Credits, 1300.0, None),
+            ]
+        );
+    }
+
+    #[test]
     fn memory_source_reads() {
         let s = MemorySource(b"hello world".to_vec());
         let mut b = [0u8; 5];
@@ -342,6 +403,7 @@ mod tests {
         assert!(!is_video_name("a.funscript"));
         assert!(is_script_name("a.funscript"));
         assert!(is_subtitle_name("a.en.srt"));
+        assert!(is_subtitle_name("Film.en.SUP"));
         assert!(!is_video_name("mp4"));
     }
 

@@ -207,7 +207,7 @@ drive, as folders.
 - **Add it:** nothing to add: **On this device** is the first source on
   Home.
 - **Browsing:** folders and files: search the folder you are in, order by
-  name, date or size, and **Play all** (see
+  name, date or size, and **Queue all** (see
   [Up next and playlists](#up-next-and-playlists)).
 - **Watch state:** on the headset.
 
@@ -386,7 +386,10 @@ it.
 Poster grids are searched, sorted (title, date added, release date,
 rating, length, last watched, shuffle) and filtered by the server:
 unwatched, in progress, favorites, and **Filters** for genres, decades,
-resolution, studios and tags. Series open by season and episode. A video's
+resolution, studios and tags. Series open by season and episode, each
+episode opened on its own followed in [Up next](#up-next-and-playlists) by
+the next, with [Skip intro, Skip recap and Skip credits](#skipping-intros-recaps-and-credits)
+where the server marks them. A video's
 details have the story, cast, genres and tags (tap a tag to see everything
 that has it), and a *Version* row when the server keeps more than one
 version of a video (4K and 1080p, a director's cut): *Automatic* plays the
@@ -418,8 +421,11 @@ while you watch.
 - **Browsing:** movie, TV and personal-video libraries; *Continue
   watching* and recent additions; a search of the server; sorted and
   shuffled grids with unwatched and in-progress filters, and genre, studio
-  and decade filters. Shows open by season and episode, and details
-  include artwork, chapters and the versions available. Plex's server
+  and decade filters. Shows open by season and episode, each episode
+  opened on its own followed in [Up next](#up-next-and-playlists) by the
+  next, with [Skip intro and Skip credits](#skipping-intros-recaps-and-credits)
+  where Plex marks them; details include artwork, chapters and the
+  versions available. Plex's server
   favorites, people and tag browsing aren't offered; playlists, Up next,
   history and format adjustments work as with any other source.
 - **Watch state:** on the server, for the Plex account you linked. It
@@ -692,9 +698,11 @@ are deleted too.
 
 **Up next** is the list of videos playing in turn; the button beside
 Browse on the control bar shows it over the video. Opening a video plays it
-alone. **Play all**, at the top of a folder, a library's Videos, a
-Jellyfin, Emby or Plex grid, season or search, a scene grid or a playlist,
-makes that page's videos Up next and plays the first. On a server's grid
+alone, except from a folder with **Queue all** on, or an episode of a
+Jellyfin, Emby or Plex series (both below). **Play all**, at
+the top of a library's Videos, a Jellyfin, Emby or Plex grid, season or
+search, a scene grid, a playlist or a folder that holds only folders, makes
+that page's videos Up next and plays the first. On a server's grid
 it's the first 300 in the grid's order, as Jellyfin's own Play does;
 pointing at the button says so. **⏮** and **⏭** either side of the play
 button (or X and Y) step through Up next; pointing at one names the video
@@ -705,18 +713,33 @@ end) are on a video's details, a Jellyfin or scene page and a folder row's
 video to play it, move videos up or down, take them out, *Clear*
 everything but the video playing, or *Save as playlist*.
 
-In a folder with subfolders, **Include subfolders** beside **Play all**
-makes it play the videos in every folder below too, at any depth, in the
-folder's order and matching its search. While it looks, a line under the
-search says so, with **Cancel**, which leaves Up next as it was; leaving
-the folder stops it too. To mix the order, use **Shuffle** on Up next.
+In a folder, **Queue all** at the top, on at first, makes opening a video
+put the folder's videos in Up next, in the folder's order and matching its
+search, playing from the one opened: ⏭ goes on to the next file, ⏮ back to
+the one before, and with Autoplay the next starts by itself. A row's ⋯ ›
+Play does the same. Turn Queue all off to have a video play alone; it's
+kept for each source.
+
+With Queue all on, **Include subfolders** beside it takes in the videos in
+every folder below too, at any depth. The video opened plays straight
+away, and Up next fills in once the folders below have been looked
+through. In a folder that holds only folders, **Play all** plays every
+video below once it has looked. While it looks, a line under the search
+says so, with **Cancel**, which leaves Up next as it was; leaving the
+folder stops Play all's look too. To mix the order, use **Shuffle** on Up
+next.
 
 It takes at most 300 videos, the first it finds going down from the
-folder, and plays them straight away. Edit a source you added to change
-that under **Limit videos from subfolders**, or turn it off to take them
-all: it then says so once it passes 300, and **Cancel** stops it. **On
-this device** always takes 300. If a subfolder can't be read, it offers
-to play the videos it found.
+folder. Edit a source you added to change that under **Limit videos from
+subfolders**, or turn it off to take them all: it then says so once it
+passes 300, and **Cancel** stops it. **On this device** always takes 300.
+If a subfolder can't be read, Play all offers to play the videos it found,
+and a video already playing gets them as Up next.
+
+An episode of a Jellyfin, Emby or Plex series opened on its own is
+followed in Up next by the series' next episode, or the next season's
+first after a season's last, and that one by its own next once it plays,
+so ⏭ and Autoplay carry on through the series.
 
 **Shuffle** on the Up next page puts the current video first and every
 other entry in a new random order, including entries that came before it.
@@ -792,6 +815,18 @@ A disc image, 2D or 3D, plays its main title (its longest playlist) with
 its chapters (on the adjust panel's **Chapters** tab) and its audio and
 subtitle languages. Menus, extras and other titles aren't offered.
 
+### 3D films and spatial video (MV-HEVC)
+
+MV-HEVC holds both eyes in one HEVC video: the 3D films of streaming
+services, and spatial videos recorded on an iPhone, an Apple Vision Pro or
+a PICO headset. They play as full 3D, each eye at its full size, on the
+Frame's hardware decoder, with each eye shown as the file says. They are
+found from the video itself, whatever the file is called. The few streams
+the hardware decoder can't take that way play with software decoding,
+which can fall behind at 4K per eye; the decoder pill on the control bar
+then says SW. Their Dolby Vision colours are shown as
+[Codecs and HDR](#codecs-and-hdr) describes.
+
 ### Frame sequential 3D
 
 Frame sequential 3D files, whose eyes take turns frame by frame at twice
@@ -844,19 +879,28 @@ eyes stop lining up towards the edges, use the sliders:
 
 ### Codecs and HDR
 
-Codecs: H.264, HEVC (8/10-bit, HDR10/HLG tone-mapped), AV1, VP9, VP8,
+Codecs: H.264, HEVC (8/10-bit, HDR10, HLG and Dolby Vision tone-mapped,
+and MV-HEVC 3D), AV1, VP9, VP8,
 VC-1, MPEG-4, MPEG-2, ProRes. Audio: AAC, AC-3/E-AC-3, Opus, Vorbis, FLAC,
 MP3, DTS, TrueHD, PCM (Blu-ray and DVD LPCM too), and spatial (ambisonic)
-audio that follows your head. Subtitles: SRT, ASS/SSA, WebVTT, and
-embedded text or picture subtitles. Which of these the Frame decodes in
+audio that follows your head. Subtitles: SRT, ASS/SSA (with their styles),
+WebVTT, Blu-ray SUP, and embedded text or picture subtitles. Which of these the Frame decodes in
 hardware is under [Hardware decoding](#hardware-decoding).
 
-HDR videos (HDR10 and HLG) are fitted to the headset's screen as they play.
+HDR videos (HDR10, HLG and Dolby Vision) are fitted to the headset's screen as they play.
 Each scene's brightest parts are measured, so midtones keep the brightness
 they were graded at and only the highlights are compressed, keeping their
 detail. Colours richer than the screen can show are toned down smoothly
 instead of being cut off, and the most vivid ones it can show lose a
 little saturation to make room for them.
+
+A Dolby Vision video with an HDR10 picture inside (profiles 7 and 8, most
+films on Blu-ray or from streaming services) plays that picture. One
+without (profile 5, and the 3D films of streaming services), which other
+players can show green and purple, is turned into HDR10 as it plays by the
+Dolby Vision data in each picture, thumbnails included. Either way it is
+fitted to the screen as above, by FramePlayerX's own measurement of each
+scene rather than Dolby's.
 
 ## Adjusting a video
 
@@ -996,7 +1040,8 @@ adjust panel, above the tabs:
 ## Subtitles
 
 Subtitles come from inside the video or from files beside it, named after
-it: `Movie.srt`, `Movie.en.srt`, `Movie.de.forced.ass`. Jellyfin and Emby
+it: `Movie.srt`, `Movie.en.srt`, `Movie.de.forced.ass`, and Blu-ray
+pictures in `Movie.en.sup`. Jellyfin and Emby
 servers offer the subtitle files they keep, and DeoVR feeds and HereSphere
 APIs those they list. Any video can also get subtitles from
 [OpenSubtitles](#find-subtitles-on-opensubtitles).
@@ -1025,12 +1070,34 @@ track or subtitles next time, while they are still there. Only what you
 picked is kept, so a video whose subtitles you never changed follows
 **Subtitles** above, even after you change it.
 
+When the sound or the subtitles are out of step with the picture, press
+**Timing** over their list. In the list's place it shows how far the
+playing track is moved, with **Reset** and two steps each way, **Earlier**
+and **Later**: 0.05 and 0.5 seconds for audio, 0.1 and 1 second for
+subtitles. Press **Timing** again for the list. A track moves up to 10
+seconds either way, but subtitles inside the video move at most 3.5
+seconds earlier, as only a few seconds of the video are read ahead. Each
+track keeps its own timing with the video, as the picked tracks are kept,
+and **Timing** names how far the playing one is moved. It is greyed while
+no subtitles show, and while a Plex server draws its subtitles into the
+picture.
+
 Subtitles show in any script, with the fonts on the headset: Arabic and
 Hebrew read right to left, and Chinese, Japanese or Korean need a font
 that covers them. If subtitles in a language show nothing or boxes, copy a
 font for it (the Noto fonts cover every language) into
 `~/.local/share/fonts` and restart FramePlayerX; frameplayerx.log names
 the characters it had no font for.
+
+ASS and SSA subtitles, common on anime, keep their own fonts, colours,
+outlines and effects on a flat video and in the cinema: they are drawn
+onto the picture where their file puts them, signs over the text they
+translate. They use the fonts the video carries, those their styles name
+when the headset has them, and Noto Sans CJK for the rest. **Subtitle
+size** scales them, and **Subtitle height** above its usual setting lifts
+the lines at the bottom up the picture; **Subtitle depth** doesn't apply,
+as they lie on the screen. On 180° and 360° videos they show as plain
+text, like other subtitles.
 
 ### Find subtitles on OpenSubtitles
 
@@ -1047,11 +1114,10 @@ the characters it had no font for.
    video file itself. If a result has several files, pick the part you
    want.
 
-Downloads stay on your headset with the video and can be reused offline.
-While a downloaded file is selected, use **Earlier** or **Later** in the
-subtitles panel to shift its timing by 100 milliseconds per press. **Reset**
-returns to the original timing. **Remove download** deletes that file from
-the headset. Clearing watch history keeps downloaded subtitles.
+Downloads stay on your headset with the video and can be reused offline,
+each with its own [timing](#subtitles). While one is selected, **Remove
+download** under **Find subtitles** deletes it from the headset. Clearing
+watch history keeps downloaded subtitles.
 
 Downloads work without an account. To use your account's download
 allowance, press **Sign in** at the top of **Find subtitles**, or go to
@@ -1062,7 +1128,8 @@ subtitles** or sign in.
 
 ## Hardware decoding
 
-The Frame's hardware decoder plays 4:2:0 HEVC (H.265, 8- and 10-bit), AV1
+The Frame's hardware decoder plays 4:2:0 HEVC (H.265, 8- and 10-bit, MV-HEVC
+3D included), AV1
 (8- and 10-bit on SteamOS 0.5.10 and later), and H.264 (8-bit) smoothly up
 to 8K. There is no hardware decoder for 4:2:2 or 4:4:4 colour, 10-bit H.264,
 or AV1 on earlier SteamOS versions, so those decode on the CPU, which can
@@ -1248,6 +1315,13 @@ Changes apply at once, also while a video plays.
   detail anyway. It follows your eyes; without eye tracking it stays in the
   middle of each lens. Menus and the pointer always keep full detail.
 
+A picture that hasn't changed isn't drawn again: between a film's own
+frames, or while a video is paused, and while your head and eyes are
+still, the headset shows the last one again, turned to follow your head.
+The headset runs cooler and uses less battery, most of all while paused;
+as soon as you move, every frame is drawn as usual. With comfort focus
+on, every frame is drawn.
+
 As they start, these settings play the most demanding videos (8K 10-bit,
 and passthrough videos with a mask) at full frame rate. With foveation off,
 8K 10-bit video needs a lower resolution or refresh rate to play smoothly.
@@ -1343,6 +1417,23 @@ grip + X and grip + Y step through them. Your bookmarks also have a button
 to remove them. Pressing Bookmark within a second of one you already have
 adds no other: it says "Already bookmarked here".
 
+### Skipping intros, recaps and credits
+
+Where Jellyfin, Emby or Plex marks a video's intro, recap or credits,
+**Skip intro**, **Skip recap** or **Skip credits** shows above the right
+end of the control bar while they play, with the controls hidden too;
+pressing it jumps to their end. The server finds them: Jellyfin (10.10 or
+later) with a plugin such as Intro Skipper, Plex with Plex Pass. Only
+Jellyfin marks recaps.
+
+In the last credits of an episode followed in
+[Up next](#up-next-and-playlists) by the series' next episode, a card
+shows that episode and the server's picture of it instead, with **Play
+now** and **Hide**. With
+Autoplay on it counts down and plays it once the credits have run 10
+seconds. **Hide** keeps you in the credits; Autoplay then plays it when
+the video ends.
+
 ### Changing the controls
 
 Every button and thumbstick direction above can be changed in Settings ›
@@ -1355,12 +1446,63 @@ controller's thumbstick **↑↓ Up / down** (or **Grip + ↑↓**) to Zoom. The
 trigger, grip + trigger drags, both grips, menu paging and slider steps
 are fixed.
 
+### Bluetooth and USB devices
+
+Pair a Bluetooth keyboard, mouse, trackpad or media remote in **Steam
+Settings › Bluetooth** (USB keyboards and wireless dongles work too).
+FramePlayerX picks it up right away, even if it connects or wakes from
+sleep while a video is playing.
+
+**Settings › Bluetooth and USB** shows what is connected, sets
+the mouse's **Pointer speed**, **Scroll wheel over video** (**Volume** to
+begin with, or **Zoom**, **Seek** or **Nothing**; pointing at a menu always
+scrolls that menu) and **Natural scrolling**, and lets you change any
+shortcut: press **Add key** beside an action, then press a key (with Shift,
+Ctrl or Alt if you like) or a mouse button; press a chip's **×** to remove
+it, or **Reset to defaults** to put them all back.
+
+To begin with:
+
+| Shortcut | What it does |
+|---|---|
+| `Space`, `K` or Media Play | Play / pause |
+| `←` / `→`, or `J` / `L` | Seek back / forward (uses Thumbstick seek; hold to repeat) |
+| `Shift + ←` / `Shift + →`, or `,` / `.` | Back / forward 1 minute |
+| `<` / `>` (`Shift + ,` / `Shift + .`) | Slower / faster playback (`0.5×` to `2×`) |
+| `P` / `N`, or Media Previous / Next | Previous / next video |
+| `[` / `]`, or `PgUp` / `PgDn` | Previous / next chapter or bookmark |
+| `B` | Bookmark where you are |
+| `↑` / `↓` | Volume up / down |
+| `M` | Mute |
+| `C` | Subtitles on / off |
+| `T` | Audio and subtitles panel |
+| `Esc`, `Backspace`, Right click or Mouse back | Back |
+| `Tab` or `Home` | Browse |
+| `H` or Middle click | Show or hide the controls |
+| `E` | Adjust panel |
+| `X` | Show your room |
+| `F` | Screen follows you |
+| `R` | Recenter |
+| `Z` or `0` | Reset the picture |
+| `Q` | Next preset |
+| `W` / `S` and `A` / `D` | Tilt and turn the picture |
+| `=` / `-` | Zoom in / out |
+| `Shift + ↑` / `Shift + ↓` | Raise or lower yourself |
+| Mouse left click | Click; on empty space, show or hide the controls; drag on empty space to move the picture |
+| `Alt + left drag` | Drag a panel to move it |
+
+Moving or clicking a VR controller switches back to that controller's ray at
+once; nudging the mouse brings the mouse dot back.
+
 ### Typing
 
 Text fields bring up a keyboard below the panel you type in; **#+=**
 switches it to symbols (`! # $ % ( ) [ ] { }` and the rest) and **abc**
-back. You can also type on your phone through the
-[web remote](#remote-control).
+back. While a Bluetooth or USB keyboard is connected, the floating keyboard
+stays hidden and typing goes straight into the field, without setting off
+single-key playback shortcuts. It types in the layout chosen in Desktop
+Mode, dead keys included (´ then e types é), and `Esc` leaves the field.
+You can also type on your phone through the [web remote](#remote-control).
 
 ### Hands-free navigation
 

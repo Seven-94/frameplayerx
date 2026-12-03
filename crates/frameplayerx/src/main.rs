@@ -16,12 +16,15 @@ mod controls;
 mod crash;
 mod downloads;
 mod drives;
+mod evdev;
 mod folder_playback;
 mod hands_free;
 mod image_cache;
 mod jobs;
+mod km_bindings;
 mod libraries;
 mod logger;
+mod mouse;
 mod perf;
 mod pin;
 mod playback;
@@ -32,6 +35,8 @@ mod seektest;
 mod services;
 mod settings;
 mod shuffle;
+mod skips;
+mod styled_subtitles;
 mod subtitles;
 mod trickplay;
 mod ui;
@@ -436,6 +441,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
     fp_media::set_shared_frames(renderer.reads_decoder_buffers());
     let returning = fp_library::Library::exists_in(&fp_core::dirs::data_dir());
     let mut app = make_app(settings)?;
+    app.enable_evdev();
     app.offer_whats_new(returning);
     app.set_about(vec![
         ("OpenXR runtime".into(), ctx.runtime.clone()),
@@ -506,7 +512,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
             SessionEvent::Running => {}
         }
         session.close_dashboard_at_launch();
-        let frame = session.begin_frame()?;
+        let mut frame = session.begin_frame()?;
         let recentred = session.recentred_by(frame.state.predicted_display_time);
         let work = Instant::now();
         let input = session.input(frame.state.predicted_display_time);
@@ -533,6 +539,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
                     .filter(|&ns| ns > 0)
                     .map(|ns| 1e9 / ns as f32),
                 recentred,
+                unfocused: !session.is_focused(),
             },
         );
         frames += 1;
@@ -542,9 +549,16 @@ fn run_xr(args: &Args) -> Result<(), Error> {
             let _ = renderer.set_video(None);
         }
         let mut submits = Vec::new();
-        if let (Some(targets), Some(eyes)) = (frame.targets, frame.eyes) {
+        if let Some(eyes) = frame.eyes {
             renderer.set_gaze(input.gaze.map(|(_, q)| q * glam::Vec3::NEG_Z));
-            renderer.draw(&targets, &eyes, &out.video, &out.quads)?;
+            if renderer.prepare(session.extent, &eyes, &out.video, &out.quads)?
+                && session.can_reuse_eyes()
+            {
+                renderer.reuse_eyes();
+            } else {
+                let targets = session.acquire_eyes(&mut frame)?;
+                renderer.record_eyes(&targets)?;
+            }
             for l in &out.layers {
                 match *l {
                     LayerDraw::Panel {
@@ -620,6 +634,7 @@ fn run_xr(args: &Args) -> Result<(), Error> {
             if let Some(line) = gpu_ms.take_line() {
                 log::info!("{line}");
             }
+            log::info!("eye pictures {}", renderer.take_eye_frames());
             if let Some(line) = renderer.focus_line() {
                 log::info!("{line}");
             }

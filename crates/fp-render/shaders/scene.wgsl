@@ -3,7 +3,8 @@
 // Every fragment builds its view ray from the eye's inverse view-projection,
 // maps the ray to a video coordinate for the active projection, picks the
 // eye's half of a stereo frame, converts YUV to RGB, applies HDR tone mapping
-// and picture adjustments, and writes linear colour to an sRGB target.
+// and picture adjustments, lays styled subtitles over a flat picture, and
+// writes linear colour to an sRGB target.
 
 struct Params {
     inv_view_proj: array<mat4x4<f32>, 2>,
@@ -89,6 +90,9 @@ struct Params {
     // A flat picture's black bars cropped off (src/crop.rs): x off the left
     // and right, y off the top and bottom, shares of each eye's picture.
     crop: vec4<f32>,
+    // Styled subtitles over a flat picture (`subtitles`): where, as shares of
+    // each eye's upright picture, left, top, right and bottom; 0 for none.
+    overlay: vec4<f32>,
 };
 
 struct PushConstants {
@@ -99,6 +103,8 @@ struct PushConstants {
 // planes_tp10.wgsl for the pipeline sampling Q10C in place (build.rs).
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var samp: sampler;
+// Styled subtitles, premultiplied sRGB, past every pipeline's video planes.
+@group(0) @binding(14) var subtitles: texture_2d<f32>;
 var<immediate> pc: PushConstants;
 
 struct VsOut {
@@ -524,7 +530,10 @@ fn shade(in: VsOut, comfort: bool, glow: bool) -> vec4<f32> {
 
     let col = shown(rgb);
     // Over the (premultiplied) background: keyed-out pixels show it.
-    let out = vec4<f32>(col * alpha + params.bg_color.rgb * (1.0 - alpha), alpha + params.bg_color.a * (1.0 - alpha));
+    var out = vec4<f32>(col * alpha + params.bg_color.rgb * (1.0 - alpha), alpha + params.bg_color.a * (1.0 - alpha));
+    if (params.mode.x == 0u && params.overlay.z > params.overlay.x) {
+        out = over_subtitles(out, uv);
+    }
     if (cover >= 1.0) {
         return out;
     }
@@ -538,6 +547,16 @@ fn shade(in: VsOut, comfort: bool, glow: bool) -> vec4<f32> {
         around = glow_round(flat_surface(origin, world_dir).xy);
     }
     return mix(around, out, cover);
+}
+
+// Styled subtitles laid over `c`, the linear colour at `uv` in the picture.
+fn over_subtitles(c: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
+    let at = (uv - params.overlay.xy) / (params.overlay.zw - params.overlay.xy);
+    if (any(at < vec2<f32>(0.0)) || any(at > vec2<f32>(1.0))) { return c; }
+    let s = textureSampleLevel(subtitles, samp, at, 0.0);
+    if (s.a <= 0.0) { return c; }
+    let rgb = srgb_to_linear(s.rgb / s.a) * s.a;
+    return vec4<f32>(rgb + c.rgb * (1.0 - s.a), s.a + c.a * (1.0 - s.a));
 }
 
 // The video's colour `rgb` as the screen shows it, linear.

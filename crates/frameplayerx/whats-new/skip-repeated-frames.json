@@ -1,0 +1,9 @@
+{
+  "kind": "perf",
+  "en": "Watching uses less battery and keeps the headset cooler: when the picture hasn't changed and you hold still, the last frame is shown again instead of being drawn anew, most of all while a video is paused.",
+  "de": "Beim Ansehen braucht das Headset weniger Akku und bleibt kühler: Wenn sich das Bild nicht ändert und Sie stillhalten, wird das letzte Bild erneut gezeigt statt neu gezeichnet, vor allem, während ein Video pausiert ist.",
+  "es": "Ver vídeos gasta menos batería y mantiene el visor más fresco: cuando la imagen no cambia y no se mueve, se vuelve a mostrar el último fotograma en lugar de dibujarlo de nuevo, sobre todo con un vídeo en pausa.",
+  "fr": "Regarder une vidéo consomme moins de batterie et garde le casque plus frais : quand l’image ne change pas et que vous restez immobile, la dernière image est réaffichée au lieu d’être redessinée, surtout quand une vidéo est en pause.",
+  "ja": "視聴中のバッテリー消費が減り、ヘッドセットの発熱も抑えられるようになりました。映像が変わらず頭を動かしていないときは、描き直さずに直前の画面をそのまま表示します。特に一時停止中に効果があります。",
+  "zh-CN": "观看时更省电，头显也更凉爽：画面没有变化且你保持不动时，会直接再次显示上一帧，而不是重新绘制，暂停视频时效果最明显。"
+}

@@ -27,6 +27,74 @@ pub struct Cue {
     /// Plain text with line breaks; empty for bitmap cues.
     pub text: String,
     pub bitmaps: Vec<SubBitmap>,
+    /// An ASS or SSA track's event as its decoder gives it, for libass
+    /// ([`crate::ass`]).
+    pub ass: Option<String>,
+}
+
+/// A subtitle file's cues, and an ASS or SSA file's script info and styles.
+#[derive(Clone, Debug, Default)]
+pub struct Subtitles {
+    pub cues: Vec<Cue>,
+    pub ass_header: Option<Arc<str>>,
+}
+
+/// Whether `dec` decodes ASS or SSA, which libass draws.
+fn styled(dec: &Decoder) -> bool {
+    // SAFETY: the context is open, or null while a native decoder runs.
+    unsafe { dec.as_ptr().as_ref() }
+        .is_some_and(|c| c.codec_id == ff::AV_CODEC_ID_ASS || c.codec_id == ff::AV_CODEC_ID_SSA)
+}
+
+/// An ASS or SSA decoder's script info and styles.
+pub(crate) fn ass_header(dec: &Decoder) -> Option<Arc<str>> {
+    if !styled(dec) {
+        return None;
+    }
+    // SAFETY: the context is open or null, as above; subtitle_header holds
+    // subtitle_header_size bytes.
+    let header = unsafe {
+        let c = dec.as_ptr().as_ref()?;
+        if c.subtitle_header.is_null() || c.subtitle_header_size <= 0 {
+            return None;
+        }
+        std::slice::from_raw_parts(c.subtitle_header, c.subtitle_header_size as usize)
+    };
+    Some(String::from_utf8_lossy(header).into())
+}
+
+/// The fonts a video carries (Matroska attachments), which its ASS
+/// subtitles name.
+pub(crate) fn attached_fonts(input: &Input) -> Vec<crate::ass::Font> {
+    input
+        .streams()
+        .iter()
+        .filter_map(|&s| {
+            // SAFETY: the input's streams are valid while it is open.
+            let (s, par) = unsafe { (&*s, &*(*s).codecpar) };
+            if par.codec_type != ff::AVMEDIA_TYPE_ATTACHMENT
+                || par.extradata.is_null()
+                || par.extradata_size <= 0
+            {
+                return None;
+            }
+            let name = crate::info::dict_get(s.metadata, "filename").unwrap_or_default();
+            let mime = crate::info::dict_get(s.metadata, "mimetype").unwrap_or_default();
+            let lower = name.to_ascii_lowercase();
+            let font = par.codec_id == ff::AV_CODEC_ID_TTF
+                || par.codec_id == ff::AV_CODEC_ID_OTF
+                || mime.contains("font")
+                || mime.contains("opentype")
+                || [".ttf", ".otf", ".ttc"].iter().any(|e| lower.ends_with(e));
+            // SAFETY: extradata holds extradata_size bytes.
+            let data =
+                unsafe { std::slice::from_raw_parts(par.extradata, par.extradata_size as usize) };
+            font.then(|| crate::ass::Font {
+                name,
+                data: data.to_vec(),
+            })
+        })
+        .collect()
 }
 
 /// Strips an ASS `Dialogue` payload to plain text: drops the leading fields
@@ -63,7 +131,13 @@ pub fn ass_to_text(ass: &str) -> String {
 /// seconds and used when the subtitle carries no end time. One with nothing
 /// in it, which picture subtitles send to clear the screen, is an empty cue
 /// (see [`add`]).
-pub(crate) fn convert(sub: &ff::AVSubtitle, pkt_pts: f64, pkt_duration: f64) -> Option<Cue> {
+/// With `keep_ass`, ASS events are kept as they come for libass.
+pub(crate) fn convert(
+    sub: &ff::AVSubtitle,
+    pkt_pts: f64,
+    pkt_duration: f64,
+    keep_ass: bool,
+) -> Option<Cue> {
     let base = if sub.pts != ff::AV_NOPTS_VALUE {
         sub.pts as f64 / ff::AV_TIME_BASE as f64
     } else {
@@ -76,6 +150,7 @@ pub(crate) fn convert(sub: &ff::AVSubtitle, pkt_pts: f64, pkt_duration: f64) -> 
             end: start,
             text: String::new(),
             bitmaps: Vec::new(),
+            ass: None,
         });
     }
     let end = if sub.end_display_time > 0 && sub.end_display_time != u32::MAX {
@@ -87,6 +162,7 @@ pub(crate) fn convert(sub: &ff::AVSubtitle, pkt_pts: f64, pkt_duration: f64) -> 
     };
     let mut text = Vec::new();
     let mut bitmaps = Vec::new();
+    let mut events = Vec::new();
     if sub.rects.is_null() {
         return None;
     }
@@ -97,8 +173,11 @@ pub(crate) fn convert(sub: &ff::AVSubtitle, pkt_pts: f64, pkt_duration: f64) -> 
         match r.type_ {
             ff::SUBTITLE_ASS if !r.ass.is_null() => {
                 // SAFETY: non-null, NUL-terminated and owned by `sub`.
-                let ass = unsafe { CStr::from_ptr(r.ass) };
-                text.push(ass_to_text(&ass.to_string_lossy()));
+                let ass = unsafe { CStr::from_ptr(r.ass) }.to_string_lossy();
+                text.push(ass_to_text(&ass));
+                if keep_ass {
+                    events.push(ass.into_owned());
+                }
             }
             ff::SUBTITLE_TEXT if !r.text.is_null() => {
                 // SAFETY: non-null, NUL-terminated and owned by `sub`.
@@ -144,7 +223,7 @@ pub(crate) fn convert(sub: &ff::AVSubtitle, pkt_pts: f64, pkt_duration: f64) -> 
         .filter(|t| !t.is_empty())
         .collect::<Vec<_>>()
         .join("\n");
-    if text.is_empty() && bitmaps.is_empty() {
+    if text.is_empty() && bitmaps.is_empty() && events.is_empty() {
         return None;
     }
     Some(Cue {
@@ -152,6 +231,12 @@ pub(crate) fn convert(sub: &ff::AVSubtitle, pkt_pts: f64, pkt_duration: f64) -> 
         end,
         text,
         bitmaps,
+        ass: (!events.is_empty()).then(|| {
+            events.join(
+                "
+",
+            )
+        }),
     })
 }
 
@@ -171,7 +256,7 @@ pub(crate) fn decode_packet(dec: &mut Decoder, pkt: &Packet) -> Option<Cue> {
         } else {
             0.0
         };
-        let cue = convert(&sub, pts, p.duration as f64 * tb).map(|mut c| {
+        let cue = convert(&sub, pts, p.duration as f64 * tb, styled(dec)).map(|mut c| {
             c.start -= dec.origin;
             c.end -= dec.origin;
             c
@@ -181,14 +266,15 @@ pub(crate) fn decode_packet(dec: &mut Decoder, pkt: &Packet) -> Option<Cue> {
     }
 }
 
-/// Loads every cue from a subtitle file (SRT, ASS, VTT) or from the first
-/// subtitle stream of any container.
-pub fn load_file(src: Arc<dyn ByteSource>, name: &str) -> Result<Vec<Cue>> {
+/// Loads every cue from a subtitle file (SRT, ASS, VTT, SUP) or from the
+/// first subtitle stream of any container.
+pub fn load_file(src: Arc<dyn ByteSource>, name: &str) -> Result<Subtitles> {
     let mut input = Input::open(src, name, Arc::new(AtomicBool::new(false)))?;
     let idx = input
         .best_stream(ff::AVMEDIA_TYPE_SUBTITLE)
         .ok_or(crate::Error::NoStream("subtitle"))?;
     let mut dec = Decoder::open(&input, idx, HwDecode::Off)?;
+    let ass_header = ass_header(&dec);
     let mut decoded = Vec::new();
     let mut pkt = Packet::new();
     while input.read(pkt.as_ptr())? {
@@ -207,14 +293,14 @@ pub fn load_file(src: Arc<dyn ByteSource>, name: &str) -> Result<Vec<Cue>> {
     for c in decoded {
         add(&mut cues, c);
     }
-    Ok(cues)
+    Ok(Subtitles { cues, ass_header })
 }
 
 /// Adds a decoded cue to `cues`, kept in order of start. Picture subtitles
 /// (PGS, DVD) give no end time: a picture lasts until the empty cue that
 /// clears the screen, or until the next picture replaces it.
 pub(crate) fn add(cues: &mut Vec<Cue>, cue: Cue) {
-    let clear = cue.text.is_empty() && cue.bitmaps.is_empty();
+    let clear = cue.text.is_empty() && cue.bitmaps.is_empty() && cue.ass.is_none();
     if clear || !cue.bitmaps.is_empty() {
         let before = cues.partition_point(|c| c.start < cue.start);
         for c in &mut cues[..before] {
@@ -232,7 +318,7 @@ pub(crate) fn add(cues: &mut Vec<Cue>, cue: Cue) {
         ..cues.partition_point(|c| c.start <= cue.start + 1e-3);
     if cues[near]
         .iter()
-        .any(|c| (c.start - cue.start).abs() < 1e-3 && c.text == cue.text)
+        .any(|c| (c.start - cue.start).abs() < 1e-3 && c.text == cue.text && c.ass == cue.ass)
     {
         return;
     }
@@ -274,7 +360,9 @@ mod tests {
     #[test]
     fn loads_srt_file() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/subs.srt");
-        let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "subs.srt").unwrap();
+        let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "subs.srt")
+            .unwrap()
+            .cues;
         assert_eq!(cues.len(), 2);
         assert!(
             (cues[0].start - 0.2).abs() < 1e-6 && (cues[0].end - 1.0).abs() < 1e-6,
@@ -287,10 +375,91 @@ mod tests {
         assert_eq!(active(&cues, 1.1).len(), 0);
     }
 
+    fn data(name: &str) -> Subtitles {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data")
+            .join(name);
+        load_file(Arc::new(FileSource::open(&path).unwrap()), name).unwrap()
+    }
+
+    #[test]
+    fn a_sup_file_shows_as_the_same_pictures_inside_a_video_do() {
+        let (sup, mkv) = (data("pgs.sup").cues, data("pgs.mkv").cues);
+        assert_eq!(sup.len(), mkv.len());
+        for (a, b) in sup.iter().zip(&mkv) {
+            assert!(
+                (a.start - b.start).abs() < 1e-3 && (a.end - b.end).abs() < 1e-3,
+                "{a:?} {b:?}"
+            );
+            assert_eq!(a.bitmaps, b.bitmaps);
+        }
+    }
+
+    #[test]
+    fn an_ass_file_keeps_its_styles_and_events_for_libass() {
+        let subs = data("styled.ass");
+        let header = subs.ass_header.expect("its styles");
+        assert!(header.contains("Style: Sign,Inter,28"), "{header}");
+        let texts: Vec<_> = subs.cues.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(texts, ["Hello world", "A sign", "Second line\nwith break"]);
+        assert!(
+            subs.cues[1]
+                .ass
+                .as_deref()
+                .is_some_and(|a| a.ends_with(r"Sign,,0,0,0,,{\pos(320,40)}A sign")),
+            "{:?}",
+            subs.cues[1].ass
+        );
+        let srt = data("subs.srt");
+        assert!(srt.ass_header.is_none() && srt.cues.iter().all(|c| c.ass.is_none()));
+    }
+
+    #[test]
+    fn a_video_carries_its_fonts() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/styled.mkv");
+        let input = Input::open(
+            Arc::new(FileSource::open(&path).unwrap()),
+            "styled.mkv",
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap();
+        let fonts = attached_fonts(&input);
+        assert_eq!(fonts.len(), 1);
+        assert_eq!(fonts[0].name, "Inter-Regular.ttf");
+        // A TrueType file's own first bytes.
+        assert_eq!(fonts[0].data[..4], [0, 1, 0, 0]);
+    }
+
+    #[test]
+    fn mp4_text_subtitles_decode() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/mov_text.mp4");
+        let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "mov_text.mp4")
+            .unwrap()
+            .cues;
+        let texts: Vec<_> = cues
+            .iter()
+            .map(|c| (c.start, c.end, c.text.as_str()))
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                (0.2, 1.0, "Hello world"),
+                (
+                    1.2,
+                    1.9,
+                    "Second line
+with break"
+                )
+            ]
+        );
+    }
+
     #[test]
     fn a_picture_shows_until_cleared_or_replaced() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/pgs.mkv");
-        let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "pgs.mkv").unwrap();
+        let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "pgs.mkv")
+            .unwrap()
+            .cues;
         let times: Vec<_> = cues.iter().map(|c| (c.start, c.end)).collect();
         assert_eq!(times, [(0.5, 1.5), (2.0, 3.0), (3.0, 3.5)]);
         assert!(
@@ -308,6 +477,7 @@ mod tests {
             end,
             text: text.into(),
             bitmaps: Vec::new(),
+            ass: None,
         }
     }
 
@@ -349,7 +519,9 @@ mod tests {
     fn loads_embedded_mkv_subtitles() {
         let path =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/hevc10_tb.mkv");
-        let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "hevc10_tb.mkv").unwrap();
+        let cues = load_file(Arc::new(FileSource::open(&path).unwrap()), "hevc10_tb.mkv")
+            .unwrap()
+            .cues;
         assert_eq!(cues.len(), 2);
         assert_eq!(cues[1].text, "Second line\nwith break");
         assert!((cues[1].end - 1.9).abs() < 1e-3, "{}", cues[1].end);

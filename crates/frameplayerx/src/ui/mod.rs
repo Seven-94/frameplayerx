@@ -13,6 +13,7 @@ pub mod feeds;
 pub mod folders;
 pub mod icons;
 pub mod keyboard;
+pub mod km_settings;
 pub mod library;
 pub mod local;
 pub mod page;
@@ -116,6 +117,7 @@ pub fn language_name(code: &str) -> Option<String> {
             "bg" => tr!("language-bg"),
             "my" => tr!("language-my"),
             "ca" => tr!("language-ca"),
+            "zh" => tr!("language-zh"),
             "hr" => tr!("language-hr"),
             "cs" => tr!("language-cs"),
             "da" => tr!("language-da"),
@@ -151,6 +153,7 @@ pub fn language_name(code: &str) -> Option<String> {
             "mr" => tr!("language-mr"),
             "mn" => tr!("language-mn"),
             "ne" => tr!("language-ne"),
+            "no" => tr!("language-no"),
             "fa" => tr!("language-fa"),
             "pl" => tr!("language-pl"),
             "pt" => tr!("language-pt"),
@@ -224,12 +227,15 @@ pub enum Action {
     Open(OpenRequest),
     /// Makes the list Up next and plays it from `.1` (Play all, a playlist).
     PlayAll(Vec<OpenRequest>, usize),
-    /// Lists the current folder and its subfolders before starting playback.
+    /// Lists the current folder and its subfolders before starting playback;
+    /// with `from`, plays that video at once and makes what's found Up next
+    /// around it.
     FolderPlayAll {
         source: String,
         location: Option<String>,
         sort: fp_sources::EntrySort,
         filter: String,
+        from: Option<OpenRequest>,
     },
     CancelFolderPlayAll,
     PlayFoundFolderVideos,
@@ -294,6 +300,9 @@ pub enum Action {
     SelectSourceSubtitles(Option<String>),
     /// Shows these subtitles, and keeps them as this video's pick.
     SelectSubtitles(crate::subtitles::Pick),
+    /// Moves the playing audio or the subtitles showing by this many
+    /// milliseconds (later when positive), or back without a step.
+    Timing(crate::playback::TrackKind, Option<i32>),
     SubtitleSearch(subtitle_search::Action),
     /// Plays the file as it is, or transcoded by the server, from where it
     /// is.
@@ -461,6 +470,10 @@ pub enum Action {
     HideControls,
     /// Bring the player controls back.
     ShowControls,
+    /// Plays what Up next offers in the last credits.
+    PlayUpNext,
+    /// Hides Skip intro, Skip credits or Up next until its part is over.
+    HideSkip,
     Quit,
     /// Quit and start again, to run an installed update.
     Restart,
@@ -490,6 +503,8 @@ pub enum SettingsTab {
     Sound,
     Passthrough,
     Controller,
+    /// Keyboards, mice, trackpads and media remotes.
+    BluetoothUsb,
     Haptics,
     Remote,
     Updates,
@@ -955,6 +970,9 @@ pub struct Picking {
     /// Opened from a folder row's ⋯: the page is the video's, and offers
     /// Download and Delete file too.
     pub from_row: bool,
+    /// What Play does in place of playing the video alone: a folder row's
+    /// Play follows the folder's Queue all, as opening the row does.
+    pub play: Option<Action>,
 }
 
 /// View-local UI state.
@@ -965,6 +983,11 @@ pub struct UiState {
     pub remap_open: Option<RemapSlot>,
     /// Settings > Controller shows what the buttons do with the grip held.
     pub remap_grip: bool,
+    /// The Settings › Bluetooth and USB action waiting for a key or mouse
+    /// button.
+    pub km_listening: Option<crate::km_bindings::KeyAction>,
+    /// Connected keyboards and mice as last polled.
+    pub km_status: crate::evdev::DeviceStatus,
     /// The subtitle languages are listed in Settings › Sound and subtitles.
     pub languages_open: bool,
     /// The interface's languages are listed in Settings › General.
@@ -1024,6 +1047,8 @@ pub struct UiState {
     pub adjust_tab: usize,
     /// The audio and subtitles picker shows above the control bar.
     pub tracks_open: bool,
+    /// The picker shows this list's timing in its place.
+    pub timing_open: Option<crate::playback::TrackKind>,
     pub subtitle_search: Option<subtitle_search::Search>,
     pub subtitle_account: subtitle_search::Account,
     /// The last run crashed: asks whether to send a report.
@@ -1059,6 +1084,9 @@ pub struct UiState {
     /// A jump over a damaged stretch of video has held the picture long
     /// enough to notice.
     pub skipping_damaged: bool,
+    /// What the server's intro, recap and credits markers offer now, and
+    /// the episode Up next would play.
+    pub skip: Option<(crate::skips::Offer, Option<player::NextUp>)>,
     pub toast: Option<(String, std::time::Instant)>,
     /// Hide the seek-preview while scrubbing has not moved.
     pub scrub: Option<f64>,
@@ -1096,6 +1124,8 @@ impl Default for UiState {
             settings_tab: SettingsTab::General,
             remap_open: None,
             remap_grip: false,
+            km_listening: None,
+            km_status: Default::default(),
             languages_open: false,
             interface_languages_open: false,
             history: LibraryGrid::history(),
@@ -1130,6 +1160,7 @@ impl Default for UiState {
             adjust_open: false,
             adjust_tab: 0,
             tracks_open: false,
+            timing_open: None,
             subtitle_search: None,
             subtitle_account: Default::default(),
             crash: None,
@@ -1145,6 +1176,7 @@ impl Default for UiState {
             open_error: None,
             opening: None,
             skipping_damaged: false,
+            skip: None,
             toast: None,
             scrub: None,
             unmute_volume: None,
@@ -1163,6 +1195,7 @@ impl UiState {
         self.picking = None;
         self.pin_form = None;
         self.diagnostics = None;
+        self.km_listening = None;
         if self.screen == s {
             self.close_details_on(s);
             match s {
@@ -1390,6 +1423,13 @@ pub(super) fn confirm_button(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_language_a_track_can_be_in_has_a_name() {
+        for (code, english, _) in fp_core::language::LANGUAGES {
+            assert!(language_name(code).is_some(), "{english}");
+        }
+    }
 
     #[test]
     fn times() {

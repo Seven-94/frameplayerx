@@ -1779,6 +1779,7 @@ mod tests {
         let tracks = PickedTracks {
             audio: Some(2),
             subtitles: Some(crate::PickedSubtitles::File("/v/a.ar.srt".into())),
+            ..Default::default()
         };
         lib.set_tracks(id, &tracks).unwrap();
 
@@ -1821,9 +1822,23 @@ mod tests {
         let off = PickedTracks {
             audio: None,
             subtitles: Some(crate::PickedSubtitles::Off),
+            ..Default::default()
         };
         lib.set_tracks(id, &off).unwrap();
         assert_eq!(lib.get(id).unwrap().unwrap().tracks, off);
+        let mut timed = off.clone();
+        timed.set_delay_ms(crate::TimedTrack::Audio(1), -150);
+        timed.set_delay_ms(crate::TimedTrack::SubtitleStream(2), 300);
+        timed.set_delay_ms(crate::TimedTrack::SubtitleStream(2), 400);
+        assert_eq!(timed.delay_ms(&crate::TimedTrack::SubtitleStream(2)), 400);
+        assert_eq!(timed.delay_ms(&crate::TimedTrack::SubtitleStream(3)), 0);
+        assert_eq!(timed.timing.len(), 2, "one timing per track");
+        lib.set_tracks(id, &timed).unwrap();
+        assert_eq!(lib.get(id).unwrap().unwrap().tracks, timed);
+        timed.set_delay_ms(crate::TimedTrack::Audio(1), 0);
+        timed.set_delay_ms(crate::TimedTrack::SubtitleStream(2), 0);
+        assert_eq!(timed, off, "a track moved back is forgotten");
+        lib.set_tracks(id, &off).unwrap();
         // Clearing the history keeps them, as it keeps adjustments.
         lib.clear_history().unwrap();
         assert_eq!(lib.get(id).unwrap().unwrap().tracks, off);

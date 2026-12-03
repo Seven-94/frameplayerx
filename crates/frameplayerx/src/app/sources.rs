@@ -349,13 +349,16 @@ impl App {
         });
     }
 
-    /// Walks the folder tree without blocking the browser.
+    /// Walks the folder tree without blocking the browser. With `from`, that
+    /// video plays straight away and Up next fills in around it once the
+    /// walk is done.
     pub(super) fn folder_play_all(
         &mut self,
         source: String,
         location: Option<String>,
         sort: fp_sources::EntrySort,
         filter: String,
+        from: Option<OpenRequest>,
     ) {
         if self.source_locked(&source) {
             self.ask_pin(&source);
@@ -365,12 +368,20 @@ impl App {
             self.ui.toast(tr!("source-not-available"));
             return;
         };
+        let from = from.map(|req| {
+            let location = req.location.clone();
+            self.apply(Action::Open(req));
+            location
+        });
         if self
             .folder_play_all
             .as_ref()
             .is_some_and(|scan| matches!(scan.state, FolderPlayAllState::Scanning(_)))
         {
-            self.ui.toast(tr!("folders-play-all-waiting"));
+            // The video plays; Up next stays it alone rather than wait.
+            if from.is_none() {
+                self.ui.toast(tr!("folders-play-all-waiting"));
+            }
             return;
         }
         let Some(b) = self.ui.folder_mut().filter(|b| {
@@ -384,6 +395,7 @@ impl App {
         let scan = FolderPlayAll {
             source: source.clone(),
             location: location.clone(),
+            from,
             state: FolderPlayAllState::Scanning(cancel.clone()),
             deleted: Vec::new(),
         };
@@ -445,17 +457,19 @@ impl App {
         self.panels[MAIN].request_repaint();
     }
 
-    /// Leaving the list or locking its source also abandons the request.
+    /// Leaving the list or locking its source also abandons the request,
+    /// unless it's for a video already playing, which leaves the list.
     pub(super) fn check_folder_play_all(&mut self) {
         if let Some(scan) = &self.folder_play_all
             && scan.state.status().is_some()
-            && ((self.playback.is_some() && (!self.show_browser || !self.ui_visible))
-                || self.ui.screen != Screen::Sources
-                || self.ui.picking.is_some()
-                // A refresh lists the folder anew; what was found was before.
-                || !self.ui.folder_mut().is_some_and(|b| {
-                    b.source == scan.source && b.location == scan.location && !b.loading
-                })
+            && ((scan.from.is_none()
+                && ((self.playback.is_some() && (!self.show_browser || !self.ui_visible))
+                    || self.ui.screen != Screen::Sources
+                    || self.ui.picking.is_some()
+                    // A refresh lists the folder anew; what was found was before.
+                    || !self.ui.folder_mut().is_some_and(|b| {
+                        b.source == scan.source && b.location == scan.location && !b.loading
+                    })))
                 || self.source_locked(&scan.source))
         {
             self.cancel_folder_play_all();
@@ -493,6 +507,18 @@ impl App {
             requests.retain(|r| !scan.deleted.contains(&r.location));
             (requests, incomplete)
         });
+        if let Some(from) = scan.from.take() {
+            self.folder_play_all = None;
+            if !cancel.load(Ordering::Relaxed) {
+                match result {
+                    Ok((reqs, incomplete)) => {
+                        self.queue_found_around(reqs, &from, incomplete.limit_reached);
+                    }
+                    Err(e) => self.ui.toast(e),
+                }
+            }
+            return;
+        }
         // Past a subfolder that couldn't be read, it asks before playing.
         let result = match result {
             Ok((requests, incomplete))
@@ -516,6 +542,18 @@ impl App {
             }
             Ok(_) => self.ui.toast(tr!("toast-nothing-to-play")),
             Err(e) => self.ui.toast(e),
+        }
+    }
+
+    /// Makes what a walk found Up next around `from`.
+    fn queue_found_around(&mut self, requests: Vec<OpenRequest>, from: &str, limit: Option<usize>) {
+        let open = self.playback.is_some() || self.ui.opening.is_some();
+        if let Some(pos) = found_around(open, &self.queue.items, &requests, from) {
+            self.queue.set(requests, pos);
+            if let Some(limit) = limit {
+                self.ui
+                    .toast(tr!("folders-play-all-limited-toast", limit = limit));
+            }
         }
     }
 
@@ -762,6 +800,7 @@ impl App {
         }
         self.settings.source_pins.remove(id);
         self.settings.clear_play_all_limit(id);
+        self.settings.set_queue_all(id, true);
         self.ui.unlocked_sources.remove(id);
         self.close_source_view(id);
         let _ = std::fs::remove_file(fp_sources::FeedLibrary::cache_path(id));
@@ -1043,9 +1082,47 @@ fn scene_details(
     feed.scene(url, full).map_err(|e| ui::errors::source(&e))
 }
 
+/// Where `from` is in what a walk found, when that should become Up next:
+/// `from` still playing and alone in Up next, so a change made meanwhile
+/// stands.
+fn found_around(
+    open: bool,
+    up_next: &[OpenRequest],
+    found: &[OpenRequest],
+    from: &str,
+) -> Option<usize> {
+    let alone = matches!(up_next, [only] if only.location == from);
+    if !open || !alone {
+        return None;
+    }
+    found.iter().position(|r| r.location == from)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn req(location: &str) -> OpenRequest {
+        OpenRequest {
+            location: location.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn what_a_walk_found_goes_round_the_video_only_while_it_plays_alone() {
+        let found = [req("a"), req("b"), req("sub/c")];
+        let alone = [req("b")];
+        // Playing, or still opening: the walk often ends first.
+        assert_eq!(found_around(true, &alone, &found, "b"), Some(1));
+        // Closed, another video opened, or Up next changed, meanwhile.
+        assert_eq!(found_around(false, &alone, &found, "b"), None);
+        assert_eq!(found_around(true, &[req("a")], &found, "b"), None);
+        let added = [req("b"), req("elsewhere")];
+        assert_eq!(found_around(true, &added, &found, "b"), None);
+        // Deleted while the walk ran.
+        assert_eq!(found_around(true, &alone, &found[..1], "b"), None);
+    }
 
     #[test]
     fn an_unindexed_owned_resource_keeps_its_source_pin() {

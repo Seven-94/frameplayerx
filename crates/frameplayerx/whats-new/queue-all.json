@@ -1,0 +1,9 @@
+{
+  "kind": "feat",
+  "en": "In a folder, turn on Queue all at the top and a video you open carries on through the rest of the folder: ⏭ and ⏮ step through it, and Autoplay plays on. Turn it off to play videos one at a time.",
+  "de": "Schalten Sie in einem Ordner oben „Alle einreihen“ ein, und ein geöffnetes Video geht mit dem Rest des Ordners weiter: ⏭ und ⏮ springen durch ihn, und die automatische Wiedergabe spielt weiter. Ausgeschaltet laufen Videos einzeln.",
+  "es": "En una carpeta, activa «Todo a la cola» arriba y el vídeo que abras seguirá con el resto de la carpeta: ⏭ y ⏮ la recorren y la reproducción automática continúa. Desactívalo para ver los vídeos de uno en uno.",
+  "fr": "Dans un dossier, activez « Tout à la file » en haut et une vidéo ouverte se poursuit avec le reste du dossier : ⏭ et ⏮ le parcourent et la lecture automatique continue. Désactivez-le pour lire les vidéos une par une.",
+  "ja": "フォルダーの上にある「すべてキューに追加」をオンにすると、開いた映像からフォルダーの残りが続けて再生されます。⏭ と ⏮ で移動でき、自動再生で続きます。オフにすると1本ずつ再生します。",
+  "zh-CN": "在文件夹顶部开启“全部加入队列”，打开的视频会接着播放文件夹里的其余视频：可用 ⏭ 和 ⏮ 切换，自动播放会继续。关闭后视频一次只播放一个。"
+}

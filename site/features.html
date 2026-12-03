@@ -79,20 +79,24 @@
             <p>Disc images, MKV rips and <code>.ssif</code> files play in full 3D, each eye at full 1080p. A disc image plays its main title, with its chapters and its audio and subtitle languages.</p>
           </div>
           <div>
+            <h3>3D films and spatial video</h3>
+            <p>MV-HEVC 3D films from streaming services, and spatial video from an iPhone, an Apple Vision Pro or a PICO headset, play in full 3D on the Frame's own video decoder, each eye at its full size.</p>
+          </div>
+          <div>
             <h3>Fisheye lenses</h3>
             <p>Presets for 180°, 190°, 200° and 220° lenses and the angles you add, with sliders for a lens's edges and centre for footage straight from a camera.</p>
           </div>
           <div>
             <h3>Hardware decoding</h3>
-            <p>HEVC in 8 and 10 bits, H.264, and AV1 on SteamOS 0.5.10 and later play up to 8K on the Frame's own video decoder, even past a damaged stretch of a file. Anything else plays with software decoding, and the control bar says why.</p>
+            <p>HEVC in 8 and 10 bits, MV-HEVC 3D included, H.264, and AV1 on SteamOS 0.5.10 and later play up to 8K on the Frame's own video decoder, even past a damaged stretch of a file. Anything else plays with software decoding, and the control bar says why.</p>
           </div>
           <div>
             <h3>Performance</h3>
-            <p>Out of the box, 8K 60 fps video, 10-bit included, plays at full frame rate with the display at 120 Hz and 3744 pixels per eye, and the CPU stays almost idle. Foveated rendering follows your eyes, keeping full detail where you look; refresh rate, resolution and foveation can be changed in Settings, even while a video plays.</p>
+            <p>Out of the box, 8K 60 fps video, 10-bit included, plays at full frame rate with the display at 120 Hz and 3744 pixels per eye, and the CPU stays almost idle. Foveated rendering follows your eyes, keeping full detail where you look, and a picture that hasn't changed isn't drawn again, which keeps the headset cooler; refresh rate, resolution and foveation can be changed in Settings, even while a video plays.</p>
           </div>
           <div>
             <h3>HDR</h3>
-            <p>HDR10 and HLG videos are fitted to the Frame's screen scene by scene: midtones keep their brightness, highlights keep their detail, and colours the screen can't show are toned down instead of cut off.</p>
+            <p>HDR10, HLG and Dolby Vision videos are fitted to the Frame's screen scene by scene: midtones keep their brightness, highlights keep their detail, and colours the screen can't show are toned down instead of cut off. Dolby Vision without an HDR10 picture inside, as in streaming services' 3D films, shows in its own colours.</p>
           </div>
           <div>
             <h3>Seek bar previews</h3>
@@ -160,7 +164,7 @@
         <div class="ruled two">
           <div>
             <h3>Subtitles</h3>
-            <p>From inside the video, from files beside it or from your server, in any script the headset has fonts for. They start in your language when the audio is in another, always, or never, as you choose.</p>
+            <p>From inside the video, from files beside it (Blu-ray SUP pictures too) or from your server, in any script the headset has fonts for, and ASS subtitles in their own fonts, colours and places on the picture. They start in your language when the audio is in another, always, or never, as you choose.</p>
           </div>
           <div>
             <h3>OpenSubtitles</h3>
@@ -204,11 +208,11 @@
           </div>
           <div>
             <h3>Jellyfin and Emby</h3>
-            <p>Browse your libraries with filters, and play with the server's transcoding, its watch state and its preview pictures above the seek bar.</p>
+            <p>Browse your libraries with filters, and play with the server's transcoding, its watch state, its preview pictures above the seek bar and Skip intro, Skip recap and Skip credits where it marks them.</p>
           </div>
           <div>
             <h3>Plex</h3>
-            <p>Link your Plex account to find your servers, then browse and play with Plex's transcoding, watch state and preview thumbnails.</p>
+            <p>Link your Plex account to find your servers, then browse and play with Plex's transcoding, watch state, preview thumbnails and intro and credits markers.</p>
           </div>
           <div>
             <h3>DeoVR feeds and HereSphere APIs</h3>
@@ -240,7 +244,7 @@
             </div>
             <div>
               <dt>Up next</dt>
-              <dd>Queue videos to play one after another, a folder's subfolders included, in order or shuffled, and loop the queue or a single video.</dd>
+              <dd>Queue videos to play one after another, a folder's subfolders included, in order or shuffled, go on to a series' next episode from Jellyfin, Emby or Plex, and loop the queue or a single video.</dd>
             </div>
             <div>
               <dt>Playlists</dt>

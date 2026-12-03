@@ -43,26 +43,40 @@ fn rewrite_list(
     Ok(changed)
 }
 
+/// Rewrites the picked subtitle file and the files whose timing is kept.
 fn rewrite_tracks(
     value: &str,
     rewrite: &mut impl FnMut(&str) -> Option<String>,
 ) -> Result<Option<String>> {
+    use serde_json::Value;
     // Preserve unrelated fields, including fields a later app may have added.
-    let mut tracks: serde_json::Value = serde_json::from_str(value)?;
-    let Some(serde_json::Value::String(file)) = tracks
-        .get_mut("subtitles")
-        .and_then(|subtitles| subtitles.get_mut("file"))
-    else {
-        return Ok(None);
+    let mut tracks: Value = serde_json::from_str(value)?;
+    let mut changed = false;
+    let mut file = |file: Option<&mut Value>| match file {
+        Some(Value::String(file)) if !file.starts_with(SUBTITLE_SCHEME) => {
+            rewrite_one(file, rewrite)
+        }
+        _ => Ok(false),
     };
-    if file.starts_with(SUBTITLE_SCHEME) {
-        return Ok(None);
+    changed |= file(
+        tracks
+            .get_mut("subtitles")
+            .and_then(|subtitles| subtitles.get_mut("file")),
+    )?;
+    if let Some(Value::Array(timing)) = tracks.get_mut("timing") {
+        for entry in timing {
+            changed |= file(
+                entry
+                    .get_mut("track")
+                    .and_then(|track| track.get_mut("subtitle_file")),
+            )?;
+        }
     }
-    if rewrite_one(file, rewrite)? {
-        Ok(Some(serde_json::to_string(&tracks)?))
+    Ok(if changed {
+        Some(serde_json::to_string(&tracks)?)
     } else {
-        Ok(None)
-    }
+        None
+    })
 }
 
 impl Library {
@@ -158,7 +172,9 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Hidden, MediaId, MediaUpsert, PickedSubtitles, PickedTracks};
+    use crate::{
+        Hidden, MediaId, MediaUpsert, PickedSubtitles, PickedTracks, TimedTrack, TrackTiming,
+    };
     use fp_core::format::{Projection, StereoLayout, VideoFormat};
     use fp_core::view::Keyframes;
     use fp_core::{Entry, EntryKind, ViewSettings};
@@ -220,6 +236,16 @@ mod tests {
                 &PickedTracks {
                     audio: Some(2),
                     subtitles: Some(PickedSubtitles::File(format!("{OLD}movie.srt"))),
+                    timing: vec![
+                        TrackTiming {
+                            track: TimedTrack::Audio(2),
+                            delay_ms: -150,
+                        },
+                        TrackTiming {
+                            track: TimedTrack::SubtitleFile(format!("{OLD}movie.srt")),
+                            delay_ms: 300,
+                        },
+                    ],
                 },
             )
             .unwrap();
@@ -247,6 +273,7 @@ mod tests {
         expected.subtitles[0] = stable(&expected.subtitles[0]).unwrap();
         expected.thumbnail_url = expected.thumbnail_url.and_then(|url| stable(&url));
         expected.tracks.subtitles = Some(PickedSubtitles::File(expected.subtitles[0].clone()));
+        expected.tracks.timing[1].track = TimedTrack::SubtitleFile(expected.subtitles[0].clone());
         assert_eq!(library.get(id).unwrap(), Some(expected.clone()));
         assert_eq!(
             library.get_by_location(&expected.location).unwrap(),
@@ -398,6 +425,7 @@ mod tests {
                 &PickedTracks {
                     audio: Some(1),
                     subtitles: Some(PickedSubtitles::File(format!("{OLD}a.srt"))),
+                    ..Default::default()
                 },
             )
             .unwrap();

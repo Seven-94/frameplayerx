@@ -10,9 +10,11 @@ together. For using the app, see the [user guide](USER-GUIDE.md).
 - Rust through rustup, which installs the version in `rust-toolchain.toml`
   (the one CI uses) with clippy, rustfmt and the ARM64 target.
 - The tools in `tools/requirements.txt`, from a virtualenv (the file says
-  how): zig and cargo-zigbuild for builds for the Frame, meson for FFmpeg
-  (Ubuntu's 1.3 can't use zig's linker), and git-cliff for releases.
-- For FFmpeg: ninja, nasm and pkg-config.
+  how): zig and cargo-zigbuild for builds for the Frame, meson for dav1d
+  and libass's libraries (Ubuntu's 1.3 can't use zig's linker), and
+  git-cliff for releases.
+- For FFmpeg and libass: ninja, nasm, pkg-config and a C++ compiler
+  (HarfBuzz).
 
 On Ubuntu, `tools/local-xr.sh setup` installs Monado and the tools FFmpeg
 needs with apt, then builds FFmpeg, in one go.
@@ -20,7 +22,7 @@ needs with apt, then builds FFmpeg, in one go.
 ## Build and test
 
 ```bash
-tools/build-ffmpeg.sh x86_64 aarch64      # FFmpeg 7.1 with dav1d and zlib into third_party/
+tools/build-ffmpeg.sh x86_64 aarch64      # FFmpeg 7.1 with dav1d and zlib, and libass, into third_party/
 export LD_LIBRARY_PATH=$PWD/third_party/ffmpeg/x86_64/lib
 cargo test --workspace                    # GPU tests use any Vulkan device (lavapipe is fine)
 cargo clippy --workspace --all-targets   # lints are in [workspace.lints]
@@ -101,8 +103,8 @@ headset's Noto Sans CJK; for the preview, install it with
 | `frameplayerx` | The app: the XR loop, the interface, and wiring everything together |
 | `fp-core` | Shared types: formats and their detection, view settings, the source contract, data folders |
 | `fp-ffmpeg-sys` | Bindings to the bundled FFmpeg 7.1, per architecture (`tools/gen-ffmpeg-bindings.sh`) |
-| `fp-media` | Demuxing, decoding (V4L2 hardware, 10-bit HEVC as Q10C; software), the A/V clock, ALSA audio, subtitles, thumbnails |
-| `fp-render` | The Vulkan renderer: the projection shader for every format, the Q10C to P010 conversion, egui panels, quads |
+| `fp-media` | Demuxing, decoding (V4L2 hardware, 10-bit HEVC as Q10C; software; 3D Blu-ray and MV-HEVC rewritten for the hardware decoder), Dolby Vision RPUs, the A/V clock, ALSA audio, subtitles (libass for ASS), thumbnails |
+| `fp-render` | The Vulkan renderer: the projection shader for every format, the Q10C to P010 conversion (Dolby Vision applied in it), egui panels, quads |
 | `fp-xr` | OpenXR: the session and swapchains, controller input, passthrough |
 | `fp-xr-loader` | Finds the active OpenXR runtime and loads it directly, with no Khronos loader to ship (shared with `frame-probe`) |
 | `fp-library` | The SQLite database: folder scanning, the metadata and thumbnail worker, search, watch history |
@@ -167,6 +169,20 @@ as bytes, so this pipeline takes all its descriptors from descriptor
 buffers, the scene's parameters included. HDR 10-bit frames are still
 converted, as their scenes are measured in the converted planes.
 
+Dolby Vision pictures with no HDR10 or SDR base (IPT-PQ-c2: profile 5, and
+profile 20, the 3D films of streaming services) are turned into BT.2020 PQ
+as their RPUs say, so the rest of the renderer sees HDR10.
+`fp-media/src/dovi.rs` reads each picture's RPU (FFmpeg's decoder attaches
+it; the hardware decoder's frames get it from their packet, by pts) into
+reshaping curves and matrices. A Q10C frame gets them in the conversion
+itself, the `dovi` entry of `shaders/q10c.wgsl` with `dovi.wgsl`, which
+reads TP10 once and writes P010 once, so it costs about what the plain
+copy did (4 ms for a 4K-per-eye pair on the Frame). A software decoder's frame gets them in place after its
+upload (`dovi_planes.wgsl`), and a thumbnail on the CPU after scaling
+(`Dovi::pq_rgb`). Chroma is reshaped once per chroma sample, with the mean
+luma of its four pixels. A stream is IPT-PQ-c2 by its colour fields or, when
+they say nothing, by its Dolby Vision configuration (`dovi::ipt_stream`).
+
 Comfort focus (`fp-render/src/focus.rs`) measures how close what the
 viewer looks at is, 20 times a second. After the eye passes, the scene
 shader's `fs_focus` draws strips of both eyes' luma round the aim into a
@@ -225,6 +241,23 @@ radius round that camera (`Params.focus.w` and `eyes`), and turn the eyes'
 pictures apart about the head's up to ease close things (`focus.z` and
 `relief`); the measurement leaves both out, reading the video as filmed.
 
+A frame whose eye pictures wouldn't change isn't drawn. `Renderer::prepare`
+works out the eye passes and compares them with the last drawn: the
+scene's parameters without each eye's view (nor, for a 180°/360° video,
+where the picture is placed, which follows the head's position), the
+video frame, the subtitle overlay, the cinema, the foveation and the quads
+drawn into the eyes (the subtitle strip, a menu while it fades), each
+panel's picture by its version and within 3 mm of where it was. With them
+all the same, comfort focus off, the eyes within 3 mm and 5° of where
+they were and the gaze within 15° (well inside foveation's 30° of full
+detail), for at most half a second, `Renderer::reuse_eyes` records nothing
+and `XrSession::end_frame` submits the eye images last released again
+with the views they were drawn for; the runtime turns them to where the
+head is (by rotation only, as no depth is submitted). Otherwise
+`XrSession::acquire_eyes` takes new ones for `Renderer::record_eyes`. An
+HDR scene's peak, read back two frames late, draws again only once it
+moves by more than 0.01 of a PQ code.
+
 **Sources and browsing.** Every source implements one `Source` trait
 (`list`, `open`, `details`). Each kind gets its own browser in `ui/`:
 `local.rs`, `folders.rs`, `catalog.rs` and `feeds.rs`, built from the
@@ -273,6 +306,17 @@ query, item and capability contract. `ui/catalog.rs` owns their page stack;
 wire parsing stays in `mediabrowser/` and `plex/`. Capability flags hide
 unsupported server favorites and filters. The old `Mb*` names remain
 aliases for callers of the MediaBrowser API.
+
+A video's intro, recap and credits (`fp_core::source::Segment`) come with
+its details: Jellyfin's media segments (a `/MediaSegments` request; its
+Outro is the credits), Emby's `IntroStart`, `IntroEnd` and `CreditsStart`
+marker chapters, and Plex's markers (`includeMarkers`); only Jellyfin marks
+recaps. `skips.rs` turns them into Skip intro, Skip recap, Skip credits or
+the Up next card in the last credits. `catalog::next_episode` finds the
+episode after one with `Catalog::item`, `episodes` and `seasons`, so every
+server shares it; the app adds it to Up next while the queue began with one
+video opened alone (`Queue::follows_series`), and the card offers only it
+(`Queue::next_episode`).
 
 Plex genre filters use facet IDs. Studio filters use studio names with the
 string equality operator (`studio==...`), encoded once; PMS may already
@@ -356,6 +400,15 @@ with, from the Subtitles setting and the tracks' languages
 embedded tracks itself; files are loaded whole. Text cues are set by
 cosmic-text (`ui/subtitle_text.rs`) with the system's fonts, loaded on a
 thread at startup, so every script is shaped; egui sets them until then.
+ASS and SSA tracks keep each event line as FFmpeg's decoder gives it
+(`Cue::ass`) and the stream's or file's header; on a flat picture
+`styled_subtitles.rs` hands them to libass (`fp_media::ass`, built by
+`tools/build-ffmpeg.sh` without fontconfig, so fonts come from the video's
+attachments, `fc-match` for the styles' families, and Noto Sans CJK as the
+default) on a thread of its own, once a video frame, as animated
+typesetting can take libass longer than a frame on the Frame; the renderer
+lays the newest drawing over the picture (`Renderer::set_subtitle_overlay`,
+binding 14 of the eye passes).
 
 **OpenSubtitles.** The client lives in `fp-sources/src/opensubtitles`.
 The app searches only when the search panel is opened or submitted, using
@@ -388,6 +441,26 @@ reader (`udf.rs`, 2.50 metadata partitions included), the playlists
 (`mpls.rs`) and the main title, its longest playlist. `Input` plays its
 clips one after another, their timestamps moved onto the title's clock;
 3D titles read each clip's SSIF straight out of the image.
+
+**MV-HEVC.** `fp-media/src/mv_hevc` does for MV-HEVC (streaming services'
+3D films, iPhone and Vision Pro spatial video) what `mvc` does for 3D
+Blu-ray: it rewrites the second view into the same plain HEVC stream, which
+the Frame's decoder takes. Each picture of the second view keeps its view's
+POC distances, 16384 past the base's, with its reference picture set
+written out in every slice header and the base picture it predicts from as
+a long-term reference. When that base picture is still a short-term
+reference too, a skip-only copy of it (`copy.rs`, a tiny CABAC encoder) is
+decoded first, not shown. The merged SPS asks for no reordering, which Iris
+honours, so pictures come out in decoding order and pair up by access
+unit; they wait their turn in display order. A stream the rewrite can't
+take (temporal motion vector prediction from a copied picture, more than
+two views, a POC reset) goes to FFmpeg's MV-HEVC decoder, which is given
+the packets again from the keyframe before the oldest picture not yet
+shown. Which view is which eye comes from the 3D reference displays SEI (an
+iPhone's base view is its right eye). A 10-bit pair is one frame holding
+both Q10C pictures (`frame::set_q10c_pair`), converted side by side. The
+ITU conformance streams in `tests/data/mv-hevc` check the rewrite decodes
+to exactly FFmpeg's pictures.
 
 **Frame sequential 3D.** `fp-media/src/frame_seq.rs` wraps an ordinary
 decoder and puts each left frame and the right frame after it side by side,
@@ -438,7 +511,7 @@ checked again; any other is checked once a day with `If-None-Match` /
 
 | Folder | What's in it |
 |---|---|
-| `~/frameplayerx` | The app: binary, launcher, `lib/` (FFmpeg, dav1d), artwork, `VERSION` |
+| `~/frameplayerx` | The app: binary, launcher, `lib/` (FFmpeg with dav1d, libass, FriBidi), artwork, `VERSION` |
 | `~/frameplayerx.old` | The previous version, kept for rollback |
 | `~/.config/frameplayerx` | `settings.json`, `sources.json` (passwords, readable only by the user) and the optional `env` file |
 | `~/.local/share/frameplayerx` | The database, `frameplayerx.log` (and `.log.old`), and `Interactive/`, searched for scripts not next to their video |
@@ -543,6 +616,8 @@ A skip slower than 2 s counts as a failure, so a slow route ends in `FAIL`; the 
 ### Measuring GPU time
 
 Every 10 s the log has a `frame GPU ms` line beside `frame CPU ms`: the GPU's time per frame (median, 95th percentile, longest) and the median of each part of a frame (`video`: an upload, a 10-bit conversion and HDR measuring; `eyes`: both eye passes; `panels`: painting the menus; `layers`: copying them into the compositor's layers), from timestamps the renderer writes between the parts. The compositor's own work isn't in it. The same work takes longer at a lower GPU clock, so the line ends with the clock. In `--preview`, the `gpu` script command prints the same line for the frames since the last one, and the run ends with one for the rest; `--size 2160` renders the eyes at the headset's size.
+
+An `eye pictures` line follows: how many frames' eye pictures were drawn, with why (the first, a new video frame, changed, HDR, something in the eyes, comfort focus, the head moved or turned, the gaze moved, or half a second passed), and how many were shown again. Frames shown again count in `frame GPU ms` with no eye time, so with more than half of them shown again the `eyes` median reads 0.
 
 While comfort focus draws, a `comfort focus` line follows: how many measurements it made a second, how many were read back and what share of them gave a distance, what is in focus now (its distance and the easing), in what share of frames the aim followed the eyes, and the eye passes' mean GPU time with a measurement and without, whose difference is what a measurement costs. A `--preview` run ends with the same line.
 
@@ -650,7 +725,7 @@ What the code relies on about the platform:
   finds the active runtime's manifest and talks to it directly, so there's
   no Khronos loader to ship.
 - Native ARM64 apps run **outside the Steam Linux Runtime** container, so
-  the release carries FFmpeg and dav1d in `lib/` and asks nothing newer
+  the release carries FFmpeg, dav1d and libass in `lib/` and asks nothing newer
   than glibc 2.28 of the system.
 - The Frame controllers have their own interaction profile,
   `/interaction_profiles/valve/frame_controller_valve`, from the
@@ -750,6 +825,16 @@ headset and copies the text and JSON reports into `probe-reports/`.
    unless it's a beta, only once every file is in and downloads back
    identical to the one built (an alpha stays a draft). A run that fails
    leaves a draft nobody sees, which the next run of that version replaces.
+
+   `frameplayerx-install` is built and tested on Linux, Windows and macOS
+   only when something it's built from changes: its crate, `fp-updater`,
+   `Cargo.lock`, `Cargo.toml`, `rust-toolchain.toml` or `ci.yml`. Otherwise
+   CI takes all three from its cache, as it does the FFmpeg builds, so a
+   release doesn't wait for one of GitHub's few macOS runners. Of pull
+   requests only `beta`'s into `main` builds them, as it stays open a while
+   before a release; for the others the workspace tests cover the installer
+   on Linux, and the next push to `main` or release run builds it for every
+   PC.
 
 CI runs only GitHub's own Actions. Dependabot opens one pull request a
 month with the crates' compatible updates (`Cargo.lock` only, within what

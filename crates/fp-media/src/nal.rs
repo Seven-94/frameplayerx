@@ -175,7 +175,7 @@ pub(crate) enum Packing {
 }
 
 /// The type and payload of each message in an SEI RBSP.
-fn sei_messages(mut rbsp: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
+pub(crate) fn sei_messages(mut rbsp: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
     // Each is its type and size, in bytes of 255 and a last one that add up.
     fn number(rest: &mut &[u8]) -> Option<usize> {
         let mut n = 0;
@@ -283,7 +283,7 @@ impl Record {
 
 /// The parameter sets in a stream's extradata, each a whole NAL unit; of an
 /// avcC record, the SPSs alone.
-fn parameter_sets(hevc: bool, extradata: &[u8]) -> Vec<&[u8]> {
+pub(crate) fn parameter_sets(hevc: bool, extradata: &[u8]) -> Vec<&[u8]> {
     // Each unit in a record is its 16-bit length, then the unit.
     fn take<'a>(rest: &mut &'a [u8], into: &mut Vec<&'a [u8]>) -> Option<()> {
         let [hi, lo, tail @ ..] = *rest else {

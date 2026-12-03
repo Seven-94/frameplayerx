@@ -14,19 +14,23 @@
 //! - [`frame`]: decoded video frames in GPU-uploadable layouts.
 //! - [`player`]: the threaded player with a video-master clock.
 //! - [`audio`]: output, time-stretch and ambisonic rendering.
+//! - [`subtitle`]: subtitle cues; [`ass`]: ASS and SSA drawn by libass.
 //! - [`thumb`]: probing and frame grabs for the library.
 
+pub mod ass;
 pub mod audio;
 pub mod bench;
 pub(crate) mod bluray;
 pub mod clock;
 pub(crate) mod decode;
 pub(crate) mod deinterlace;
+pub mod dovi;
 pub mod frame;
 pub(crate) mod frame_seq;
 pub mod info;
 pub(crate) mod input;
 pub(crate) mod io;
+pub(crate) mod mv_hevc;
 pub(crate) mod mvc;
 pub(crate) mod nal;
 pub mod player;

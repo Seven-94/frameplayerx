@@ -24,7 +24,7 @@ use fp_core::sync::lock;
 use fp_core::{ByteSource, NetCounters};
 use fp_ffmpeg_sys as ff;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -294,7 +294,15 @@ struct Shared {
     ended: AtomicBool,
     error: Mutex<Option<String>>,
     cues: Mutex<Vec<Cue>>,
-    external_cues: Mutex<(Vec<Cue>, i32)>,
+    external_cues: Mutex<Vec<Cue>>,
+    /// The external file's script info and styles, when it is ASS or SSA.
+    external_ass: Mutex<Option<Arc<str>>>,
+    /// Milliseconds later (earlier when negative) the subtitles show and
+    /// the sound plays.
+    subtitle_delay_ms: AtomicI32,
+    audio_delay_ms: AtomicI32,
+    /// [`PlayerConfig::read_ahead_secs`].
+    read_ahead_secs: f64,
     head: Mutex<ambisonic::Quat>,
     volume: Mutex<f32>,
     speed: Mutex<f64>,
@@ -330,6 +338,10 @@ pub struct Player {
     shared: Arc<Shared>,
     info: MediaInfo,
     threads: Vec<JoinHandle<()>>,
+    /// Each embedded ASS or SSA stream's script info and styles.
+    ass_headers: Vec<(usize, Arc<str>)>,
+    /// The fonts the video carries, for its ASS subtitles.
+    fonts: Arc<Vec<crate::ass::Font>>,
 }
 
 /// The streams a video starts with: an audio stream in place of the file's
@@ -406,6 +418,10 @@ impl Player {
             error: Mutex::new(None),
             cues: Mutex::new(Vec::new()),
             external_cues: Mutex::default(),
+            external_ass: Mutex::default(),
+            subtitle_delay_ms: AtomicI32::new(0),
+            audio_delay_ms: AtomicI32::new(0),
+            read_ahead_secs: config.read_ahead_secs,
             head: Mutex::new(ambisonic::IDENTITY),
             volume: Mutex::new(config.volume),
             speed: Mutex::new(1.0),
@@ -451,12 +467,19 @@ impl Player {
         }
         let subtitle_decoders: Vec<(usize, Decoder)> = info
             .subtitle_streams()
-            .filter_map(|s| {
-                Decoder::open(&input, s.index, HwDecode::Off)
-                    .ok()
-                    .map(|d| (s.index, d))
+            .filter_map(|s| match Decoder::open(&input, s.index, HwDecode::Off) {
+                Ok(d) => Some((s.index, d)),
+                Err(e) => {
+                    log::warn!("subtitle stream {}: {e}", s.index);
+                    None
+                }
             })
             .collect();
+        let ass_headers = subtitle_decoders
+            .iter()
+            .filter_map(|(i, d)| subtitle::ass_header(d).map(|h| (*i, h)))
+            .collect();
+        let fonts = Arc::new(subtitle::attached_fonts(&input));
 
         let mut threads = Vec::new();
         if config.start_at > 0.0 && config.timeline.is_none() {
@@ -497,6 +520,8 @@ impl Player {
             shared,
             info,
             threads,
+            ass_headers,
+            fonts,
         })
     }
 
@@ -660,36 +685,81 @@ impl Player {
 
     /// Loads an external subtitle file; replaces any previous one.
     pub fn load_subtitles(&self, src: Arc<dyn ByteSource>, name: &str) -> Result<usize> {
-        let cues = subtitle::load_file(src, name)?;
-        let n = cues.len();
-        self.set_external_subtitles(cues);
+        let subs = subtitle::load_file(src, name)?;
+        let n = subs.cues.len();
+        self.set_external_subtitles(subs);
         Ok(n)
     }
 
-    /// Shows `cues` (from [`subtitle::load_file`]) in place of the
-    /// embedded subtitles.
-    pub fn set_external_subtitles(&self, cues: Vec<Cue>) {
-        *lock(&self.shared.external_cues) = (cues, 0);
-    }
-
-    pub fn set_external_subtitle_delay(&self, delay_ms: i32) {
-        lock(&self.shared.external_cues).1 = delay_ms;
+    /// Shows a file's subtitles (from [`subtitle::load_file`]) in place of
+    /// the embedded ones.
+    pub fn set_external_subtitles(&self, subs: subtitle::Subtitles) {
+        *lock(&self.shared.external_cues) = subs.cues;
+        *lock(&self.shared.external_ass) = subs.ass_header;
     }
 
     pub fn clear_external_subtitles(&self) {
-        *lock(&self.shared.external_cues) = (Vec::new(), 0);
+        lock(&self.shared.external_cues).clear();
+        *lock(&self.shared.external_ass) = None;
+    }
+
+    /// The script info and styles of the ASS or SSA subtitles showing,
+    /// which libass draws them with ([`crate::ass`]).
+    pub fn ass_header(&self) -> Option<Arc<str>> {
+        if !lock(&self.shared.external_cues).is_empty() {
+            return lock(&self.shared.external_ass).clone();
+        }
+        let stream = self.subtitle_stream()?;
+        self.ass_headers
+            .iter()
+            .find(|(i, _)| *i == stream)
+            .map(|(_, h)| h.clone())
+    }
+
+    /// The fonts the video carries, for its ASS subtitles.
+    pub fn fonts(&self) -> Arc<Vec<crate::ass::Font>> {
+        self.fonts.clone()
+    }
+
+    /// Shows subtitles, from a file or embedded, `delay_ms` later (earlier
+    /// when negative). Embedded ones are decoded only as the video is read,
+    /// so they show at most [`Self::embedded_subtitle_lead`] early.
+    pub fn set_subtitle_delay(&self, delay_ms: i32) {
+        self.shared
+            .subtitle_delay_ms
+            .store(delay_ms, Ordering::Relaxed);
+    }
+
+    /// Plays the sound `delay_ms` later (earlier when negative) than the
+    /// picture.
+    pub fn set_audio_delay(&self, delay_ms: i32) {
+        self.shared
+            .audio_delay_ms
+            .store(delay_ms, Ordering::Relaxed);
+    }
+
+    /// Seconds the video is always read ahead, so embedded subtitles are
+    /// decoded at least this long before they are due.
+    pub fn embedded_subtitle_lead(&self) -> f64 {
+        self.shared.read_ahead_secs
+    }
+
+    /// Where in the subtitles' time the video is: its position less their
+    /// delay.
+    pub fn subtitle_time(&self) -> f64 {
+        let delay = f64::from(self.shared.subtitle_delay_ms.load(Ordering::Relaxed)) / 1000.0;
+        self.position() - delay
     }
 
     /// Subtitle cues visible now (external file first, then embedded).
     pub fn subtitles(&self) -> Vec<Cue> {
-        let t = self.position();
+        let at = self.subtitle_time();
         let ext = lock(&self.shared.external_cues);
-        if !ext.0.is_empty() {
-            let at = t - f64::from(ext.1) / 1000.0;
-            return subtitle::active(&ext.0, at).into_iter().cloned().collect();
+        if !ext.is_empty() {
+            return subtitle::active(&ext, at).into_iter().cloned().collect();
         }
         let cues = lock(&self.shared.cues);
-        subtitle::active(&cues, t).into_iter().cloned().collect()
+        subtitle::active(&cues, at).into_iter().cloned().collect()
     }
 
     /// Head orientation for ambisonic audio (OpenXR quaternion x, y, z, w).
@@ -1846,6 +1916,13 @@ fn video_thread(sh: Arc<Shared>, mut dec: Decoder, cap: usize) {
     }
 }
 
+/// Frames of silence to add (positive) or of sound to drop (negative) to
+/// move the sound from `applied` to `wanted` seconds late at `speed`, half
+/// a second at most at a time.
+fn timing_shift(wanted: f64, applied: f64, speed: f64) -> i64 {
+    ((wanted - applied).clamp(-0.5, 0.5) / speed * f64::from(audio::RATE)) as i64
+}
+
 fn audio_thread(
     sh: Arc<Shared>,
     mut decoders: Vec<(usize, Decoder)>,
@@ -1862,6 +1939,9 @@ fn audio_thread(
     let mut frame = Frame::new();
     let mut buf: Vec<f32> = Vec::new();
     let mut was_paused = false;
+    // The timing the sound plays with so far, seconds: a change is put in
+    // exactly, while the drift check below lets up to 60 ms pass.
+    let mut applied = 0.0;
     if let Some((_, d)) = decoders.iter().find(|(i, _)| Some(*i) == current) {
         sh.stats().audio_decoder = d.name.clone();
     }
@@ -1921,6 +2001,7 @@ fn audio_thread(
             resampler.reset();
             stretch.reset();
             sink.flush();
+            applied = 0.0;
         }
         let Some(pkt) = pkt else {
             sh.audio_done.store(true, Ordering::Release);
@@ -1959,10 +2040,27 @@ fn audio_thread(
             if out.is_empty() {
                 continue;
             }
+            let mut out = &out[..];
+            let mut pts = pts;
+            let wanted = f64::from(sh.audio_delay_ms.load(Ordering::Relaxed)) / 1000.0;
+            let shift = timing_shift(wanted, applied, speed);
+            if shift > 0 {
+                let _ = sink.write(&vec![0.0; shift as usize * 2]);
+                applied += shift as f64 / audio::RATE as f64 * speed;
+            } else if shift < 0 {
+                let dropped = (shift.unsigned_abs() as usize).min(out.len() / 2);
+                out = &out[dropped * 2..];
+                let secs = dropped as f64 / audio::RATE as f64 * speed;
+                pts += secs;
+                applied -= secs;
+                if out.is_empty() {
+                    continue;
+                }
+            }
             // Sync against the video clock: when will this chunk be heard,
             // and what media time will the clock show then?
             let heard_at = sh.clock.now() + sink.delay() * speed;
-            let diff = pts - heard_at;
+            let diff = pts + applied - heard_at;
             let samples: &[f32] = if diff < -0.06 {
                 let skip = ((-diff / speed) * audio::RATE as f64) as usize * 2;
                 if skip >= out.len() {
@@ -1975,7 +2073,7 @@ fn audio_thread(
                     let pad = ((diff / speed).min(0.5) * audio::RATE as f64) as usize * 2;
                     let _ = sink.write(&vec![0.0; pad]);
                 }
-                &out
+                out
             };
             if let Err(e) = sink.write(samples) {
                 log::warn!("{e}");
@@ -2124,7 +2222,7 @@ mod tests {
     }
 
     #[test]
-    fn external_subtitle_delay_uses_the_absolute_transcode_timeline() {
+    fn subtitle_delay_uses_the_absolute_transcode_timeline() {
         let p = transcode(100.0, None);
         first_frame(&p);
         p.pause();
@@ -2134,16 +2232,20 @@ mod tests {
             end: t + end,
             text: text.into(),
             bitmaps: Vec::new(),
+            ass: None,
         };
-        p.set_external_subtitles(vec![
-            cue(-0.35, -0.15, "earlier cue"),
-            cue(-0.10, 0.10, "current cue"),
-            cue(0.15, 0.35, "later cue"),
-        ]);
+        p.set_external_subtitles(subtitle::Subtitles {
+            cues: vec![
+                cue(-0.35, -0.15, "earlier cue"),
+                cue(-0.10, 0.10, "current cue"),
+                cue(0.15, 0.35, "later cue"),
+            ],
+            ass_header: None,
+        });
         assert_eq!(p.subtitles()[0].text, "current cue");
-        p.set_external_subtitle_delay(250);
+        p.set_subtitle_delay(250);
         assert_eq!(p.subtitles()[0].text, "earlier cue");
-        p.set_external_subtitle_delay(-250);
+        p.set_subtitle_delay(-250);
         assert_eq!(p.subtitles()[0].text, "later cue");
         p.clear_external_subtitles();
         assert!(p.subtitles().is_empty());
@@ -2368,6 +2470,54 @@ mod tests {
         assert_eq!(
             p.subtitles().first().map(|c| c.text.clone()).as_deref(),
             Some("Hello world")
+        );
+    }
+
+    #[test]
+    fn embedded_subtitles_move_with_the_subtitle_timing() {
+        let p = open(
+            "hevc10_tb.mkv",
+            PlayerConfig {
+                start_paused: true,
+                ..cfg()
+            },
+        );
+        run(&p, 2.0, |_, f| f.is_some());
+        p.seek(0.5, true);
+        run(&p, 2.0, |p, f| {
+            f.is_some_and(|f| f.pts >= 0.4) && p.state() != PlayerState::Buffering
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while p.subtitles().is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // The line shows from 0.2 s to 1.0 s; at 0.5 s, 0.45 s later is
+        // before it starts, and 0.4 s earlier still within it.
+        p.set_subtitle_delay(450);
+        assert!(p.subtitles().is_empty());
+        p.set_subtitle_delay(-400);
+        assert_eq!(p.subtitles()[0].text, "Hello world");
+    }
+
+    #[test]
+    fn a_change_of_audio_timing_is_put_in_whole() {
+        assert_eq!(timing_shift(0.05, 0.0, 1.0), 2400, "later: silence");
+        assert_eq!(
+            timing_shift(-0.05, 0.0, 1.0),
+            -2400,
+            "earlier: sound dropped"
+        );
+        assert_eq!(timing_shift(0.2, 0.2, 1.0), 0);
+        assert_eq!(timing_shift(-0.1, 0.05, 1.0), -7200);
+        assert_eq!(
+            timing_shift(2.0, 0.0, 1.0),
+            24_000,
+            "half a second at a time"
+        );
+        assert_eq!(
+            timing_shift(0.1, 0.0, 2.0),
+            2400,
+            "at double speed, half as long"
         );
     }
 

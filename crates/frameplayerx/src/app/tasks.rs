@@ -32,6 +32,9 @@ pub(super) enum Job {
     },
     /// The videos a server grid's Play all fetched, for Up next.
     PlayAll(Result<Vec<OpenRequest>, String>),
+    /// The next episode of the series of the video opened `seq`th, if it
+    /// has one, for Up next.
+    NextEpisode(u64, Option<Box<OpenRequest>>),
     /// A folder tree's queue, identified by the cancellation flag of its scan.
     FolderPlayAll {
         cancel: Arc<AtomicBool>,
@@ -122,7 +125,7 @@ pub(super) enum Job {
         selection: u64,
         search: Option<u64>,
         location: String,
-        result: Result<Vec<fp_media::Cue>, String>,
+        result: Result<fp_media::subtitle::Subtitles, String>,
     },
 }
 
@@ -444,6 +447,11 @@ impl App {
             } => {
                 if let Some(j) = self.ui.catalog_page(&source) {
                     j.loaded(seq, *result);
+                }
+            }
+            Job::NextEpisode(seq, req) => {
+                if let Some(req) = req.filter(|_| seq == self.open_seq) {
+                    self.queue.add_next_episode(*req);
                 }
             }
             Job::PlayAll(result) => match result {
@@ -842,6 +850,7 @@ impl App {
                 self.last_activity = Instant::now();
                 self.sub_key.clear();
                 self.ui.invalidate();
+                self.find_next_episode();
             }
             Err(e) => {
                 log::warn!("open failed: {e}");
@@ -1105,6 +1114,39 @@ impl App {
             req.source_subtitle = Some(subtitle.unwrap_or_else(|| "0".into()));
         }
         self.open_request(req);
+    }
+
+    /// Asks the server for the series' next episode after an episode
+    /// opened on its own, or reached from one, for Up next.
+    fn find_next_episode(&mut self) {
+        let Some(p) = self
+            .playback
+            .as_ref()
+            .filter(|_| self.queue.wants_next_episode())
+        else {
+            return;
+        };
+        let Some(source_id) = p.request.source_id.clone() else {
+            return;
+        };
+        let Some(src) = self.services.opener.source(&source_id) else {
+            return;
+        };
+        let location = p.request.location.clone();
+        let seq = self.open_seq;
+        self.jobs.spawn("next-episode", move || {
+            let next = src.as_catalog().and_then(|catalog| {
+                let id = catalog.id_of(&location)?;
+                fp_sources::catalog::next_episode(catalog, &id)
+                    .inspect_err(|e| log::info!("next episode after {id}: {e}"))
+                    .ok()
+                    .flatten()
+            });
+            Job::NextEpisode(
+                seq,
+                next.map(|item| Box::new(ui::catalog::request(&source_id, &item, false))),
+            )
+        });
     }
 
     pub(super) fn open_request(&mut self, mut req: OpenRequest) {

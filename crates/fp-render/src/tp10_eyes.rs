@@ -16,7 +16,7 @@ use ash::vk;
 /// Binding of the first luma band; the chroma bands follow the luma ones.
 const LUMA: u32 = 2;
 const CHROMA: u32 = LUMA + MAX_LUMA_BANDS as u32;
-const BINDINGS: u32 = CHROMA + MAX_CHROMA_BANDS as u32;
+const BINDINGS: u32 = crate::renderer::SUBTITLES_BINDING + 1;
 
 /// One frame slot's descriptors and parameters, mapped for the CPU.
 struct SlotBuffers {
@@ -320,9 +320,16 @@ impl Tp10Eyes {
         Ok(s)
     }
 
-    /// Writes slot `slot`'s parameters and `picture`'s bands, for the frame
-    /// being recorded in it (the slot's last one has finished).
-    pub fn write(&mut self, slot: usize, params: &SceneParams, picture: &Sampled) {
+    /// Writes slot `slot`'s parameters, `picture`'s bands and the styled
+    /// `subtitles`, for the frame being recorded in it (the slot's last one
+    /// has finished).
+    pub fn write(
+        &mut self,
+        slot: usize,
+        params: &SceneParams,
+        picture: &Sampled,
+        subtitles: vk::ImageView,
+    ) {
         let Some(s) = self.slots.get(slot) else {
             return;
         };
@@ -348,6 +355,22 @@ impl Tp10Eyes {
                 let at = self.offsets[first as usize + i];
                 set[at..at + self.sampled_size].copy_from_slice(bytemuck::cast_slice(band));
             }
+        }
+        let info = vk::DescriptorImageInfo::default()
+            .image_view(subtitles)
+            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
+        let at = self.offsets[crate::renderer::SUBTITLES_BINDING as usize];
+        // SAFETY: the view is valid and the destination holds a sampled image
+        // descriptor (its size checked in `create`).
+        unsafe {
+            self.db.get_descriptor(
+                &vk::DescriptorGetInfoEXT::default()
+                    .ty(vk::DescriptorType::SAMPLED_IMAGE)
+                    .data(vk::DescriptorDataEXT {
+                        p_sampled_image: &info,
+                    }),
+                &mut set[at..at + self.sampled_size],
+            );
         }
     }
 

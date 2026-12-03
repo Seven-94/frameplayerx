@@ -3,7 +3,7 @@
 use super::theme::Weight;
 use super::widgets::{Kind, ListArea, Tip};
 use super::{Action, View, depth, fmt_time, icons, premium, theme, widgets};
-use crate::playback::Quality;
+use crate::playback::{MAX_DELAY_MS, Quality, Timing, TrackKind};
 use crate::subtitles::Pick;
 use egui::{Align, Color32, Layout, RichText, Sense, Vec2};
 use fp_core::format::{Projection, StereoLayout, VideoFormat};
@@ -393,6 +393,121 @@ pub fn wake_panel(ctx: &egui::Context, v: &mut View) {
         }
     });
 }
+
+/// Skip intro, Skip recap or Skip credits, or the Up next card in the last
+/// credits, at the panel's bottom right. Returns what it drew, which alone
+/// takes the rays.
+pub fn skip_panel(ctx: &egui::Context, v: &mut View) -> Option<egui::Rect> {
+    use crate::skips::Offer;
+    use fp_core::source::SegmentKind;
+    let (offer, next) = v.state.skip.clone()?;
+    let room = widgets::SHADOW_ROOM;
+    let area = egui::Area::new(egui::Id::new("skip"))
+        .anchor(
+            egui::Align2::RIGHT_BOTTOM,
+            Vec2::new(-f32::from(room.right), -f32::from(room.bottom)),
+        )
+        .show(ctx, |ui| match offer {
+            Offer::Skip { kind, to } => {
+                let label = match kind {
+                    SegmentKind::Intro => tr!("player-skip-intro"),
+                    SegmentKind::Recap => tr!("player-skip-recap"),
+                    SegmentKind::Credits => tr!("player-skip-credits"),
+                };
+                let skip = widgets::button_sized(
+                    ui,
+                    Some(icons::SKIP_FORWARD),
+                    label,
+                    Kind::Primary,
+                    56.0,
+                );
+                if skip.clicked() {
+                    v.actions.push(Action::Seek(to));
+                }
+            }
+            Offer::UpNext { left } => {
+                egui::Frame::new()
+                    .fill(theme::SURFACE_3)
+                    .corner_radius(20)
+                    .inner_margin(egui::Margin::same(18))
+                    .shadow(egui::Shadow {
+                        offset: [0, 8],
+                        blur: 24,
+                        spread: 0,
+                        color: Color32::from_black_alpha(150),
+                    })
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 16.0;
+                            let (pic, _) = ui.allocate_exact_size(UP_NEXT_PICTURE, Sense::hover());
+                            let picture = next.as_ref().and_then(|n| n.picture.as_deref());
+                            super::page::picture(ui, v.thumbs, picture, pic, 12, icons::FILM_STRIP);
+                            ui.vertical(|ui| {
+                                ui.set_width(UP_NEXT_WIDTH);
+                                let heading = match left {
+                                    Some(s) => format!(
+                                        "{} · {}",
+                                        tr!("player-up-next"),
+                                        tr!("player-up-next-in", seconds = (s as i64))
+                                    ),
+                                    None => tr!("player-up-next").to_string(),
+                                };
+                                ui.label(
+                                    RichText::new(heading)
+                                        .font(theme::font(Weight::Medium, 16.0))
+                                        .color(theme::TEXT_2),
+                                );
+                                if let Some(n) = &next {
+                                    widgets::title_line(
+                                        ui,
+                                        &n.title,
+                                        theme::font(Weight::SemiBold, 22.0),
+                                        theme::TEXT,
+                                        UP_NEXT_WIDTH,
+                                    );
+                                }
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 10.0;
+                                    let play = widgets::button(
+                                        ui,
+                                        Some(icons::PLAY),
+                                        tr!("player-play-now"),
+                                        Kind::Primary,
+                                    );
+                                    if play.clicked() {
+                                        v.actions.push(Action::PlayUpNext);
+                                    }
+                                    let hide = widgets::button(
+                                        ui,
+                                        None,
+                                        tr!("player-hide"),
+                                        Kind::Secondary,
+                                    );
+                                    if hide.clicked() {
+                                        v.actions.push(Action::HideSkip);
+                                    }
+                                });
+                            });
+                        })
+                    });
+            }
+        });
+    Some(area.response.rect)
+}
+
+/// The episode the Up next card offers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NextUp {
+    pub title: String,
+    /// The server's picture of it.
+    pub picture: Option<String>,
+}
+
+/// The width of the Up next card's words and buttons, in points.
+const UP_NEXT_WIDTH: f32 = 300.0;
+/// The Up next card's picture, beside its words, in points.
+const UP_NEXT_PICTURE: Vec2 = Vec2::new(192.0, 108.0);
 
 /// The latest toast, on its own panel over the video.
 pub fn toast_panel(ctx: &egui::Context, v: &mut View) {
@@ -1009,9 +1124,11 @@ pub(crate) fn stream_info_labels(
         "vp9" => "VP9",
         c => c,
     };
-    // 3D Blu-ray: H.264 with a second view, decoded side by side.
+    // 3D Blu-ray and spatial video: a second view, decoded side by side.
     let codec = if v.mvc {
         format!("{codec} MVC")
+    } else if v.mv_hevc {
+        "MV-HEVC".to_string()
     } else {
         codec.to_string()
     };
@@ -1030,7 +1147,7 @@ pub(crate) fn stream_info_labels(
     } else {
         format!("{} ({}-bit {chroma})", v.pixel_format, v.bit_depth)
     };
-    let size = if v.mvc || v.frame_sequential {
+    let size = if v.mvc || v.mv_hevc || v.frame_sequential {
         let (w, h) = (v.width / 2, v.height);
         tr!("player-size-per-eye", width = w, height = h)
     } else {
@@ -1574,7 +1691,7 @@ fn format_tab(
         .player
         .info()
         .video_stream()
-        .filter(|v| pb.record_id.is_some() && !blu_ray && !v.frame_sequential)
+        .filter(|v| pb.record_id.is_some() && !blu_ray && !v.mv_hevc && !v.frame_sequential)
         .map(|v| v.deinterlaced);
     let stereo = pb.format.stereo.is_stereo();
     if stereo || interlaced.is_some() {
@@ -2546,6 +2663,17 @@ fn chapters_tab(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut
 const TRACK_ROW: f32 = 56.0;
 const TRACK_PAD: f32 = 20.0;
 const LIST_GAP: f32 = 10.0;
+/// A list's header: its name, and its Timing button.
+const LIST_HEAD: f32 = 32.0;
+/// Rows of a list that its timing, shown in its place, needs: one more
+/// when its step keys take two rows.
+const TIMING_ROWS: usize = 3;
+/// Between a list's edge and its timing: the card's margin and the
+/// timing's own.
+const TIMING_INSET: f32 = 4.0 + 14.0;
+const STEP_GAP: f32 = 8.0;
+/// Room each side of a step key's label.
+const STEP_TEXT_PAD: f32 = 8.0;
 
 /// The subtitle tracks the panel lists, besides Off and Find subtitles:
 /// with a server's own tracks, those and the files that aren't its own.
@@ -2583,12 +2711,20 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
     let server_tracks = pb.transcoding.is_some() && !pb.source_tracks.is_empty();
     let audio: Vec<_> = info.audio_streams().collect();
     let subtitles = crate::subtitles::rows(&v.settings.subtitle_language, info, &pb.subtitle_files);
-    let label_h = ctx.fonts(|f| f.row_height(&theme::font(Weight::SemiBold, 13.0)));
+    let can_time = |kind| matches!(pb.timing(kind), Timing::Kept(_) | Timing::Download);
+    if v.state.timing_open.is_some_and(|kind| !can_time(kind)) {
+        v.state.timing_open = None;
+    }
+    let timing_open = v.state.timing_open;
     let quality_rows = if pb.targets.is_empty() {
         0
     } else {
         2 + pb.targets.len()
     };
+    let full = ctx.screen_rect() - widgets::SHADOW_ROOM;
+    let columns = if quality_rows > 0 { 3.0 } else { 2.0 };
+    let w = (full.width() - 2.0 * TRACK_PAD - TRACK_PAD * (columns - 1.0)) / columns;
+    let stacked = timing_open.is_some_and(|kind| steps_stacked(ctx, kind, w));
     let rows = audio
         .len()
         .max(if server_tracks {
@@ -2600,15 +2736,15 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
         .max(
             subtitle_rows(pb, &subtitles, server_tracks)
                 + 2
-                + if pb.active_managed_subtitle().is_some() {
-                    3
-                } else {
-                    0
-                },
+                + usize::from(pb.active_managed_subtitle().is_some()),
         )
-        .max(quality_rows) as f32;
-    let tall = 2.0 * TRACK_PAD + label_h + LIST_GAP + 8.0 + rows * TRACK_ROW;
-    let full = ctx.screen_rect() - widgets::SHADOW_ROOM;
+        .max(quality_rows)
+        .max(if timing_open.is_some() {
+            TIMING_ROWS + usize::from(stacked)
+        } else {
+            0
+        }) as f32;
+    let tall = 2.0 * TRACK_PAD + LIST_HEAD + LIST_GAP + 8.0 + rows * TRACK_ROW;
     let body = egui::Rect::from_min_max(
         egui::pos2(full.left(), (full.bottom() - tall).max(full.top())),
         full.max,
@@ -2620,12 +2756,11 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
         v.state.tracks_open = false;
     }
     let actions = &mut *v.actions;
+    let mut pressed = None;
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
         .show(ctx, |ui| {
             let inner = body.shrink(TRACK_PAD);
-            let columns = if quality_rows > 0 { 3.0 } else { 2.0 };
-            let w = (inner.width() - TRACK_PAD * (columns - 1.0)) / columns;
             let column = |i: f32| {
                 let x = inner.left() + i * (w + TRACK_PAD);
                 egui::Rect::from_min_size(egui::pos2(x, inner.top()), Vec2::new(w, inner.height()))
@@ -2634,12 +2769,35 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
                 quality_list(ui, column(2.0), pb, actions);
             }
             let playing = pb.player.audio_stream();
-            track_list(
+            let audio_title = if server_tracks {
+                let picked = pb.request.source_audio.as_deref();
+                pb.source_tracks
+                    .iter()
+                    .find(|s| !s.subtitle && picked.map_or(s.selected, |id| id == s.id))
+                    .map(|s| s.title.clone())
+            } else {
+                audio
+                    .iter()
+                    .find(|s| playing == Some(s.index))
+                    .map(|s| crate::subtitles::track_name(s))
+            };
+            let shown = pb.subtitles_showing();
+            let subtitle_title = subtitles
+                .iter()
+                .find(|row| row.pick == shown)
+                .map(|row| row.title.clone());
+            if track_list(
                 ui,
                 column(0.0),
                 tr!("tracks-audio"),
                 &pb.title,
+                |ui| timing_button(ui, pb, TrackKind::Audio, timing_open),
                 |ui, fresh| {
+                    if timing_open == Some(TrackKind::Audio) {
+                        let title = audio_title.as_deref().unwrap_or_default();
+                        timing_view(ui, pb, TrackKind::Audio, title, stacked, actions);
+                        return;
+                    }
                     if server_tracks {
                         for s in pb.source_tracks.iter().filter(|s| !s.subtitle) {
                             let on = pb
@@ -2676,18 +2834,30 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
                         }
                     }
                 },
-            );
-            track_list(
+            ) {
+                pressed = Some(TrackKind::Audio);
+            }
+            if track_list(
                 ui,
                 column(1.0),
                 tr!("settings-subtitles"),
                 &pb.title,
+                |ui| timing_button(ui, pb, TrackKind::Subtitles, timing_open),
                 |ui, fresh| {
+                    if timing_open == Some(TrackKind::Subtitles) {
+                        let title = subtitle_title.as_deref().unwrap_or_default();
+                        timing_view(ui, pb, TrackKind::Subtitles, title, stacked, actions);
+                        return;
+                    }
                     if track_row(ui, tr!("subtitle-find"), "", false).clicked() {
                         actions.push(Action::SubtitleSearch(super::subtitle_search::Action::Open));
                     }
-                    if let Some(attachment) = pb.active_managed_subtitle() {
-                        super::subtitle_search::timing(ui, attachment.delay_ms, actions);
+                    if pb.active_managed_subtitle().is_some()
+                        && widgets::button(ui, None, tr!("subtitle-remove"), Kind::Ghost).clicked()
+                    {
+                        actions.push(Action::SubtitleSearch(
+                            super::subtitle_search::Action::Remove,
+                        ));
                     }
                     if server_tracks {
                         let server_off = pb
@@ -2752,8 +2922,246 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
                         }
                     }
                 },
-            );
+            ) {
+                pressed = Some(TrackKind::Subtitles);
+            }
         });
+    if let Some(kind) = pressed {
+        v.state.timing_open = (timing_open != Some(kind)).then_some(kind);
+    }
+}
+
+/// The Timing button over a list: how far its track is moved, or why it
+/// can't be. Returns whether it was pressed.
+fn timing_button(
+    ui: &mut egui::Ui,
+    pb: &crate::playback::Playback,
+    kind: TrackKind,
+    open: Option<TrackKind>,
+) -> bool {
+    let why = match (pb.timing(kind), kind) {
+        (Timing::Kept(_) | Timing::Download, _) => None,
+        (Timing::InPicture, _) => Some(tr!("tracks-timing-in-picture")),
+        (Timing::Nothing, TrackKind::Audio) => Some(tr!("tracks-no-audio")),
+        (Timing::Nothing, TrackKind::Subtitles) => Some(tr!("tracks-timing-off")),
+    };
+    let delay = pb.delay_ms(kind);
+    let label = if delay == 0 {
+        tr!("tracks-timing").to_string()
+    } else {
+        timing_text(delay)
+    };
+    let resp = ui
+        .add_enabled_ui(why.is_none(), |ui| {
+            timing_pill(ui, &label, delay != 0, open == Some(kind))
+        })
+        .inner;
+    match why {
+        Some(why) => {
+            resp.tip(why);
+            false
+        }
+        None => resp.clicked(),
+    }
+}
+
+fn timing_pill(ui: &mut egui::Ui, label: &str, moved: bool, open: bool) -> egui::Response {
+    let g = widgets::one_line(
+        ui.painter(),
+        format!("{} {label}", icons::CLOCK),
+        theme::font(Weight::SemiBold, 14.0),
+        theme::TEXT,
+        320.0,
+    );
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(g.size().x + 24.0, LIST_HEAD), Sense::click());
+    if ui.is_rect_visible(rect) {
+        pill_face(ui, &resp, open);
+        let fg = if open || moved {
+            theme::ACCENT_HOVER
+        } else {
+            theme::TEXT_2
+        };
+        ui.painter()
+            .galley_with_override_text_color(rect.center() - g.size() / 2.0, g, fg);
+    }
+    resp
+}
+
+/// The small and large step for `kind`, in milliseconds: sound out of step
+/// with lips shows sooner than subtitles out of step.
+fn timing_steps(kind: TrackKind) -> (i32, i32) {
+    match kind {
+        TrackKind::Audio => (50, 500),
+        TrackKind::Subtitles => (100, 1000),
+    }
+}
+
+/// Whether `kind`'s four step keys don't fit their labels in one row of a
+/// list `width` wide, so they take two.
+fn steps_stacked(ctx: &egui::Context, kind: TrackKind, width: f32) -> bool {
+    let (small, large) = timing_steps(kind);
+    let widest = [-large, -small, small, large]
+        .into_iter()
+        .map(|step| {
+            ctx.fonts(|f| {
+                f.layout_no_wrap(step_text(step), step_font(), Color32::WHITE)
+                    .size()
+                    .x
+            })
+        })
+        .fold(0.0, f32::max);
+    let key = (width - 2.0 * TIMING_INSET - 3.0 * STEP_GAP) / 4.0;
+    key < widest + 2.0 * STEP_TEXT_PAD
+}
+
+/// The playing track's timing in place of its list: its name, how far it
+/// is moved, Reset, and a small and a large step each way, in one row or,
+/// `stacked`, the earlier pair beside the later.
+fn timing_view(
+    ui: &mut egui::Ui,
+    pb: &crate::playback::Playback,
+    kind: TrackKind,
+    title: &str,
+    stacked: bool,
+    actions: &mut Vec<Action>,
+) {
+    let (small, large) = timing_steps(kind);
+    let delay = pb.delay_ms(kind);
+    let earliest = pb.earliest_delay_ms(kind);
+    let text = |s: &str, weight, size, color| {
+        RichText::new(s)
+            .font(theme::font(weight, size))
+            .color(color)
+    };
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(14, 12))
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 12.0;
+            ui.horizontal(|ui| {
+                let reset = widgets::button_width(ui, None, tr!("adjust-reset"))
+                    + ui.spacing().item_spacing.x;
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    let width = ui.available_width() - reset;
+                    let font = theme::font(Weight::Regular, 14.0);
+                    widgets::title_line(ui, title, font, theme::TEXT_2, width);
+                    let color = if delay == 0 {
+                        theme::TEXT_3
+                    } else {
+                        theme::ACCENT_HOVER
+                    };
+                    ui.label(text(&timing_text(delay), Weight::SemiBold, 22.0, color));
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .add_enabled_ui(delay != 0, |ui| {
+                            widgets::button(ui, None, tr!("adjust-reset"), Kind::Ghost)
+                        })
+                        .inner
+                        .clicked()
+                    {
+                        actions.push(Action::Timing(kind, None));
+                    }
+                });
+            });
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(STEP_GAP, 6.0);
+                let mut key = |ui: &mut egui::Ui, width: f32, step: i32| {
+                    let enabled = if step < 0 {
+                        delay > earliest
+                    } else {
+                        delay < MAX_DELAY_MS
+                    };
+                    if ui
+                        .add_enabled_ui(enabled, |ui| step_key(ui, width, &step_text(step)))
+                        .inner
+                        .clicked()
+                    {
+                        actions.push(Action::Timing(kind, Some(step)));
+                    }
+                };
+                let side = |s| text(s, Weight::Regular, 13.0, theme::TEXT_3);
+                let earlier = tr!("tracks-timing-earlier-side");
+                let later = tr!("tracks-timing-later-side");
+                if stacked {
+                    ui.horizontal(|ui| {
+                        let w = (ui.available_width() - STEP_GAP) / 2.0;
+                        for (steps, label, align) in [
+                            ([-large, -small], earlier, Align::Min),
+                            ([large, small], later, Align::Max),
+                        ] {
+                            ui.vertical(|ui| {
+                                ui.set_width(w);
+                                for step in steps {
+                                    key(ui, w, step);
+                                }
+                                ui.with_layout(Layout::top_down(align), |ui| {
+                                    ui.label(side(label));
+                                });
+                            });
+                        }
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        let w = (ui.available_width() - 3.0 * STEP_GAP) / 4.0;
+                        for step in [-large, -small, small, large] {
+                            key(ui, w, step);
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(side(earlier));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(side(later));
+                        });
+                    });
+                }
+            });
+        });
+}
+
+fn step_font() -> egui::FontId {
+    theme::font(Weight::SemiBold, 15.0)
+}
+
+fn step_key(ui: &mut egui::Ui, width: f32, label: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 44.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let (face, fg) = widgets::key_face(ui, &resp, 12.0, false);
+        ui.painter().text(
+            face.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            step_font(),
+            fg,
+        );
+    }
+    resp
+}
+
+/// "0.3 s later", "1.25 s earlier", or "0 s".
+fn timing_text(delay_ms: i32) -> String {
+    let seconds = seconds(delay_ms.unsigned_abs());
+    match delay_ms.signum() {
+        1 => tr!("tracks-timing-later", seconds = seconds),
+        -1 => tr!("tracks-timing-earlier", seconds = seconds),
+        _ => tr!("tracks-timing-none").to_string(),
+    }
+}
+
+fn step_text(step_ms: i32) -> String {
+    let seconds = seconds(step_ms.unsigned_abs());
+    if step_ms < 0 {
+        tr!("tracks-timing-step-earlier", seconds = seconds)
+    } else {
+        tr!("tracks-timing-step-later", seconds = seconds)
+    }
+}
+
+/// Milliseconds as seconds without trailing zeros: 0.05, 1.5, 2.
+fn seconds(ms: u32) -> String {
+    let s = format!("{}.{:03}", ms / 1000, ms % 1000);
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// The Quality list: Automatic, Original, then the heights the server can
@@ -2765,57 +3173,78 @@ fn quality_list(
     actions: &mut Vec<Action>,
 ) {
     let asked = &pb.request.quality;
-    track_list(ui, rect, tr!("tracks-quality"), &pb.title, |ui, fresh| {
-        let mut row = |ui: &mut egui::Ui, title: &str, detail: &str, quality: Quality| {
-            let on = *asked == quality;
-            let r = track_row(ui, title, detail, on);
-            if on && fresh {
-                r.scroll_to_me(Some(Align::Center));
-            }
-            if r.clicked() && !on {
-                actions.push(Action::SelectQuality(quality));
-            }
-        };
-        let automatic = match (&pb.transcoding, asked) {
-            (Some(t), Quality::Automatic) => {
-                tr!("tracks-quality-playing", quality = t.label.as_str())
-            }
-            _ => tr!("tracks-quality-file").to_string(),
-        };
-        row(
-            ui,
-            tr!("tracks-quality-automatic"),
-            &automatic,
-            Quality::Automatic,
-        );
-        row(ui, tr!("tracks-quality-original"), "", Quality::Original);
-        for t in &pb.targets {
-            let detail = if t.seekable {
-                tr!("tracks-quality-transcode")
-            } else {
-                tr!("tracks-quality-no-seek")
+    track_list(
+        ui,
+        rect,
+        tr!("tracks-quality"),
+        &pb.title,
+        |_| false,
+        |ui, fresh| {
+            let mut row = |ui: &mut egui::Ui, title: &str, detail: &str, quality: Quality| {
+                let on = *asked == quality;
+                let r = track_row(ui, title, detail, on);
+                if on && fresh {
+                    r.scroll_to_me(Some(Align::Center));
+                }
+                if r.clicked() && !on {
+                    actions.push(Action::SelectQuality(quality));
+                }
             };
-            row(ui, &t.label, detail, Quality::Transcode(t.id.clone()));
-        }
-    });
+            let automatic = match (&pb.transcoding, asked) {
+                (Some(t), Quality::Automatic) => {
+                    tr!("tracks-quality-playing", quality = t.label.as_str())
+                }
+                _ => tr!("tracks-quality-file").to_string(),
+            };
+            row(
+                ui,
+                tr!("tracks-quality-automatic"),
+                &automatic,
+                Quality::Automatic,
+            );
+            row(ui, tr!("tracks-quality-original"), "", Quality::Original);
+            for t in &pb.targets {
+                let detail = if t.seekable {
+                    tr!("tracks-quality-transcode")
+                } else {
+                    tr!("tracks-quality-no-seek")
+                };
+                row(ui, &t.label, detail, Quality::Transcode(t.id.clone()));
+            }
+        },
+    );
 }
 
-/// One of the picker's lists in `rect`, under its label. The first time it
-/// shows for `video`, `add` is told to scroll to the row in use.
+/// One of the picker's lists in `rect`, under its label, with `head` on the
+/// header's right (returning whether it was pressed, which this returns
+/// too). The first time it shows for `video`, `add` is told to scroll to the
+/// row in use.
 fn track_list(
     ui: &mut egui::Ui,
     rect: egui::Rect,
     label: &str,
     video: &str,
+    head: impl FnOnce(&mut egui::Ui) -> bool,
     add: impl FnOnce(&mut egui::Ui, bool),
-) {
+) -> bool {
     let mut ui = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(rect)
             .layout(Layout::top_down(Align::Min)),
     );
     ui.spacing_mut().item_spacing.y = LIST_GAP;
-    widgets::section_label(&mut ui, label);
+    let pressed = ui
+        .allocate_ui_with_layout(
+            Vec2::new(ui.available_width(), LIST_HEAD),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.set_height(LIST_HEAD);
+                widgets::section_label(ui, label);
+                ui.with_layout(Layout::right_to_left(Align::Center), head)
+                    .inner
+            },
+        )
+        .inner;
     widgets::card(&mut ui, |ui| {
         let salt = (label, video);
         // `id_salt` files the area's state under the salt made an `Id`.
@@ -2826,13 +3255,15 @@ fn track_list(
             .auto_shrink([false, true])
             .show_list(ui, |ui| add(ui, fresh));
     });
+    pressed
 }
 
 /// A row of the picker: the whole row picks its track, and a check marks
-/// the one in use.
+/// the one in use. A title or detail cut short shows whole in a tip.
 pub(super) fn track_row(ui: &mut egui::Ui, title: &str, detail: &str, on: bool) -> egui::Response {
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, TRACK_ROW), Sense::click());
+    let mut cut = false;
     if ui.is_rect_visible(rect) {
         let t = ui
             .ctx()
@@ -2859,6 +3290,7 @@ pub(super) fn track_row(ui: &mut egui::Ui, title: &str, detail: &str, on: bool) 
         let title_g = line(title, theme::font(Weight::Medium, 17.0), theme::TEXT);
         let detail_g = (!detail.is_empty())
             .then(|| line(detail, theme::font(Weight::Regular, 14.0), theme::TEXT_2));
+        cut = title_g.elided || detail_g.as_ref().is_some_and(|g| g.elided);
         let (title_h, detail_h) = (
             title_g.size().y,
             detail_g.as_ref().map_or(0.0, |g| 2.0 + g.size().y),
@@ -2879,7 +3311,11 @@ pub(super) fn track_row(ui: &mut egui::Ui, title: &str, detail: &str, on: bool) 
             );
         }
     }
-    resp
+    match (cut, detail.is_empty()) {
+        (false, _) => resp,
+        (true, true) => resp.tip(title),
+        (true, false) => resp.tip(&format!("{title}\n{detail}")),
+    }
 }
 
 fn haptics_tab(
@@ -3184,7 +3620,16 @@ mod tests {
             let _ = ctx.run(egui::RawInput::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let rect = ui.max_rect();
-                    track_list(ui, rect, "Subtitles", "Video", |_, first| fresh.push(first));
+                    track_list(
+                        ui,
+                        rect,
+                        "Subtitles",
+                        "Video",
+                        |_| false,
+                        |_, first| {
+                            fresh.push(first);
+                        },
+                    );
                 });
             });
         }

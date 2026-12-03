@@ -89,6 +89,9 @@ pub struct Gpu {
     /// buffer device addresses, DRM format modifiers and 16-bit storage
     /// images.
     pub(crate) q10c_features: bool,
+    /// Compute shaders can write 16-bit storage images (R16, RG16), as the
+    /// Dolby Vision pass for software-decoded frames does.
+    pub(crate) storage_formats: bool,
     /// Imports DMA-BUFs ([`crate::shared`]): the video decoder's buffers
     /// are read in place. With [`Gpu::q10c_features`] only.
     pub(crate) memory_fd: Option<ash::khr::external_memory_fd::Device>,
@@ -255,17 +258,19 @@ impl Gpu {
             vk::PhysicalDeviceDescriptorBufferFeaturesEXT::default().descriptor_buffer(true);
         let mut fsr = vk::PhysicalDeviceFragmentShadingRateFeaturesKHR::default()
             .attachment_fragment_shading_rate(true);
-        let features =
-            vk::PhysicalDeviceFeatures::default().shader_storage_image_extended_formats(true);
+        // SAFETY: valid physical device.
+        let storage_formats = unsafe { instance.get_physical_device_features(pdev) }
+            .shader_storage_image_extended_formats
+            == vk::TRUE;
+        let features = vk::PhysicalDeviceFeatures::default()
+            .shader_storage_image_extended_formats(storage_formats);
         let mut dci = vk::DeviceCreateInfo::default()
             .queue_create_infos(&qci)
             .enabled_extension_names(&exts)
+            .enabled_features(&features)
             .push_next(&mut f13);
         if q10c_features {
-            dci = dci
-                .enabled_features(&features)
-                .push_next(&mut f12)
-                .push_next(&mut fdb);
+            dci = dci.push_next(&mut f12).push_next(&mut fdb);
         }
         if shading_rates.is_some() {
             dci = dci.push_next(&mut fsr);
@@ -301,6 +306,7 @@ impl Gpu {
             device_name,
             driver,
             q10c_features,
+            storage_formats,
             memory_fd,
             decoder_family: if foreign {
                 vk::QUEUE_FAMILY_FOREIGN_EXT

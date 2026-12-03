@@ -296,6 +296,70 @@ fn copy_out(frame: &mut Frame) -> Result<()> {
     Ok(())
 }
 
+/// The RPUs of a Dolby Vision IPT-PQ-c2 stream's packets, by pts, put on
+/// the frames of a decoder that doesn't (the hardware ones; FFmpeg's own
+/// HEVC decoder does).
+struct Rpus {
+    length_size: usize,
+    by_pts: std::collections::BTreeMap<i64, Arc<[u8]>>,
+}
+
+/// Most RPUs kept for pictures still in the decoder, the earliest let go
+/// first.
+const MAX_RPUS: usize = 64;
+
+impl Rpus {
+    fn of(par: &ff::AVCodecParameters, nal: Option<&NalReader>) -> Option<Rpus> {
+        (par.codec_id == ff::AV_CODEC_ID_HEVC && crate::dovi::ipt_stream(par)).then(|| Rpus {
+            length_size: nal.map_or(0, NalReader::length_size),
+            by_pts: Default::default(),
+        })
+    }
+
+    fn sent(&mut self, pkt: &ff::AVPacket) {
+        let pts = if pkt.pts == ff::AV_NOPTS_VALUE {
+            pkt.dts
+        } else {
+            pkt.pts
+        };
+        if pts == ff::AV_NOPTS_VALUE || pkt.data.is_null() || pkt.size <= 0 {
+            return;
+        }
+        // SAFETY: a packet's `size` bytes at `data`.
+        let data = unsafe { std::slice::from_raw_parts(pkt.data, pkt.size as usize) };
+        if let Some(rpu) = crate::dovi::rpu_in(crate::nal::units(data, self.length_size)) {
+            self.by_pts.insert(pts, rpu.into());
+            while self.by_pts.len() > MAX_RPUS {
+                self.by_pts.pop_first();
+            }
+        }
+    }
+
+    /// Puts its RPU on a decoded frame without one, and marks a frame with
+    /// an RPU IPT-PQ-c2, which a stream's colour fields needn't say.
+    fn attach(&mut self, f: *mut ff::AVFrame) {
+        // SAFETY: a decoded frame.
+        let (pts, has) = unsafe {
+            (
+                (*f).pts,
+                !ff::av_frame_get_side_data(f, ff::AV_FRAME_DATA_DOVI_RPU_BUFFER).is_null(),
+            )
+        };
+        // Pictures a seek leaves out leave theirs until MAX_RPUS pushes them
+        // out: the times of a stream's frames needn't rise.
+        let rpu = self.by_pts.remove(&pts).filter(|_| !has);
+        // SAFETY: a frame of ours.
+        unsafe {
+            if let Some(rpu) = &rpu {
+                crate::dovi::attach(f, rpu);
+            }
+            if has || rpu.is_some() {
+                (*f).colorspace = ff::AVCOL_SPC_IPT_C2;
+            }
+        }
+    }
+}
+
 /// Packets kept while the native decoder starts up, replayed into the
 /// fallback decoder if it fails before its first frame.
 #[cfg(target_os = "linux")]
@@ -342,6 +406,8 @@ pub struct Decoder {
     pub(crate) origin: f64,
     /// Reads H.264 and HEVC packets' NAL units.
     nal: Option<NalReader>,
+    /// A Dolby Vision stream's RPUs, for its hardware decoder's frames.
+    rpus: Option<Rpus>,
     skip: Option<Skip>,
     /// 3D video decoded by the decoder this holds, its eyes paired.
     paired: Option<Paired>,
@@ -356,6 +422,7 @@ pub struct Decoder {
 enum Paired {
     /// 3D Blu-ray (MVC).
     Mvc(Box<crate::mvc::MvcDecoder>),
+    MvHevc(Box<crate::mv_hevc::MvHevcDecoder>),
     FrameSequential(Box<crate::frame_seq::FrameSeqDecoder>),
     Deinterlace(Box<crate::deinterlace::Deinterlacer>),
 }
@@ -364,6 +431,7 @@ impl Paired {
     fn inner(&mut self) -> &mut Decoder {
         match self {
             Paired::Mvc(m) => &mut m.inner,
+            Paired::MvHevc(m) => &mut m.inner,
             Paired::FrameSequential(f) => &mut f.inner,
             Paired::Deinterlace(d) => &mut d.inner,
         }
@@ -428,6 +496,15 @@ impl Decoder {
             dec.origin = input.origin();
             return Ok(dec);
         }
+        if crate::mv_hevc::stream(input, index) {
+            let mut dec = if hw == HwDecode::Stills {
+                Self::open_mv_hevc_software(par, time_base, true)?
+            } else {
+                Self::open_mv_hevc(par, time_base, hw)?
+            };
+            dec.origin = input.origin();
+            return Ok(dec);
+        }
         let deinterlace = (hw != HwDecode::Stills)
             .then(|| crate::deinterlace::wanted(input, index))
             .flatten();
@@ -448,6 +525,8 @@ impl Decoder {
             };
             NalReader::new(p.codec_id, extradata)
         };
+        // SAFETY: as above.
+        dec.rpus = Rpus::of(unsafe { &*par }, dec.nal.as_ref());
         if let Some(stream) = crate::frame_seq::stream(input, index) {
             return Ok(Self::open_frame_sequential(
                 dec,
@@ -478,6 +557,7 @@ impl Decoder {
             time_base: d.time_base(),
             origin: d.inner.origin,
             nal: None,
+            rpus: None,
             skip: None,
             paired: Some(Paired::Deinterlace(Box::new(d))),
             left_out: 0,
@@ -507,6 +587,7 @@ impl Decoder {
             time_base: inner.time_base,
             origin: inner.origin,
             nal: None,
+            rpus: None,
             skip: None,
             paired: Some(Paired::FrameSequential(Box::new(
                 crate::frame_seq::FrameSeqDecoder::new(inner, stream, stills),
@@ -558,6 +639,7 @@ impl Decoder {
             time_base,
             origin: 0.0,
             nal: None,
+            rpus: None,
             skip: None,
             paired: Some(Paired::Mvc(Box::new(mvc))),
             left_out: 0,
@@ -568,6 +650,104 @@ impl Decoder {
         Ok(dec)
     }
 
+    /// A decoder of MV-HEVC: rewritten into plain HEVC for a decoder opened
+    /// as `hw` allows (the hardware decoder first), or where the rewrite
+    /// can't take it, FFmpeg's MV-HEVC decoder in software.
+    fn open_mv_hevc(
+        par: *const ff::AVCodecParameters,
+        time_base: ff::AVRational,
+        hw: HwDecode,
+    ) -> Result<Decoder> {
+        // SAFETY: copies the parameters into a fresh allocation, freed below
+        // (the decoders keep copies of their own).
+        let inner = unsafe {
+            let mut p = ff::avcodec_parameters_alloc();
+            if p.is_null() || ff::avcodec_parameters_copy(p, par) < 0 {
+                ff::avcodec_parameters_free(&mut p);
+                return Err(Error::Unsupported("codec parameters copy".into()));
+            }
+            ff::av_freep((&raw mut (*p).extradata).cast());
+            (*p).extradata_size = 0;
+            (*p).codec_tag = 0;
+            let inner = Self::open_with(p, time_base, hw, crate::v4l2::enabled());
+            ff::avcodec_parameters_free(&mut p);
+            inner?
+        };
+        match crate::mv_hevc::MvHevcDecoder::rewrite(inner, par, time_base) {
+            Ok(m) => Ok(Self::paired_mv_hevc(m, par, time_base)),
+            Err(why) => {
+                log::warn!("MV-HEVC: {why}; decoding in software");
+                let inner = Self::open_mv_hevc_views(par, time_base, false)?;
+                let m = crate::mv_hevc::MvHevcDecoder::software(inner, false, Some(why));
+                Ok(Self::paired_mv_hevc(m, par, time_base))
+            }
+        }
+    }
+
+    /// A decoder of MV-HEVC in software: FFmpeg's MV-HEVC decoder, pairing
+    /// both views (for stills, the base view alone on both sides).
+    pub(crate) fn open_mv_hevc_software(
+        par: *const ff::AVCodecParameters,
+        time_base: ff::AVRational,
+        stills: bool,
+    ) -> Result<Decoder> {
+        let inner = Self::open_mv_hevc_views(par, time_base, stills)?;
+        let m = crate::mv_hevc::MvHevcDecoder::software(inner, stills, None);
+        Ok(Self::paired_mv_hevc(m, par, time_base))
+    }
+
+    /// FFmpeg's HEVC decoder in software, giving every view of MV-HEVC
+    /// (for stills, the base view alone).
+    pub(crate) fn open_mv_hevc_views(
+        par: *const ff::AVCodecParameters,
+        time_base: ff::AVRational,
+        stills: bool,
+    ) -> Result<Decoder> {
+        // SAFETY: lookup returns a static descriptor or null.
+        let codec = unsafe { ff::avcodec_find_decoder(ff::AV_CODEC_ID_HEVC) };
+        if codec.is_null() {
+            return Err(Error::Unsupported("no HEVC decoder".into()));
+        }
+        let mut inner = Self::try_open(codec, par, time_base, false, stills, !stills)?;
+        // SAFETY: par is valid for the call.
+        inner.nal = NalReader::new(
+            ff::AV_CODEC_ID_HEVC,
+            crate::mvc::extradata(unsafe { &*par }),
+        );
+        Ok(inner)
+    }
+
+    fn paired_mv_hevc(
+        mut m: crate::mv_hevc::MvHevcDecoder,
+        par: *const ff::AVCodecParameters,
+        time_base: ff::AVRational,
+    ) -> Decoder {
+        // SAFETY: par is valid for the call.
+        m.ipt = crate::dovi::ipt_stream(unsafe { &*par });
+        let mut dec = Decoder {
+            ctx: std::ptr::null_mut(),
+            #[cfg(target_os = "linux")]
+            native: None,
+            replay: Default::default(),
+            replay_end: false,
+            name: String::new(),
+            hardware: false,
+            hardware_error: None,
+            hardware_holders: Default::default(),
+            time_base,
+            origin: 0.0,
+            nal: None,
+            rpus: None,
+            skip: None,
+            paired: Some(Paired::MvHevc(Box::new(m))),
+            left_out: 0,
+            #[cfg(test)]
+            bsf_check: None,
+        };
+        dec.follow_paired();
+        dec
+    }
+
     /// Takes the pairing decoder's inner decoder's name and hardware state
     /// (which change when the hardware decoder fails and software takes
     /// over).
@@ -576,6 +756,7 @@ impl Decoder {
             None => return,
             Some(Paired::Mvc(m)) if m.two_d.is_some() => (&m.inner, "3D Blu-ray as 2D"),
             Some(Paired::Mvc(m)) => (&m.inner, "3D Blu-ray"),
+            Some(Paired::MvHevc(m)) => (&m.inner, "MV-HEVC"),
             Some(Paired::FrameSequential(f)) => (&f.inner, "frame sequential 3D"),
             Some(Paired::Deinterlace(d)) => (&d.inner, "deinterlaced"),
         };
@@ -583,6 +764,12 @@ impl Decoder {
         self.hardware = inner.hardware;
         self.hardware_error = inner.hardware_error.clone();
         self.hardware_holders = inner.hardware_holders.clone();
+        // MV-HEVC the rewrite gave up: why it isn't hardware decoded.
+        if let Some(Paired::MvHevc(m)) = &self.paired
+            && let Some(why) = &m.software_why
+        {
+            self.hardware_error = Some(format!("unsupported: {why}"));
+        }
     }
 
     pub(crate) fn open_with(
@@ -618,7 +805,7 @@ impl Decoder {
                     if c.is_null() {
                         continue;
                     }
-                    Self::try_open(c, par, time_base, hardware, hw == HwDecode::Stills)
+                    Self::try_open(c, par, time_base, hardware, hw == HwDecode::Stills, false)
                 }
                 Candidate::Default => {
                     // SAFETY: as above.
@@ -626,7 +813,7 @@ impl Decoder {
                     if c.is_null() {
                         continue;
                     }
-                    Self::try_open(c, par, time_base, false, hw == HwDecode::Stills)
+                    Self::try_open(c, par, time_base, false, hw == HwDecode::Stills, false)
                 }
             };
             match r {
@@ -688,6 +875,7 @@ impl Decoder {
             time_base,
             origin: 0.0,
             nal: None,
+            rpus: None,
             skip: None,
             paired: None,
             left_out: 0,
@@ -705,12 +893,15 @@ impl Decoder {
         Err(Error::Unsupported("V4L2 needs Linux".into()))
     }
 
+    /// Opens `codec`; `all_views`: an HEVC decoder gives every view of
+    /// MV-HEVC, not the base view alone.
     fn try_open(
         codec: *const ff::AVCodec,
         par: *const ff::AVCodecParameters,
         time_base: ff::AVRational,
         hardware: bool,
         stills: bool,
+        all_views: bool,
     ) -> Result<Decoder> {
         // SAFETY: standard decoder setup; ctx freed by Decoder::drop or here.
         unsafe {
@@ -732,6 +923,7 @@ impl Decoder {
                 time_base,
                 origin: 0.0,
                 nal: None,
+                rpus: None,
                 skip: None,
                 paired: None,
                 left_out: 0,
@@ -778,6 +970,9 @@ impl Decoder {
                 let k = CString::new("num_capture_buffers").unwrap_or_default();
                 let v = CString::new("8").unwrap_or_default();
                 ff::av_dict_set(&mut opts, k.as_ptr(), v.as_ptr(), 0);
+            }
+            if all_views {
+                ff::av_dict_set(&mut opts, c"view_ids".as_ptr(), c"-1".as_ptr(), 0);
             }
             let video = (*par).codec_type == ff::AVMEDIA_TYPE_VIDEO;
             let r = if video && !hardware && !stills {
@@ -858,6 +1053,7 @@ impl Decoder {
     pub(crate) fn send(&mut self, pkt: *const ff::AVPacket) -> Result<bool> {
         let sent = match self.paired.as_mut() {
             Some(Paired::Mvc(m)) => Some(m.send(pkt)),
+            Some(Paired::MvHevc(m)) => Some(m.send(pkt)),
             Some(Paired::FrameSequential(f)) => Some(f.inner.send(pkt)),
             Some(Paired::Deinterlace(d)) => Some(d.inner.send(pkt)),
             None => None,
@@ -869,6 +1065,12 @@ impl Decoder {
         if self.leaves_out(pkt) {
             self.left_out += 1;
             return Ok(true);
+        }
+        if let Some(r) = self.rpus.as_mut()
+            && !pkt.is_null()
+        {
+            // SAFETY: a packet of the caller's.
+            r.sent(unsafe { &*pkt });
         }
         #[cfg(target_os = "linux")]
         if let Some(n) = self.native.as_mut() {
@@ -934,6 +1136,7 @@ impl Decoder {
     pub fn receive(&mut self, frame: &mut Frame) -> Result<Option<bool>> {
         let received = match self.paired.as_mut() {
             Some(Paired::Mvc(m)) => Some(m.receive(frame)),
+            Some(Paired::MvHevc(m)) => Some(m.receive(frame)),
             Some(Paired::FrameSequential(f)) => Some(f.receive(frame)),
             Some(Paired::Deinterlace(d)) => Some(d.receive(frame)),
             None => None,
@@ -952,6 +1155,9 @@ impl Decoder {
                     if r == Some(true) {
                         n.startup = None;
                         self.skip = None;
+                        if let Some(rpus) = self.rpus.as_mut() {
+                            rpus.attach(frame.0);
+                        }
                     }
                     return Ok(r);
                 }
@@ -999,6 +1205,9 @@ impl Decoder {
             if self.hardware {
                 copy_out(frame)?;
             }
+            if let Some(rpus) = self.rpus.as_mut() {
+                rpus.attach(frame.0);
+            }
             return Ok(Some(true));
         }
     }
@@ -1017,6 +1226,7 @@ impl Decoder {
         });
         match self.paired.as_mut() {
             Some(Paired::Mvc(m)) => m.skip = self.skip.take(),
+            Some(Paired::MvHevc(m)) => m.skip = self.skip.take(),
             // Half a picture early: the pair showing the target starts with
             // a frame that may be mostly before it.
             Some(Paired::FrameSequential(f)) => {
@@ -1106,12 +1316,16 @@ impl Decoder {
 
     pub fn flush(&mut self) {
         self.skip = None;
+        if let Some(r) = self.rpus.as_mut() {
+            r.by_pts.clear();
+        }
         #[cfg(test)]
         if let Some(bsf) = self.bsf_check.as_mut() {
             bsf.flush();
         }
         match self.paired.as_mut() {
             Some(Paired::Mvc(m)) => return m.flush(),
+            Some(Paired::MvHevc(m)) => return m.flush(),
             Some(Paired::FrameSequential(f)) => return f.flush(),
             Some(Paired::Deinterlace(d)) => return d.flush(),
             None => {}
@@ -1599,5 +1813,83 @@ mod tests {
         // Flushing recovers and decodes the subsequent valid packet normally.
         dec.flush();
         assert!(dec.send(good_pkt.as_ptr()).unwrap());
+    }
+
+    /// A packet of length-prefixed NAL units, at `pts`.
+    fn units_packet(nals: &[&[u8]], pts: i64) -> Packet {
+        let data: Vec<u8> = nals
+            .iter()
+            .flat_map(|n| {
+                (n.len() as u32)
+                    .to_be_bytes()
+                    .into_iter()
+                    .chain(n.iter().copied())
+            })
+            .collect();
+        let pkt = Packet::new();
+        // SAFETY: a fresh packet given a buffer of data's size, filled.
+        unsafe {
+            let p = pkt.as_ptr();
+            assert!(ff::av_new_packet(p, data.len() as i32) >= 0);
+            std::ptr::copy_nonoverlapping(data.as_ptr(), (*p).data, data.len());
+            (*p).pts = pts;
+        }
+        pkt
+    }
+
+    fn rpu_on(frame: &Frame) -> Option<Vec<u8>> {
+        // SAFETY: a frame of ours.
+        crate::dovi::rpu_of(unsafe { &*frame.as_ptr() }).map(|r| r.to_vec())
+    }
+
+    #[test]
+    fn hardware_frames_get_the_rpu_of_their_packet() {
+        let mut rpus = Rpus {
+            length_size: 4,
+            by_pts: Default::default(),
+        };
+        let slice = [0x02, 0x01, 0xaa];
+        // An RPU of the second layer isn't the picture's.
+        let second_layer = [0x7c, 0x09, 0x02];
+        let send = |pts: i64, rpus: &mut Rpus| {
+            let rpu = [0x7c, 0x01, pts as u8];
+            let pkt = units_packet(&[&slice, &second_layer, &rpu], pts);
+            // SAFETY: a packet of ours.
+            rpus.sent(unsafe { &*pkt.as_ptr() });
+        };
+        for pts in [0, 2, 1, 3] {
+            send(pts, &mut rpus);
+        }
+        let shown = |pts: i64, rpus: &mut Rpus| {
+            let f = Frame::new();
+            // SAFETY: a frame of ours.
+            unsafe { (*f.as_ptr()).pts = pts };
+            rpus.attach(f.as_ptr());
+            rpu_on(&f)
+        };
+        // Whatever order the frames come out in.
+        assert_eq!(shown(0, &mut rpus), Some(vec![0]));
+        assert_eq!(shown(2, &mut rpus), Some(vec![2]));
+        assert_eq!(shown(1, &mut rpus), Some(vec![1]));
+        assert_eq!(rpus.by_pts.len(), 1);
+        // A frame with its own keeps it.
+        send(4, &mut rpus);
+        let f = Frame::new();
+        // SAFETY: a frame of ours.
+        unsafe {
+            (*f.as_ptr()).pts = 4;
+            crate::dovi::attach(f.as_ptr(), &[7]);
+        }
+        rpus.attach(f.as_ptr());
+        assert_eq!(rpu_on(&f), Some(vec![7]));
+        // Those of frames never shown go, the earliest first.
+        for pts in 10..100 {
+            send(pts, &mut rpus);
+        }
+        assert_eq!(rpus.by_pts.len(), MAX_RPUS);
+        assert_eq!(
+            rpus.by_pts.first_key_value().map(|(&k, _)| k),
+            Some(100 - MAX_RPUS as i64)
+        );
     }
 }

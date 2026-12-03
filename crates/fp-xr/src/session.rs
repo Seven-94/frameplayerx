@@ -79,6 +79,9 @@ pub struct XrSession {
     launch_closes: u32,
     launch_closed_at: Option<Instant>,
     quads: std::collections::HashMap<u64, QuadLayer>,
+    /// The views the eye pictures last released were drawn for, which a
+    /// frame that draws none shows again ([`XrSession::end_frame`]).
+    drawn_views: Option<Vec<xr::View>>,
 }
 
 /// One frame in progress.
@@ -175,6 +178,7 @@ impl XrSession {
             launch_closes: 3,
             launch_closed_at: None,
             quads: std::collections::HashMap::new(),
+            drawn_views: None,
         })
     }
 
@@ -194,6 +198,7 @@ impl XrSession {
             }
         }
         self.extent = extent;
+        self.drawn_views = None;
         log::info!("eye pictures {}x{}", extent.width, extent.height);
         Ok(())
     }
@@ -321,8 +326,9 @@ impl XrSession {
         }
     }
 
-    /// Waits for the next frame, locates the views and acquires swapchain
-    /// images. Call [`XrSession::end_frame`] after submitting GPU work.
+    /// Waits for the next frame and locates the views. Draw into
+    /// [`XrSession::acquire_eyes`], or show the last eye pictures again,
+    /// then call [`XrSession::end_frame`] after submitting GPU work.
     pub fn begin_frame(&mut self) -> Result<FrameCtx> {
         let state = self.waiter.wait().ctx("xrWaitFrame")?;
         self.stream.begin().ctx("xrBeginFrame")?;
@@ -378,6 +384,14 @@ impl XrSession {
             }
         };
         ctx.eyes = Some([eye(&views[0]), eye(&views[1])]);
+        ctx.views = views;
+        Ok(ctx)
+    }
+
+    /// This frame's eye pictures to draw into, which
+    /// [`XrSession::end_frame`] shows. Call at most once a frame, and only
+    /// with [`FrameCtx::eyes`].
+    pub fn acquire_eyes(&mut self, ctx: &mut FrameCtx) -> Result<[EyeTarget; 2]> {
         let mut targets = Vec::new();
         for e in &mut self.eyes {
             let i = e.swapchain.acquire_image().ctx("xrAcquireSwapchainImage")? as usize;
@@ -391,9 +405,15 @@ impl XrSession {
                 final_layout: vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
             });
         }
-        ctx.targets = Some([targets[0], targets[1]]);
-        ctx.views = views;
-        Ok(ctx)
+        let targets = [targets[0], targets[1]];
+        ctx.targets = Some(targets);
+        Ok(targets)
+    }
+
+    /// Whether there are eye pictures to show again, drawn at the current
+    /// size.
+    pub fn can_reuse_eyes(&self) -> bool {
+        self.drawn_views.is_some()
     }
 
     /// Quad layers need RGBA8 sRGB swapchains (the format panels are
@@ -505,15 +525,24 @@ impl XrSession {
                 q.ready = true;
             }
         }
-        if ctx.targets.is_none() {
+        // Drawn this frame, or shown again as drawn for the views then: the
+        // runtime turns them to where the head is now.
+        let shown = if ctx.targets.is_some() {
+            for e in &mut self.eyes {
+                e.swapchain.release_image().ctx("xrReleaseSwapchainImage")?;
+            }
+            self.drawn_views = Some(ctx.views.clone());
+            ctx.views
+        } else if ctx.eyes.is_some()
+            && let Some(views) = &self.drawn_views
+        {
+            views.clone()
+        } else {
             return self
                 .stream
                 .end(time, self.blend_mode, &[])
                 .ctx("xrEndFrame");
-        }
-        for e in &mut self.eyes {
-            e.swapchain.release_image().ctx("xrReleaseSwapchainImage")?;
-        }
+        };
         let rect = xr::Rect2Di {
             offset: xr::Offset2Di { x: 0, y: 0 },
             extent: xr::Extent2Di {
@@ -521,8 +550,7 @@ impl XrSession {
                 height: self.extent.height as i32,
             },
         };
-        let views: Vec<xr::CompositionLayerProjectionView<xr::Vulkan>> = ctx
-            .views
+        let views: Vec<xr::CompositionLayerProjectionView<xr::Vulkan>> = shown
             .iter()
             .zip(&self.eyes)
             .map(|(v, e)| {
@@ -594,6 +622,12 @@ impl XrSession {
     /// Interaction profiles that accepted bindings.
     pub fn bindings(&self) -> &[crate::BoundProfile] {
         &self.actions.bound
+    }
+
+    /// Whether the session currently owns input focus (false while the SteamVR
+    /// dashboard or another system overlay is up).
+    pub fn is_focused(&self) -> bool {
+        self.state == xr::SessionState::FOCUSED
     }
 }
 

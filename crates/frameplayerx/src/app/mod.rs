@@ -60,6 +60,9 @@ pub struct FrameInput {
     pub display_hz: Option<f32>,
     /// The system recentered (the Steam button held) since the last frame.
     pub recentred: bool,
+    /// True while the OpenXR session does not have focus (e.g. SteamVR
+    /// dashboard open); physical keyboard and mouse events are ignored.
+    pub unfocused: bool,
 }
 
 /// A panel or pointer ray for the compositor to draw as its own quad layer,
@@ -117,6 +120,9 @@ const TOAST: usize = 6;
 const CLOCK: usize = 7;
 /// The clock pill's widest, in points.
 const CLOCK_PTS: f32 = 440.0;
+/// Skip intro, Skip credits or Up next, above the control bar's right end
+/// while the server's markers offer one, with the bar shown or not.
+const SKIP: usize = 8;
 /// How long a toast stays over the video.
 const VIDEO_TOAST_SECS: f32 = 3.0;
 /// The control bar's body in pixels.
@@ -124,7 +130,7 @@ const BAR_PX: [u32; 2] = [1400, 268];
 /// Metres per pixel of the control bar and of the picker on it.
 const BAR_M_PER_PX: f32 = 1.2 / 1400.0;
 /// The performance overlay's quad layer (the panels' are their indices).
-const PERF_LAYER: u64 = 8;
+const PERF_LAYER: u64 = 9;
 /// The panels with a strip of keys beside them that scroll their lists
 /// hands-free, and the strips' first quad layer.
 const SCROLLED: [usize; 3] = [MAIN, ADJUST, TRACKS];
@@ -156,6 +162,9 @@ const SETTINGS_RETRY: Duration = Duration::from_secs(10);
 struct FolderPlayAll {
     source: String,
     location: Option<String>,
+    /// The video opened from the folder, already playing, that what's found
+    /// becomes Up next around; without it, what's found plays from the top.
+    from: Option<String>,
     state: FolderPlayAllState,
     /// Locations of videos deleted since it started, left out of what it
     /// found.
@@ -201,7 +210,10 @@ pub struct App {
     services: Services,
     pub ui: UiState,
     thumbs: ui::thumbs::Thumbs,
-    panels: [Panel; 8],
+    /// The Up next card's pictures: a panel draws only textures loaded into
+    /// its own context.
+    skip_thumbs: ui::thumbs::Thumbs,
+    panels: [Panel; 9],
     seek_preview: Option<seek_preview::SeekPreview>,
     subs: Panel,
     /// Beside each of [`SCROLLED`], in that order.
@@ -219,9 +231,19 @@ pub struct App {
     /// Sets subtitle text in any script, once its fonts have loaded.
     sub_shaper: Option<ui::subtitle_text::SubtitleText>,
     sub_fonts: Jobs<ui::subtitle_text::SubtitleText>,
+    /// ASS or SSA subtitles drawn onto a flat picture.
+    styled: Option<crate::styled_subtitles::StyledSubtitles>,
+    /// The opened video and the track `styled` draws.
+    styled_for: Option<(u64, Arc<str>)>,
+    /// They are on the picture.
+    styled_shown: bool,
     pointer: Pointer,
     head_pointer: hands_free::HeadPointer,
-    /// What the panels last heard of Settings › Controller › Hands-free
+    evdev: Option<crate::evdev::EvdevReader>,
+    injected_km: Vec<crate::evdev::KmEvent>,
+    mouse: crate::mouse::MousePointer,
+    km_controls: crate::mouse::KmControls,
+    /// What the panels last heard of Settings › Controls › Hands-free
     /// navigation.
     hands_free_ui: bool,
     pub playback: Option<Playback>,
@@ -363,7 +385,9 @@ impl App {
         crate::i18n::set_language(&settings.interface_language());
         crate::clock::set_24_hour(settings.clock_24_hour);
         let services = Services::new(&settings, library);
-        let thumbs = ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone());
+        let thumbs = ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone(), 3);
+        let skip_thumbs =
+            ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone(), 1);
         let mut panels = [
             floating_panel([1600, 1000], 1.8, 1.25),
             growing_panel(BAR_PX, BAR_PX[0] as f32 * BAR_M_PER_PX, 1.25),
@@ -375,6 +399,7 @@ impl App {
             growing_panel([400, 100], 400.0 * BAR_M_PER_PX, 1.25),
             growing_panel([1100, 90], 1100.0 * BAR_M_PER_PX, 1.25),
             clock_panel(),
+            growing_panel([760, 240], 760.0 * BAR_M_PER_PX, 1.25),
         ];
         panels[BAR].refresh = Some(Duration::from_millis(250));
         panels[ADJUST].refresh = Some(Duration::from_millis(1000));
@@ -398,6 +423,7 @@ impl App {
             services,
             ui: UiState::default(),
             thumbs,
+            skip_thumbs,
             panels,
             seek_preview: None,
             subs,
@@ -411,8 +437,15 @@ impl App {
             subs_split: false,
             sub_shaper: None,
             sub_fonts,
+            styled: None,
+            styled_for: None,
+            styled_shown: false,
             pointer: Pointer::default(),
             head_pointer: hands_free::HeadPointer::default(),
+            evdev: None,
+            injected_km: Vec::new(),
+            mouse: crate::mouse::MousePointer::default(),
+            km_controls: crate::mouse::KmControls::default(),
             hands_free_ui: false,
             playback: None,
             open_seq: 0,
@@ -465,6 +498,20 @@ impl App {
             app.start_check = Some(app.update_check);
         }
         app
+    }
+
+    /// Starts reading physical keyboards and mice from `/dev/input/event*`
+    /// (called in `run_xr`, left off in unit tests and `--preview` so host
+    /// typing never leaks into scripted runs).
+    pub fn enable_evdev(&mut self) {
+        let reader = crate::evdev::EvdevReader::new();
+        self.ui.km_status = reader.status();
+        self.evdev = Some(reader);
+    }
+
+    /// Queues a synthetic keyboard or mouse event (for `--preview` and tests).
+    pub fn push_km(&mut self, event: crate::evdev::KmEvent) {
+        self.injected_km.push(event);
     }
 
     /// Settings › Interface size, on every panel.
@@ -529,6 +576,7 @@ impl App {
             "wake" => WAKE,
             "toast" => TOAST,
             "clock" => CLOCK,
+            "skip" => SKIP,
             _ => return None,
         })
     }

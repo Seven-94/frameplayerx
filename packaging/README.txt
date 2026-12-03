@@ -7,7 +7,8 @@ Run: ./frameplayerx.sh            (Steam starts it this way)
 Files
   frameplayerx        the player
   frameplayerx.sh     launcher (sets up lib/)
-  lib/                FFmpeg 7.1.1 + dav1d 1.5.3 (LGPL / BSD), see licenses/
+  lib/                FFmpeg 7.1.1 + dav1d 1.5.3, libass 0.17.5 + FriBidi 1.0.18
+                      (LGPL / BSD / ISC), see licenses/
   assets/steam/       Steam library artwork
   VERSION             installed version
   LICENSE, NOTICE     FramePlayerX itself: Apache License 2.0

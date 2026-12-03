@@ -321,6 +321,7 @@ language-bs = Bosnian
 language-bg = Bulgarian
 language-my = Burmese
 language-ca = Catalan
+language-zh = Chinese
 language-hr = Croatian
 language-cs = Czech
 language-da = Danish
@@ -356,6 +357,7 @@ language-ml = Malayalam
 language-mr = Marathi
 language-mn = Mongolian
 language-ne = Nepali
+language-no = Norwegian
 language-fa = Persian
 language-pl = Polish
 language-pt = Portuguese
@@ -393,6 +395,16 @@ player-tracks = Audio and subtitles
 player-browse = Browse
 # A tooltip.
 player-up-next = Up next
+# A button over the video while the intro its server marks plays: jumps past it.
+player-skip-intro = Skip intro
+# The same while the recap of earlier episodes plays.
+player-skip-recap = Skip recap
+# The same while the credits play.
+player-skip-credits = Skip credits
+# After "Up next ·" in the last credits: the next video starts after this many seconds.
+player-up-next-in = Plays in { $seconds } s
+# A button on the Up next card: starts the next video now.
+player-play-now = Play now
 # A tooltip on a key that turns on and off: the video playing starts again when it ends.
 player-loop-video = Loop this video
 # A tooltip on a key that turns on and off: when a video ends, the next in the list plays.
@@ -531,6 +543,23 @@ tracks-no-audio = No audio
 tracks-spatial = {" · spatial"}
 # Short: no audio or subtitles.
 tracks-off = Off
+# Short: a button over the audio or subtitle list that shows the playing track's timing (whether it plays earlier or later) in place of the list.
+tracks-timing = Timing
+# How far the playing track is moved: it plays or shows this many seconds later.
+tracks-timing-later = { $seconds } s later
+tracks-timing-earlier = { $seconds } s earlier
+# The playing track isn't moved.
+tracks-timing-none = 0 s
+# On a button: moves the track this many seconds earlier. Keep the minus sign.
+tracks-timing-step-earlier = −{ $seconds } s
+tracks-timing-step-later = +{ $seconds } s
+# Under the buttons on the left, which move the track earlier.
+tracks-timing-earlier-side = Earlier
+tracks-timing-later-side = Later
+# A tooltip on the Timing button while no subtitles show.
+tracks-timing-off = Pick subtitles to change their timing.
+# A tooltip on the Timing button: the media server draws these subtitles into the video it transcodes.
+tracks-timing-in-picture = The server draws these subtitles into the picture, so their timing can't change.
 # Short: a column's title: whether the file plays as it is or the server transcodes it.
 tracks-quality = Quality
 # The file; the server transcodes it when the file can't play.
@@ -692,7 +721,7 @@ source-parallel-downloads = Parallel downloads
 source-parallel-downloads-play-desc = While a video plays, downloads several parts of it at once over separate connections, like a download manager. This helps if the server limits the speed of each connection. If it doesn't, it may gain nothing, and a server on hard drives can get slower. Downloading a video to the headset always does this.
 # A switch on a folder source's form, with the number beside it and the description below.
 source-play-all-limit = Limit videos from subfolders
-source-play-all-limit-desc = The most videos Play all takes when it includes subfolders. Off, it takes them all, and Cancel stops it.
+source-play-all-limit-desc = The most videos taken from subfolders, by Play all or by Queue all with Include subfolders. Off, it takes them all, and Cancel stops it.
 source-play-all-limit-invalid = Enter a whole number greater than zero for the video limit.
 source-passwords-note = Passwords are stored on this device only, in a file only you can read.
 quick-connect-code = Pairing code
@@ -1193,8 +1222,10 @@ sort-largest = Largest
 sort-smallest = Smallest
 folders-empty = No videos or folders here.
 folders-no-match = Nothing here matches.
-# Short: a chip beside Play all in a folder.
+# Short: a chip beside Queue all in a folder.
 folders-play-all-subfolders = Include subfolders
+folders-queue-all = Queue all
+folders-queue-all-tip = On: opening a video puts this folder's videos in Up next, playing from it, so ⏮ and ⏭ step through them and Autoplay plays on. Off: a video plays alone. Kept for each source.
 folders-play-all-scanning = Looking for videos in subfolders…
 folders-play-all-waiting = Waiting for the previous folder listing to finish
 folders-play-all-unavailable = Some subfolders couldn’t be listed.
@@ -1641,9 +1672,6 @@ subtitle-error-rate = Too many requests. Try again in { $seconds } s.
 subtitle-error-service = Could not reach OpenSubtitles. Try again.
 subtitle-error-invalid = This file has no usable subtitles.
 subtitle-error-storage = Could not save or update the subtitle download.
-subtitle-timing = Subtitle timing · { $delay } s
-subtitle-earlier = Earlier
-subtitle-later = Later
 subtitle-remove = Remove download
 subtitle-review = Check timing for this version
 
@@ -1740,3 +1768,88 @@ settings-download-headset = Headset · { $size } free
 settings-download-card = { $card } · { $size } free
 # Short: a chip under Download to: the card chosen before, now out.
 settings-download-card-out = { $card } · not inserted
+## Settings › Bluetooth and USB
+
+# Short: a settings tab for keyboards, mice, trackpads and media remotes plugged in by USB or paired over Bluetooth.
+settings-bluetooth-usb = Bluetooth and USB
+# Heading over the connected keyboards, mice and remotes.
+settings-km-devices = Devices
+settings-km-connected = Connected · { $devices }
+settings-km-none = None connected · Pair one in Steam Settings › Bluetooth, or plug it in by USB
+# The devices are connected, but the system doesn't let FramePlayerX read them.
+settings-km-permission = Connected · { $devices }, but FramePlayerX isn't allowed to read them
+# Heading over the mouse and trackpad settings.
+settings-km-mouse = Mouse and trackpad
+settings-km-pointer-speed = Pointer speed
+settings-km-pointer-speed-desc = How fast the dot moves across the menus and picture.
+settings-km-wheel-video = Scroll wheel over video
+settings-km-wheel-video-desc = Pointing at a menu always scrolls that menu.
+settings-km-natural-scroll = Natural scrolling
+settings-km-natural-scroll-desc = Scroll menus the way the wheel turns, like a touchpad.
+settings-km-left-click = Left click
+settings-km-left-drag = Left drag on empty space
+settings-km-alt-drag = Hold Alt + left drag
+settings-km-alt-drag-desc = Drag a panel to move it
+# Heading over the view and panel shortcuts.
+settings-km-view-panels = View and panels
+# Short: a button to add a key or mouse button for an action.
+settings-km-bind = Add key
+# Shown on a shortcut row while waiting for a key or mouse button.
+settings-km-press-input = Press a key or mouse button…
+# Shown when an action has no keys or mouse buttons assigned.
+settings-km-unbound = None
+# Toast when assigning $input removes it from $action.
+toast-km-rebound = Moved { $input } from { $action }
+# Toast when changing playback speed ($speed is 0.5, 1, 1.25…).
+toast-speed = Speed { $speed }×
+
+# Keyboard and mouse actions beyond the controller button actions.
+action-volume-up = Volume up
+action-volume-down = Volume down
+action-tracks-panel = Audio and subtitles panel
+action-speed-down = Slower playback
+action-speed-up = Faster playback
+action-tilt-up = Tilt picture up
+action-tilt-down = Tilt picture down
+action-turn-left = Turn picture left
+action-turn-right = Turn picture right
+action-zoom-in = Zoom in
+action-zoom-out = Zoom out
+action-raise = Raise yourself
+action-lower = Lower yourself
+
+# Short: mouse button names shown on shortcut chips.
+mouse-right = Right click
+mouse-middle = Middle click
+mouse-back = Mouse back
+mouse-forward = Mouse forward
+
+# Short: key names on shortcut chips, as keyboards print them.
+key-escape = Esc
+key-tab = Tab
+key-space = Space
+key-enter = Enter
+key-backspace = Backspace
+key-delete = Del
+key-insert = Ins
+key-home = Home
+key-end = End
+key-page-up = PgUp
+key-page-down = PgDn
+key-numpad-enter = Num Enter
+key-ctrl = Ctrl
+key-alt = Alt
+key-shift = Shift
+# Short: media keys on keyboards and remotes.
+key-media-play = Media Play
+key-media-stop = Media Stop
+key-media-next = Media Next
+key-media-previous = Media Prev
+key-media-rewind = Media Rew
+key-media-fast-forward = Media FF
+key-volume-up = Vol +
+key-volume-down = Vol −
+key-mute = Media Mute
+key-browser-back = Browser Back
+key-browser-forward = Browser Fwd
+key-browser-home = Browser Home

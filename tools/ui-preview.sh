@@ -393,6 +393,15 @@ screen settings controller-grip
 panel main settings-controller-grip
 screen settings controller-stick
 panel main settings-controller-stick
+km-devices Keychron K3, MX Anywhere 3S
+screen settings keyboard
+panel main settings-keyboard
+screen settings keyboard-listening
+point main 0.6 0.6
+stick 0 -1 22
+frames 8
+panel main settings-keyboard-listening
+km-devices
 haptics on
 screen settings haptics
 panel main settings-haptics
@@ -468,6 +477,8 @@ panel bar player-bar-slow-decode
 aim 70 40
 stick 0 1 12
 panel toast player-toast
+# Gone before the shots that follow, which would catch it otherwise.
+wait 3
 # What was watched: the history, and Home's banner, over the paused video
 # (Back closes the adjustments, then shows the browser).
 button secondary

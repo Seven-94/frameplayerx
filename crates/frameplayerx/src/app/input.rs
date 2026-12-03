@@ -33,6 +33,212 @@ impl App {
         }
     }
 
+    /// Physical keyboard and mouse shortcuts, remap capture, and text-field
+    /// routing.
+    pub(super) fn keyboard_and_mouse(
+        &mut self,
+        input: &FrameInput,
+        events: &[crate::evdev::KmEvent],
+        mut cmds: Vec<crate::mouse::KmCmd>,
+        over_ui: bool,
+        raw_wheel_dy: f32,
+        buzz: &mut Vec<(usize, f32, i64)>,
+    ) {
+        use crate::evdev::{KmEvent, RawMouseButton};
+        use crate::km_bindings::{InputBind, KeyCode};
+
+        let on_km_settings = self.panels[MAIN].visible
+            && self.ui.screen == Screen::Settings
+            && self.ui.settings_tab == ui::SettingsTab::BluetoothUsb;
+        if !on_km_settings {
+            self.ui.km_listening = None;
+        }
+
+        if let Some(target_action) = self.ui.km_listening {
+            self.km_controls.clear();
+            for ev in events {
+                let captured = match *ev {
+                    KmEvent::Key {
+                        code,
+                        mods,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    } => Some(InputBind::Key { code, mods }),
+                    KmEvent::MouseButton {
+                        button: RawMouseButton::Other(button),
+                        pressed: true,
+                        ..
+                    } => Some(InputBind::Mouse { button }),
+                    _ => None,
+                };
+                if let Some(bind) = captured {
+                    self.ui.km_listening = None;
+                    // Esc cancels, as a keyboard user expects.
+                    let cancel = bind == InputBind::key(KeyCode::Escape);
+                    let moved = (!cancel)
+                        .then(|| self.settings.keyboard_mouse.bind(target_action, bind))
+                        .flatten();
+                    if let Some(prev) = moved {
+                        self.ui.toast(tr!(
+                            "toast-km-rebound",
+                            input = bind.label(),
+                            action = prev.label()
+                        ));
+                    }
+                    self.panels[MAIN].request_repaint();
+                    self.last_activity = Instant::now();
+                    break;
+                }
+            }
+            for km_cmd in cmds {
+                self.run_km_cmd(km_cmd, input, buzz);
+            }
+            return;
+        }
+
+        if let Some(target) = self.keyboard_target() {
+            self.km_controls.clear();
+            let mut rest = Vec::new();
+            for ev in events {
+                match ev {
+                    KmEvent::Key {
+                        code,
+                        mods,
+                        pressed,
+                        repeat,
+                        text,
+                    } => {
+                        self.last_activity = Instant::now();
+                        if *pressed && *code == KeyCode::Escape && mods.is_empty() {
+                            self.panels[target].push(escape());
+                            continue;
+                        }
+                        if let Some(ekey) = code.to_egui_key() {
+                            self.panels[target].push(egui::Event::Key {
+                                key: ekey,
+                                physical_key: None,
+                                pressed: *pressed,
+                                repeat: *repeat,
+                                modifiers: mods.to_egui(),
+                            });
+                        }
+                        if *pressed && let Some(t) = text {
+                            self.panels[target].push(egui::Event::Text(t.clone()));
+                        }
+                    }
+                    other => rest.push(other.clone()),
+                }
+            }
+            let playing = self.playback.is_some();
+            cmds.extend(self.km_controls.update(
+                &rest,
+                &self.settings.keyboard_mouse,
+                playing,
+                over_ui,
+                raw_wheel_dy,
+                input.dt,
+            ));
+            if !cmds.is_empty() {
+                self.last_activity = Instant::now();
+            }
+            for km_cmd in cmds {
+                self.run_km_cmd(km_cmd, input, buzz);
+            }
+            return;
+        }
+
+        let playing = self.playback.is_some();
+        if !playing && self.panels[MAIN].visible {
+            for ev in events {
+                if let KmEvent::Key {
+                    code,
+                    mods,
+                    pressed: true,
+                    ..
+                } = *ev
+                    && mods.is_empty()
+                {
+                    let delta = match code {
+                        KeyCode::Up => Some(60.0),
+                        KeyCode::Down => Some(-60.0),
+                        KeyCode::PageUp => Some(self.panels[MAIN].points().y * 0.8),
+                        KeyCode::PageDown => Some(-self.panels[MAIN].points().y * 0.8),
+                        _ => None,
+                    };
+                    if let Some(dy) = delta {
+                        self.panels[MAIN].push(egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(0.0, dy),
+                            modifiers: egui::Modifiers::NONE,
+                        });
+                    }
+                }
+            }
+        }
+
+        cmds.extend(self.km_controls.update(
+            events,
+            &self.settings.keyboard_mouse,
+            playing,
+            over_ui,
+            raw_wheel_dy,
+            input.dt,
+        ));
+        if !cmds.is_empty() {
+            self.last_activity = Instant::now();
+        }
+        for km_cmd in cmds {
+            self.run_km_cmd(km_cmd, input, buzz);
+        }
+    }
+
+    fn run_km_cmd(
+        &mut self,
+        cmd: crate::mouse::KmCmd,
+        input: &FrameInput,
+        buzz: &mut Vec<(usize, f32, i64)>,
+    ) {
+        match cmd {
+            crate::mouse::KmCmd::Control(c) => self.run_cmd(c, input, buzz),
+            crate::mouse::KmCmd::ToggleTracks => {
+                if self.playback.is_some() {
+                    self.ui.tracks_open = !self.ui.tracks_open;
+                    if self.ui.tracks_open {
+                        self.ui_visible = true;
+                        self.show_browser = false;
+                    }
+                }
+            }
+            crate::mouse::KmCmd::ToggleFollow => {
+                self.apply(Action::ToggleFollow);
+            }
+            crate::mouse::KmCmd::StepSpeed(dir) => {
+                const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+                let Some(p) = &self.playback else { return };
+                let now = p.player.speed();
+                let next = if dir > 0 {
+                    SPEEDS
+                        .iter()
+                        .copied()
+                        .find(|&s| s > now + 1e-3)
+                        .unwrap_or(SPEEDS[SPEEDS.len() - 1])
+                } else {
+                    SPEEDS
+                        .iter()
+                        .rev()
+                        .copied()
+                        .find(|&s| s < now - 1e-3)
+                        .unwrap_or(SPEEDS[0])
+                };
+                self.apply(Action::SetSpeed(next));
+                let formatted = format!("{next:.2}");
+                let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
+                self.ui.toast(tr!("toast-speed", speed = trimmed));
+            }
+        }
+    }
+
     /// Whether the user is doing something (which keeps the controls up).
     fn track_activity(&mut self, h: &[Hand; 2], over_ui: bool, commanded: bool) {
         // Pointing at a panel only counts as activity while the ray moves
@@ -241,7 +447,9 @@ impl App {
             }
             Cmd::Page(dir) => {
                 if let Some(i) = self.pointer.hovered() {
-                    let p = &mut self.panels[i];
+                    let pointable =
+                        frame::pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips);
+                    let p = &mut *pointable[i];
                     if ui::widgets::over_slider(&p.ctx) {
                         p.push(key(if dir > 0 {
                             egui::Key::ArrowRight
@@ -281,10 +489,8 @@ impl App {
     }
 
     pub(super) fn back(&mut self) {
-        if self.panels[KEYBOARD].visible {
-            if let Some(i) = self.keyboard_target() {
-                self.panels[i].push(escape());
-            }
+        if let Some(i) = self.keyboard_target() {
+            self.panels[i].push(escape());
             return;
         }
         let playing = self.playback.is_some();
@@ -421,3 +627,163 @@ impl App {
 /// Seconds into a chapter within which Previous chapter goes to the one
 /// before it rather than its start.
 const CHAPTER_GRACE: f64 = 3.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::evdev::KmEvent;
+    use crate::km_bindings::{InputBind, KeyAction, KeyCode, Modifiers};
+
+    fn test_app() -> App {
+        let settings = Settings {
+            check_updates: false,
+            ..Default::default()
+        };
+        let library = Library::open_in_memory().expect("in-memory library");
+        App::new(settings, library)
+    }
+
+    #[test]
+    fn typing_into_focused_field_suppresses_shortcuts_and_a_keyboard_hides_the_floating_one() {
+        let mut app = test_app();
+        app.panels[MAIN].visible = true;
+        let mut typed = String::new();
+
+        // Give a TextEdit focus on the main panel.
+        let raw = app.panels[MAIN].input(0.0);
+        let _ = app.panels[MAIN].ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let r = ui.text_edit_singleline(&mut typed);
+                r.request_focus();
+            });
+        });
+        assert_eq!(app.keyboard_target(), Some(MAIN));
+        assert!(app.floating_keyboard_wanted());
+        app.ui.km_status.keyboard = true;
+        assert!(
+            !app.floating_keyboard_wanted(),
+            "a connected keyboard hides the floating one"
+        );
+        assert!(!app.settings.follow);
+
+        // Pressing `F` (normally Screen follows you) types "f" instead of
+        // flipping `settings.follow`.
+        let mut buzz = Vec::new();
+        app.keyboard_and_mouse(
+            &FrameInput {
+                dt: 0.016,
+                ..Default::default()
+            },
+            &[KmEvent::Key {
+                code: KeyCode::F,
+                mods: Modifiers::NONE,
+                pressed: true,
+                repeat: false,
+                text: Some("f".into()),
+            }],
+            Vec::new(),
+            true,
+            0.0,
+            &mut buzz,
+        );
+        assert!(!app.settings.follow, "shortcut must not fire while typing");
+
+        let raw2 = app.panels[MAIN].input(0.016);
+        let _ = app.panels[MAIN].ctx.run(raw2, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.text_edit_singleline(&mut typed);
+            });
+        });
+        assert_eq!(typed, "f");
+
+        // Escape blurs the focused field rather than navigating away.
+        app.ui.screen = Screen::Settings;
+        app.keyboard_and_mouse(
+            &FrameInput {
+                dt: 0.016,
+                ..Default::default()
+            },
+            &[KmEvent::Key {
+                code: KeyCode::Escape,
+                mods: Modifiers::NONE,
+                pressed: true,
+                repeat: false,
+                text: None,
+            }],
+            Vec::new(),
+            true,
+            0.0,
+            &mut buzz,
+        );
+        assert_eq!(app.ui.screen, Screen::Settings);
+    }
+
+    #[test]
+    fn remap_listening_captures_key_and_moves_conflicting_binding() {
+        let mut app = test_app();
+        app.panels[MAIN].visible = true;
+        app.ui.screen = Screen::Settings;
+        app.ui.settings_tab = ui::SettingsTab::BluetoothUsb;
+        app.ui.km_listening = Some(KeyAction::Mute);
+
+        let mut buzz = Vec::new();
+        app.keyboard_and_mouse(
+            &FrameInput {
+                dt: 0.016,
+                ..Default::default()
+            },
+            &[KmEvent::Key {
+                code: KeyCode::Space,
+                mods: Modifiers::NONE,
+                pressed: true,
+                repeat: false,
+                text: Some(" ".into()),
+            }],
+            Vec::new(),
+            true,
+            0.0,
+            &mut buzz,
+        );
+
+        assert_eq!(app.ui.km_listening, None);
+        assert_eq!(
+            app.settings
+                .keyboard_mouse
+                .action_for(InputBind::key(KeyCode::Space)),
+            Some(KeyAction::Mute)
+        );
+        assert!(app.ui.toast.is_some(), "reassignment shows a toast");
+    }
+
+    #[test]
+    fn escape_cancels_waiting_for_a_key() {
+        let mut app = test_app();
+        app.panels[MAIN].visible = true;
+        app.ui.screen = Screen::Settings;
+        app.ui.settings_tab = ui::SettingsTab::BluetoothUsb;
+        app.ui.km_listening = Some(KeyAction::Mute);
+        let before = app.settings.keyboard_mouse.clone();
+
+        let mut buzz = Vec::new();
+        app.keyboard_and_mouse(
+            &FrameInput {
+                dt: 0.016,
+                ..Default::default()
+            },
+            &[KmEvent::Key {
+                code: KeyCode::Escape,
+                mods: Modifiers::NONE,
+                pressed: true,
+                repeat: false,
+                text: None,
+            }],
+            Vec::new(),
+            true,
+            0.0,
+            &mut buzz,
+        );
+
+        assert_eq!(app.ui.km_listening, None);
+        assert_eq!(app.settings.keyboard_mouse, before, "nothing bound");
+    }
+}

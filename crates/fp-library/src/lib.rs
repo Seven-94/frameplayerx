@@ -42,7 +42,7 @@ pub use playlist::{Playlist, PlaylistEntry};
 pub use query::{Query, Sort, SortDirection, StereoFilter};
 pub use record::{
     HistoryEntry, Marker, MarkerId, MediaId, MediaRecord, PickedSubtitles, PickedTracks,
-    PlaylistId, ProjectionKind, SessionId, TagCount,
+    PlaylistId, ProjectionKind, SessionId, TagCount, TimedTrack, TrackTiming,
 };
 pub use scan::{
     SCRIPT_AXES, ScanError, ScanOptions, ScanPhase, ScanProgress, ScanReport, script_axis,

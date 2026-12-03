@@ -359,7 +359,7 @@ impl StereoSubs {
     /// side it's decoded into, so they're drawn like a 2D video's, for both
     /// eyes.
     pub fn of(video: &StreamInfo, format: &VideoFormat, swap_eyes: bool) -> Option<StereoSubs> {
-        let paired = video.mvc || video.frame_sequential;
+        let paired = video.mvc || video.mv_hevc || video.frame_sequential;
         (format.stereo.is_stereo() && !paired).then_some(StereoSubs {
             layout: format.stereo,
             canvas: (video.width, video.height),
@@ -441,6 +441,7 @@ mod tests {
             rotation: 0,
             pixel_aspect: 1.0,
             mvc: false,
+            mv_hevc: false,
             frame_sequential: false,
             sample_rate: 0,
             channels: 0,
@@ -738,6 +739,9 @@ mod tests {
         video.mvc = true;
         assert_eq!(StereoSubs::of(&video, &format, false), None);
         video.mvc = false;
+        video.mv_hevc = true;
+        assert_eq!(StereoSubs::of(&video, &format, false), None);
+        video.mv_hevc = false;
         video.frame_sequential = true;
         assert_eq!(StereoSubs::of(&video, &format, false), None);
         video.frame_sequential = false;

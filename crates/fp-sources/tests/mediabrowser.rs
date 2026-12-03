@@ -407,6 +407,27 @@ fn jellyfin(routes: Vec<(String, String)>, video: Arc<Vec<u8>>) -> TestServer {
 }
 
 #[test]
+fn a_server_without_media_segments_is_asked_for_them_once() {
+    let item = r#"{"Id":"beach","Name":"Beach","Type":"Movie","MediaSources":[
+        {"Id":"ms","MediaStreams":[{"Index":0,"Type":"Video","Width":4096,"Height":2048}]}]}"#;
+    let server = jellyfin(
+        vec![("/Users/u1/Items/beach".into(), item.into())],
+        Arc::new(pattern(10)),
+    );
+    let config = mediabrowser_config(server.url(""), Some(Credentials::new("a", "b")));
+    let src = build(&SourceConfig::MediaBrowser(config)).unwrap();
+    let entry = Entry::new(
+        "Beach",
+        format!("mb:{}#item=beach", server.url("")),
+        EntryKind::Video,
+    );
+    for _ in 0..3 {
+        assert!(src.details(&entry).unwrap().segments.is_empty());
+    }
+    assert_eq!(server.count(|r| r.path().starts_with("/MediaSegments/")), 1);
+}
+
+#[test]
 fn max_height_picks_the_version_that_plays() {
     let item = r#"{"Id":"beach","Name":"Beach","Type":"Movie","MediaSources":[
         {"Id":"ms_8k","MediaStreams":[{"Index":0,"Type":"Video","Width":8192,"Height":4096}]},

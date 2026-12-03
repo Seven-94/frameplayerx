@@ -1,6 +1,7 @@
 //! Carrying out what the interface asks for.
 
 use super::*;
+use crate::playback::{MAX_DELAY_MS, Timing, TrackKind};
 
 impl App {
     pub(crate) fn apply(&mut self, a: Action) {
@@ -17,7 +18,8 @@ impl App {
                 location,
                 sort,
                 filter,
-            } => self.folder_play_all(source, location, sort, filter),
+                from,
+            } => self.folder_play_all(source, location, sort, filter, from),
             Action::CancelFolderPlayAll => self.cancel_folder_play_all(),
             Action::PlayFoundFolderVideos => self.play_found_folder_videos(),
             Action::CatalogPlayAll { source, query } => self.catalog_play_all(source, query),
@@ -103,7 +105,10 @@ impl App {
                         p.format.stereo == fp_core::format::StereoLayout::FrameSequential;
                     let deinterlaced = v.is_some_and(|v| v.deinterlaced);
                     let interlaced = v.is_some_and(|v| {
-                        !v.mvc && !sequential && p.format.interlaced.unwrap_or(v.interlaced)
+                        !v.mvc
+                            && !v.mv_hevc
+                            && !sequential
+                            && p.format.interlaced.unwrap_or(v.interlaced)
                     });
                     reopen = p.record_id.is_some()
                         && (paired != sequential || deinterlaced != interlaced);
@@ -160,8 +165,10 @@ impl App {
                         .find(|t| !t.subtitle && t.index == Some(i))
                         .map(|t| t.id.clone());
                     p.save_tracks(&self.services.library);
+                    p.apply_timing();
                 }
             }
+            Action::Timing(kind, step) => self.adjust_timing(kind, step),
             Action::SelectSourceAudio(id) => self.play_source_track(Some(id), None),
             Action::SelectSourceSubtitles(id) => self.play_source_track(None, Some(id)),
             Action::SelectSubtitles(pick) => self.select_subtitles(pick),
@@ -206,6 +213,7 @@ impl App {
             Action::ClearImageCache => {
                 // Pictures on screen load again from their servers.
                 self.thumbs.forget_remote();
+                self.skip_thumbs.forget_remote();
                 let images = self.services.images.clone();
                 // A full cache is thousands of files: not on this thread.
                 self.jobs.spawn("clear-images", move || {
@@ -351,7 +359,25 @@ impl App {
                 self.ui_visible = true;
                 self.last_activity = Instant::now();
             }
+            Action::PlayUpNext => {
+                if let Some(i) = self.up_next_after_credits() {
+                    self.play_queued(i);
+                }
+            }
+            Action::HideSkip => {
+                if let Some(p) = &mut self.playback {
+                    p.skips.hide();
+                }
+            }
         }
+    }
+
+    /// What the last credits offer: the series' next episode, when it is
+    /// next in Up next, unless Loop video keeps to this one.
+    pub(super) fn up_next_after_credits(&self) -> Option<usize> {
+        self.queue
+            .next_episode()
+            .filter(|_| !self.settings.loop_video)
     }
 
     /// The open video's player.
@@ -555,6 +581,47 @@ impl App {
             self.apply(Action::SetFormat(Some(f)));
         }
         Some(preset.name)
+    }
+
+    /// Moves the playing audio or the subtitles showing by `step`
+    /// milliseconds, or back to where they were without one, and keeps that
+    /// with the video.
+    fn adjust_timing(&mut self, kind: TrackKind, step: Option<i32>) {
+        let Some(p) = &mut self.playback else { return };
+        let delay_ms = step.map_or(0, |step| {
+            (p.delay_ms(kind) + step).clamp(p.earliest_delay_ms(kind), MAX_DELAY_MS)
+        });
+        match p.timing(kind) {
+            Timing::Kept(track) => {
+                p.picked.set_delay_ms(track, delay_ms);
+                p.save_tracks(&self.services.library);
+            }
+            Timing::Download => {
+                let (Some(media), Some(id)) = (
+                    p.record_id,
+                    p.active_managed_subtitle().map(|s| s.id.clone()),
+                ) else {
+                    return;
+                };
+                match self
+                    .services
+                    .library
+                    .set_subtitle_delay(media, &id, delay_ms)
+                {
+                    Ok(true) => {
+                        if let Some(s) = p.managed_subtitles.iter_mut().find(|s| s.id == id) {
+                            s.delay_ms = delay_ms;
+                        }
+                    }
+                    Ok(false) | Err(_) => {
+                        self.ui.toast(tr!("subtitle-error-storage"));
+                        return;
+                    }
+                }
+            }
+            Timing::InPicture | Timing::Nothing => return,
+        }
+        p.apply_timing();
     }
 
     fn add_bookmark(&mut self) {
