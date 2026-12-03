@@ -547,8 +547,8 @@ impl App {
 
     /// Makes what a walk found Up next around `from`.
     fn queue_found_around(&mut self, requests: Vec<OpenRequest>, from: &str, limit: Option<usize>) {
-        let playing = self.playback.as_ref().map(|p| p.request.location.as_str());
-        if let Some(pos) = found_around(playing, &self.queue.items, &requests, from) {
+        let open = self.playback.is_some() || self.ui.opening.is_some();
+        if let Some(pos) = found_around(open, &self.queue.items, &requests, from) {
             self.queue.set(requests, pos);
             if let Some(limit) = limit {
                 self.ui
@@ -1086,13 +1086,13 @@ fn scene_details(
 /// `from` still playing and alone in Up next, so a change made meanwhile
 /// stands.
 fn found_around(
-    playing: Option<&str>,
+    open: bool,
     up_next: &[OpenRequest],
     found: &[OpenRequest],
     from: &str,
 ) -> Option<usize> {
     let alone = matches!(up_next, [only] if only.location == from);
-    if playing != Some(from) || !alone {
+    if !open || !alone {
         return None;
     }
     found.iter().position(|r| r.location == from)
@@ -1113,14 +1113,15 @@ mod tests {
     fn what_a_walk_found_goes_round_the_video_only_while_it_plays_alone() {
         let found = [req("a"), req("b"), req("sub/c")];
         let alone = [req("b")];
-        assert_eq!(found_around(Some("b"), &alone, &found, "b"), Some(1));
-        // Another video opened, or Up next changed, meanwhile.
-        assert_eq!(found_around(Some("a"), &alone, &found, "b"), None);
-        assert_eq!(found_around(None, &alone, &found, "b"), None);
+        // Playing, or still opening: the walk often ends first.
+        assert_eq!(found_around(true, &alone, &found, "b"), Some(1));
+        // Closed, another video opened, or Up next changed, meanwhile.
+        assert_eq!(found_around(false, &alone, &found, "b"), None);
+        assert_eq!(found_around(true, &[req("a")], &found, "b"), None);
         let added = [req("b"), req("elsewhere")];
-        assert_eq!(found_around(Some("b"), &added, &found, "b"), None);
+        assert_eq!(found_around(true, &added, &found, "b"), None);
         // Deleted while the walk ran.
-        assert_eq!(found_around(Some("b"), &alone, &found[..1], "b"), None);
+        assert_eq!(found_around(true, &alone, &found[..1], "b"), None);
     }
 
     #[test]
