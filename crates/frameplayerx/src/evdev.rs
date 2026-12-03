@@ -93,7 +93,10 @@ pub fn classify_device(
     props: &str,
 ) -> Capabilities {
     let lower = name.trim().to_ascii_lowercase();
-    for ignore in [
+    // Short ones only as whole words: "mic" is in "Microsoft" and
+    // "Ergonomic", "imu" in "simulator".
+    let words: Vec<&str> = lower.split(|c: char| !c.is_ascii_alphanumeric()).collect();
+    let ignored = [
         "power button",
         "sleep button",
         "lid switch",
@@ -103,14 +106,15 @@ pub fn classify_device(
         "hdmi",
         "headphone",
         "line out",
-        "mic",
+        "microphone",
         "accelerometer",
         "gyroscope",
-        "imu",
-    ] {
-        if lower.contains(ignore) {
-            return Capabilities::default();
-        }
+    ]
+    .iter()
+    .any(|phrase| lower.contains(phrase))
+        || ["mic", "imu"].iter().any(|word| words.contains(word));
+    if ignored {
+        return Capabilities::default();
     }
 
     const EV_KEY: usize = 0x01;
@@ -1280,6 +1284,18 @@ mod tests {
         // Power button has EV_KEY with only KEY_POWER (116) -> rejected.
         let pwr = classify_device("Power Button", "3", "10000000000000 0", "0", "0", "0");
         assert!(!pwr.relevant());
+
+        // A microphone is skipped by its name, a Microsoft or Ergonomic
+        // keyboard isn't.
+        for (name, keyboard) in [
+            ("Microsoft Designer Compact Keyboard", true),
+            ("Logitech Ergonomic K860", true),
+            ("USB Mic", false),
+            ("Blue Yeti Microphone", false),
+        ] {
+            let c = classify_device(name, "120013", "7ffffffff0000", "0", "0", "0");
+            assert_eq!(c.keyboard, keyboard, "{name}");
+        }
 
         if usize::BITS == 64 {
             // Mouse: EV_KEY | EV_REL (0x7), BTN_LEFT (bit 272), REL_X | REL_Y |
