@@ -113,11 +113,11 @@ fn load(
     storage: (u32, u32),
 ) -> Option<AssRenderer> {
     let mut fonts: Vec<Font> = Vec::new();
+    // A family the video carries comes from its own font, not one installed
+    // under the same name.
+    let carried = families(video_fonts);
     for name in style_fonts(header) {
-        if video_fonts
-            .iter()
-            .any(|f| f.name.eq_ignore_ascii_case(&name))
-        {
+        if carried.iter().any(|f| f.eq_ignore_ascii_case(&name)) {
             continue;
         }
         if let Some(f) = installed_font(&name) {
@@ -137,6 +137,17 @@ fn load(
         None => log::warn!("styled subtitles: libass could not start"),
     }
     r
+}
+
+/// The family names `fonts` give themselves, from their name tables.
+fn families(fonts: &[Font]) -> Vec<String> {
+    let mut db = cosmic_text::fontdb::Database::new();
+    for f in fonts {
+        db.load_font_data(f.data.clone());
+    }
+    db.faces()
+        .flat_map(|face| face.families.iter().map(|(name, _)| name.clone()))
+        .collect()
 }
 
 /// Draws what the frame loop asks for until it lets go, only the latest
@@ -245,6 +256,16 @@ fn default_font() -> Option<PathBuf> {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_videos_fonts_go_by_the_families_they_name() {
+        let inter = Font {
+            name: "Inter-Regular.ttf".into(),
+            data: crate::ui::theme::INTER_REGULAR.to_vec(),
+        };
+        assert_eq!(families(&[inter]), ["Inter"]);
+        assert!(families(&[]).is_empty());
+    }
 
     #[test]
     fn the_thread_draws_what_the_frame_loop_asks_for() {
