@@ -27,6 +27,7 @@ use fp_core::sync::lock;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -611,6 +612,8 @@ pub struct MediaBrowserSource {
     downloadable: Mutex<HashMap<String, bool>>,
     /// The play session of the transcode the server is encoding for us.
     encoding: Arc<Mutex<Option<String>>>,
+    /// The server has no media segments (Emby, Jellyfin before 10.10).
+    no_segments: AtomicBool,
 }
 
 /// Authentication and session state for an active server connection.
@@ -744,6 +747,7 @@ impl MediaBrowserSource {
             deletable: Mutex::new(HashMap::new()),
             downloadable: Mutex::new(HashMap::new()),
             encoding: Arc::default(),
+            no_segments: AtomicBool::new(false),
         })
     }
 
@@ -969,10 +973,13 @@ impl MediaBrowserSource {
         reply.error_for_status(&url)
     }
 
-    /// Sends an authenticated GET request and parses the body as JSON.
     /// Item `id`'s intro and credits from Jellyfin's media segments (10.10
-    /// on), none where the server has none: older ones and Emby answer 404.
+    /// on), none where the server has none: older ones and Emby answer 404,
+    /// and from then on aren't asked.
     fn media_segments(&self, id: &str) -> Vec<Segment> {
+        if self.no_segments.load(Ordering::Relaxed) {
+            return Vec::new();
+        }
         let path = format!(
             "/MediaSegments/{}?includeSegmentTypes=Intro&includeSegmentTypes=Recap&includeSegmentTypes=Outro",
             encode_form_value(id)
@@ -980,12 +987,16 @@ impl MediaBrowserSource {
         match self.api_get_json(&path) {
             Ok(v) => jellyfin_segments(&v),
             Err(e) => {
+                if matches!(e, Error::NotFound(_)) {
+                    self.no_segments.store(true, Ordering::Relaxed);
+                }
                 log::debug!("media segments of {id} on {}: {e}", self.name);
                 Vec::new()
             }
         }
     }
 
+    /// Sends an authenticated GET request and parses the body as JSON.
     fn api_get_json(&self, path_and_query: &str) -> Result<Value> {
         let reply = self.api_request("GET", path_and_query, None)?;
         let url = format!("{}{}", self.base_url, path_and_query);
