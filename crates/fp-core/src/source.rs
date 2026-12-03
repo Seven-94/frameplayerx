@@ -238,7 +238,14 @@ impl Segment {
     /// with two plugins that find them reports each twice.
     pub fn tidy(segments: &mut Vec<Segment>) {
         segments.retain(|s| s.start.is_finite() && s.end.is_none_or(|e| e > s.start));
-        segments.sort_by(|a, b| a.start.total_cmp(&b.start));
+        // By start, then kind and end, so repeats lie together.
+        let end = |s: &Segment| s.end.unwrap_or(f64::INFINITY);
+        segments.sort_by(|a, b| {
+            a.start
+                .total_cmp(&b.start)
+                .then((a.kind as u8).cmp(&(b.kind as u8)))
+                .then(end(a).total_cmp(&end(b)))
+        });
         segments.dedup();
     }
 }
@@ -344,6 +351,27 @@ fn ext_in(name: &str, list: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tidy_segments_drop_repeats_wherever_they_were() {
+        let seg = |kind, start, end| Segment { kind, start, end };
+        let mut s = vec![
+            seg(SegmentKind::Credits, 1300.0, None),
+            seg(SegmentKind::Intro, 0.0, Some(60.0)),
+            seg(SegmentKind::Recap, 0.0, Some(30.0)),
+            seg(SegmentKind::Intro, 0.0, Some(60.0)),
+            seg(SegmentKind::Intro, 90.0, Some(90.0)),
+        ];
+        Segment::tidy(&mut s);
+        assert_eq!(
+            s,
+            [
+                seg(SegmentKind::Intro, 0.0, Some(60.0)),
+                seg(SegmentKind::Recap, 0.0, Some(30.0)),
+                seg(SegmentKind::Credits, 1300.0, None),
+            ]
+        );
+    }
 
     #[test]
     fn memory_source_reads() {
