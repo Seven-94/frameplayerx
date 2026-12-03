@@ -1161,7 +1161,7 @@ impl App {
                 .player
                 .info()
                 .video_stream()
-                .map(|v| styled_video(v, fonts));
+                .map(|v| styled_video(v, p.format.stereo, fonts));
             self.subs.visible = false;
             self.draw_styled(renderer, header, video, &cues, t, s);
             return;
@@ -1288,18 +1288,42 @@ struct StyledVideo {
     fonts: Arc<Vec<fp_media::ass::Font>>,
 }
 
-fn styled_video(v: &fp_media::StreamInfo, fonts: Arc<Vec<fp_media::ass::Font>>) -> StyledVideo {
-    let wide = (f64::from(v.width) * v.pixel_aspect.max(0.01)).round() as u32;
-    let (picture, storage) = if v.rotation % 180 == 90 {
-        ((v.height, wide), (v.height, v.width))
-    } else {
-        ((wide, v.height), (v.width, v.height))
-    };
+fn styled_video(
+    v: &fp_media::StreamInfo,
+    stereo: fp_core::format::StereoLayout,
+    fonts: Arc<Vec<fp_media::ass::Font>>,
+) -> StyledVideo {
+    let (picture, storage) = eye_picture(stereo, (v.width, v.height), v.pixel_aspect, v.rotation);
     StyledVideo {
         picture,
         storage,
         fps: v.fps,
         fonts,
+    }
+}
+
+/// One eye's upright picture as shown and its size as stored, in pixels,
+/// for a frame of `size` in the `stereo` layout: subtitles are drawn for an
+/// eye's picture, not for a frame that holds both side by side or one above
+/// the other.
+fn eye_picture(
+    stereo: fp_core::format::StereoLayout,
+    size: (u32, u32),
+    pixel_aspect: f64,
+    rotation: u32,
+) -> ((u32, u32), (u32, u32)) {
+    let eyes = crate::subtitles::StereoSubs {
+        layout: stereo,
+        canvas: size,
+        swap_eyes: false,
+    };
+    let ((w, h), (sx, sy)) = eyes.half();
+    let wide = (f64::from(w) * f64::from(sx) * pixel_aspect.max(0.01)).round() as u32;
+    let tall = (f64::from(h) * f64::from(sy)).round() as u32;
+    if rotation % 180 == 90 {
+        ((tall, wide), (h, w))
+    } else {
+        ((wide, tall), (w, h))
     }
 }
 
@@ -1456,6 +1480,37 @@ fn perf_video(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn styled_subtitles_are_drawn_for_one_eyes_picture() {
+        use fp_core::format::StereoLayout as S;
+        let at = |s, size| eye_picture(s, size, 1.0, 0);
+        assert_eq!(at(S::Mono, (1920, 1080)), ((1920, 1080), (1920, 1080)));
+        // Full side by side and top-bottom: half the frame each.
+        assert_eq!(
+            at(S::SideBySide, (3840, 1080)),
+            ((1920, 1080), (1920, 1080))
+        );
+        assert_eq!(at(S::TopBottom, (1920, 2160)), ((1920, 1080), (1920, 1080)));
+        // Half: each eye stored squeezed, shown at the frame's shape.
+        assert_eq!(
+            at(S::HalfSideBySide, (1920, 1080)),
+            ((1920, 1080), (960, 1080))
+        );
+        assert_eq!(
+            at(S::HalfTopBottom, (1920, 1080)),
+            ((1920, 1080), (1920, 540))
+        );
+        // Anamorphic and turned.
+        assert_eq!(
+            eye_picture(S::Mono, (720, 480), 1.5, 0),
+            ((1080, 480), (720, 480))
+        );
+        assert_eq!(
+            eye_picture(S::Mono, (1920, 1080), 1.0, 90),
+            ((1080, 1920), (1080, 1920))
+        );
+    }
 
     #[test]
     fn house_lights_dim_for_playback_hold_through_buffering_and_rise_on_pause() {
