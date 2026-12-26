@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "A video you adjust keeps following the Den's screen size and how far you sit from the screen in the Park, from Settings › Video position, instead of keeping the ones set at the time.",
+  "de": "Ein Video, das Sie anpassen, folgt weiterhin der Bildschirmgröße im Refugium und dem Abstand zur Leinwand im Park aus Einstellungen › Videoposition, statt die damals eingestellten Werte zu behalten.",
+  "es": "Un vídeo que ajustas sigue usando el tamaño de pantalla del Refugio y la distancia a la pantalla en el Parque de Ajustes › Posición del vídeo, en lugar de quedarse con los que había en ese momento.",
+  "fr": "Une vidéo que vous ajustez continue de suivre la taille de l’écran du Cocon et la distance à l’écran dans le Parc définies dans Paramètres › Position vidéo, au lieu de garder celles du moment.",
+  "pl": "Film, który dopasujesz, nadal korzysta z rozmiaru ekranu w Zaciszu i odległości od ekranu w Parku z Ustawienia › Położenie filmu, zamiast zachowywać te ustawione w tamtej chwili.",
+  "ja": "調整した映像も、設定 › 映像の位置にある「隠れ家」の画面サイズと「公園」での画面までの距離に従うようになりました。これまでは調整した時点の値のままでした。",
+  "zh-CN": "调整过的视频会继续跟随“设置 › 视频位置”中“小窝”的屏幕尺寸和“公园”中与屏幕的距离，不再停留在调整时的设置。",
+  "zh-TW": "調整過的影片會繼續依照「設定 › 影片位置」中「小窩」的螢幕尺寸與「公園」中與螢幕的距離，不再停留在調整當時的設定。"
+}

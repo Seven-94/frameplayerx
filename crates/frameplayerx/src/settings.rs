@@ -659,8 +659,8 @@ impl Settings {
     }
 
     /// Adjustments for a video that has none saved: the defaults, following
-    /// the global chroma key, comfort focus, background, cinema seat, screen
-    /// glow, subtitle colour and sound.
+    /// the global chroma key, comfort focus, background, cinema seat, room
+    /// screen size, screen glow, subtitle colour and sound.
     pub fn new_video_view(&self) -> ViewSettings {
         ViewSettings {
             key_own: Some(false),
@@ -668,6 +668,8 @@ impl Settings {
             environment: BackgroundEnvironment::UseGlobal,
             cinema_row: None,
             cinema_curvature: None,
+            screen_size: None,
+            seat_distance: None,
             subtitle_colour: None,
             screen_glow: None,
             glow_brightness: None,
@@ -1223,6 +1225,8 @@ mod tests {
         cinema.set_environment(BackgroundEnvironment::Classic);
         cinema.set_cinema_row(5);
         cinema.set_cinema_curvature(0.5);
+        cinema.set_screen_size(3);
+        cinema.set_seat_distance(4.0);
         cinema.save(&path).unwrap();
         let cinema = Settings::load(&path);
         assert_eq!(cinema.environment(), BackgroundEnvironment::Classic);
@@ -1232,6 +1236,8 @@ mod tests {
         assert_eq!(view.environment, BackgroundEnvironment::UseGlobal);
         assert_eq!(view.cinema_row, None, "a new video follows the global row");
         assert_eq!(view.cinema_curvature, None, "and the global curve");
+        assert_eq!(view.screen_size, None, "and the global screen size");
+        assert_eq!(view.seat_distance, None, "and the global seat distance");
         let yellow = Settings {
             default_view: ViewSettings {
                 subtitle_colour: Some([1.0, 1.0, 0.0]),
