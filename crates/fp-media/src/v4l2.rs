@@ -4334,7 +4334,14 @@ mod tests {
         std::fs::write(&decoder, b"").unwrap();
         std::fs::write(&encoder, b"").unwrap();
         let bin = dir.join("steamwebhelper");
-        std::fs::copy("/bin/sh", &bin).unwrap();
+        // Not with `fs::copy`: a program another test starts meanwhile would
+        // hold the copy open for a moment, and it couldn't be run.
+        let copied = std::process::Command::new("cp")
+            .arg("/bin/sh")
+            .arg(&bin)
+            .status()
+            .unwrap();
+        assert!(copied.success());
         (
             std::fs::canonicalize(&decoder).unwrap(),
             std::fs::canonicalize(&encoder).unwrap(),

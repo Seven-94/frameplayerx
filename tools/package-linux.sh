@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the PC version for Linux and writes its package into dist/:
 #
-#   dist/frameplayerx-<version>-linux.zip
+#   dist/frameplayerx-pc-<version>-linux.zip
 #
 # Usage: tools/package-linux.sh
 #
@@ -51,7 +51,7 @@ fi
 # The libraries it finds are the ones beside it.
 env -u LD_LIBRARY_PATH "$stage/frameplayerx" --version
 
-zip="frameplayerx-$version-linux.zip"
+zip="frameplayerx-pc-$version-linux.zip"
 rm -f "dist/$zip"
 (cd "$root/dist/stage-linux" && find frameplayerx -print0 | sort -z | xargs -0 touch -d "@${SOURCE_DATE_EPOCH:-0}" && zip -qrX9 "$root/dist/$zip" frameplayerx)
 rm -rf "$root/dist/stage-linux"
