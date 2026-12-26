@@ -441,6 +441,7 @@ adjust-height-desc = 在场景中升高或降低自己。
 adjust-screen-height-desc = 升高或降低屏幕。
 adjust-position-hint = 也可以按住握把和扳机拖动画面；按下摇杆可撤销。右握把加摇杆上 / 下可改变你的高度。
 adjust-position-hint-flat = 也可以用握把抓住画面并移动手，让屏幕绕你移动或笔直上下移动，同时按下扳机则让它转动；抓住一个角可放大或缩小它。握住时，摇杆可把它推远或拉近。按下摇杆可撤销。
+adjust-position-hint-cinema = 也可以按住握把和扳机拖动，转动整个影厅；按下摇杆可撤销。左握把加摇杆上 / 下可让你靠近或远离屏幕，或改变屏幕尺寸。
 adjust-comfort-focus = 舒适对焦
 adjust-comfort-focus-desc = 歪头或躺下时让你注视的东西不会一分为二，靠近时柔化其深度。
 adjust-depth = 深度

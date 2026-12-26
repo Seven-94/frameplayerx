@@ -2108,17 +2108,17 @@ fn position_tab(
             "°",
             0,
         );
-        r.slider(
-            tr!("adjust-roll"),
-            None,
-            &mut s.roll,
-            -45.0..=45.0,
-            0.0,
-            "°",
-            0,
-        );
-        // A flat screen's size is its width.
+        // A flat screen stays level, and its size is its width.
         if !flat {
+            r.slider(
+                tr!("adjust-roll"),
+                None,
+                &mut s.roll,
+                -45.0..=45.0,
+                0.0,
+                "°",
+                0,
+            );
             r.slider(
                 tr!("adjust-zoom"),
                 None,
@@ -2162,10 +2162,10 @@ fn position_tab(
             );
         }
     });
-    let hint = if flat && !in_cinema {
-        tr!("adjust-position-hint-flat")
-    } else {
-        tr!("adjust-position-hint")
+    let hint = match (in_cinema, flat) {
+        (true, _) => tr!("adjust-position-hint-cinema"),
+        (false, true) => tr!("adjust-position-hint-flat"),
+        (false, false) => tr!("adjust-position-hint"),
     };
     ui.label(RichText::new(hint).color(theme::TEXT_3));
     if flat && !in_cinema {

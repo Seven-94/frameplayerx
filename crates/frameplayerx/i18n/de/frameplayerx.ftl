@@ -449,6 +449,7 @@ adjust-height-desc = Heben oder senken Sie sich in der Szene.
 adjust-screen-height-desc = Heben oder senken Sie den Bildschirm.
 adjust-position-hint = Oder halten Sie einen Griff und den Trigger und ziehen Sie das Bild; drücken Sie den Stick zum Rückgängigmachen. Rechter Griff und Stick hoch / runter ändert Ihre Höhe.
 adjust-position-hint-flat = Oder greifen Sie das Bild mit dem Griff und bewegen Sie die Hand, um den Bildschirm um Sie herum und gerade nach oben oder unten zu verschieben, oder drücken Sie dazu den Trigger, um ihn zu schwenken; greifen Sie eine Ecke, um ihn größer oder kleiner zu machen. Solange Sie ihn halten, schiebt der Stick ihn weg oder holt ihn näher. Drücken Sie den Stick zum Rückgängigmachen.
+adjust-position-hint-cinema = Oder halten Sie einen Griff und den Trigger und ziehen Sie, um das ganze Kino zu drehen; drücken Sie den Stick zum Rückgängigmachen. Linker Griff und Stick hoch / runter bringt Sie näher heran oder weiter weg oder ändert die Bildschirmgröße.
 adjust-comfort-focus = Komfortfokus
 adjust-comfort-focus-desc = Hält das, was Sie ansehen, zusammen, wenn Sie den Kopf neigen oder liegen, und mildert seine Tiefe, wenn es nah ist.
 adjust-depth = Tiefe

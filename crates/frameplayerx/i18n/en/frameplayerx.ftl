@@ -608,6 +608,7 @@ adjust-height-desc = Raise or lower yourself in the scene.
 adjust-screen-height-desc = Raise or lower the screen.
 adjust-position-hint = Or hold a grip and the trigger and drag the picture; press the thumbstick to undo. Right grip and thumbstick up / down changes your height.
 adjust-position-hint-flat = Or grip the picture and move your hand to move the screen round you and straight up or down, or pull the trigger too to swing it; grip a corner to make it bigger or smaller. While you hold it, the thumbstick pushes it away or brings it closer. Press the thumbstick to undo.
+adjust-position-hint-cinema = Or hold a grip and the trigger and drag to turn the whole cinema; press the thumbstick to undo. Left grip and thumbstick up / down moves you nearer or farther, or changes the screen size.
 adjust-comfort-focus = Comfort focus
 adjust-comfort-focus-desc = Keeps what you look at in one piece when you tilt your head or lie down, and softens its depth when it's close.
 adjust-depth = Depth

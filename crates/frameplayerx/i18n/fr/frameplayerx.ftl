@@ -449,6 +449,7 @@ adjust-height-desc = Montez ou descendez dans la scène.
 adjust-screen-height-desc = Montez ou descendez l’écran.
 adjust-position-hint = Ou maintenez une poignée et la gâchette et faites glisser l’image ; appuyez sur le joystick pour annuler. Poignée droite et joystick haut / bas change votre hauteur.
 adjust-position-hint-flat = Ou saisissez l’image avec la poignée et bougez la main pour déplacer l’écran autour de vous et tout droit vers le haut ou le bas, ou appuyez aussi sur la gâchette pour le faire pivoter ; saisissez un coin pour l’agrandir ou le réduire. Tant que vous le tenez, le joystick l’éloigne ou le rapproche. Appuyez sur le joystick pour annuler.
+adjust-position-hint-cinema = Ou maintenez une poignée et la gâchette et faites glisser pour tourner tout le cinéma ; appuyez sur le joystick pour annuler. Poignée gauche et joystick haut / bas vous rapproche ou vous éloigne, ou change la taille de l’écran.
 adjust-comfort-focus = Mise au point confort
 adjust-comfort-focus-desc = Garde entier ce que vous regardez quand vous penchez la tête ou êtes allongé, et adoucit sa profondeur quand c’est proche.
 adjust-depth = Profondeur

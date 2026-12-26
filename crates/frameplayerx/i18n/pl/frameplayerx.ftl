@@ -454,6 +454,7 @@ adjust-height-desc = Podnieś lub obniż się w scenie.
 adjust-screen-height-desc = Podnieś lub obniż ekran.
 adjust-position-hint = Możesz też przytrzymać uchwyt i spust i przeciągnąć obraz; naciśnij drążek, aby cofnąć. Prawy uchwyt i drążek w górę / w dół zmienia twoją wysokość.
 adjust-position-hint-flat = Możesz też chwycić obraz uchwytem i poruszyć ręką, aby przesunąć ekran wokół siebie oraz prosto w górę lub w dół, albo pociągnąć także za spust, aby go obrócić; chwyć róg, aby zmienić rozmiar. Gdy trzymasz ekran, drążek go oddala lub przybliża. Naciśnij drążek, aby cofnąć.
+adjust-position-hint-cinema = Możesz też przytrzymać uchwyt i spust i przeciągnąć, aby obrócić całe kino; naciśnij drążek, aby cofnąć. Lewy uchwyt i drążek w górę / w dół przesuwa cię bliżej lub dalej albo zmienia rozmiar ekranu.
 adjust-comfort-focus = Komfortowa ostrość
 adjust-comfort-focus-desc = Sprawia, że to, na co patrzysz, nie rozdwaja się, gdy przechylasz głowę lub leżysz, i łagodzi głębię, gdy jest blisko.
 adjust-depth = Głębia

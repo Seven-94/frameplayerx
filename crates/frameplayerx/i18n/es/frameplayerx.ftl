@@ -452,6 +452,7 @@ adjust-height-desc = Súbete o bájate en la escena.
 adjust-screen-height-desc = Sube o baja la pantalla.
 adjust-position-hint = O mantén un agarre y el gatillo y arrastra la imagen; pulsa el joystick para deshacer. Agarre derecho y joystick arriba / abajo cambia tu altura.
 adjust-position-hint-flat = O agarra la imagen y mueve la mano para llevar la pantalla a tu alrededor y recto hacia arriba o abajo, o pulsa también el gatillo para girarla; agarra una esquina para agrandarla o reducirla. Mientras la sujetas, el joystick la aleja o la acerca. Pulsa el joystick para deshacer.
+adjust-position-hint-cinema = O mantén un agarre y el gatillo y arrastra para girar todo el cine; pulsa el joystick para deshacer. Agarre izquierdo y joystick arriba / abajo te acerca o te aleja, o cambia el tamaño de la pantalla.
 adjust-comfort-focus = Enfoque cómodo
 adjust-comfort-focus-desc = Mantiene entero lo que miras cuando inclinas la cabeza o te tumbas, y suaviza su profundidad cuando está cerca.
 adjust-depth = Profundidad
