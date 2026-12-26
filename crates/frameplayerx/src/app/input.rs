@@ -216,7 +216,12 @@ impl App {
                 }
             }
             crate::mouse::KmCmd::ToggleFollow => {
-                self.apply(Action::ToggleFollow);
+                // The menus have to stay still for a head to point at them.
+                if self.settings.head_points() {
+                    self.ui.toast(tr!("settings-follow-head"));
+                } else {
+                    self.apply(Action::ToggleFollow);
+                }
             }
             crate::mouse::KmCmd::Scroll(points) => {
                 if let Some(i) = self.pointer.hovered() {
