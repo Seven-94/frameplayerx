@@ -9,7 +9,7 @@ use fp_core::source::{Entry, EntryKind};
 use fp_core::view::Keyframes;
 use fp_core::{VideoFormat, ViewSettings};
 use rusqlite::types::Value;
-use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_iter};
 
 use crate::error::{Error, Result};
 use crate::record::{
@@ -139,9 +139,10 @@ impl std::fmt::Debug for Library {
     }
 }
 
-/// Default database file: `$XDG_DATA_HOME/frameplayerx/library-<format>.sqlite3`.
+/// Default database file: `library-<format>.sqlite3` in the open profile's
+/// data folder ([`fp_core::dirs::own_data_dir`]).
 pub fn default_db_path() -> PathBuf {
-    db_path_in(&fp_core::dirs::data_dir())
+    db_path_in(&fp_core::dirs::own_data_dir())
 }
 
 /// The library in `dir`, one file for every version that can use its format
@@ -162,6 +163,31 @@ fn newer_format(dir: &Path) -> Option<i64> {
         })
         .filter(|&format| format > schema::FORMAT)
         .max()
+}
+
+/// The titles and locations ([`Library::names`]) in the library in `dir`,
+/// which stays as it is, in a newer format or an older one too; none
+/// without one.
+pub fn names_in(dir: &Path) -> Result<Vec<(String, String)>> {
+    let newer = newer_format(dir).map(|format| dir.join(format!("library-{format}.sqlite3")));
+    let Some(path) = newer
+        .into_iter()
+        .chain([db_path_in(dir)])
+        .chain(older_db_paths(dir))
+        .find(|p| p.exists())
+    else {
+        return Ok(Vec::new());
+    };
+    names(&Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?)
+}
+
+fn names(conn: &Connection) -> Result<Vec<(String, String)>> {
+    let mut stmt = conn.prepare("SELECT title, location FROM media")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Earlier versions' files in `dir`, newest first. Up to schema 8 each
@@ -212,6 +238,29 @@ fn prune_older(dir: &Path) {
     {
         for suffix in DB_FILES {
             let _ = std::fs::remove_file(with_suffix(&older, suffix));
+        }
+    }
+}
+
+/// A thumbnail the worker made ([`Library::made_thumbnails`]).
+pub(crate) struct MadeThumbnail {
+    pub id: MediaId,
+    pub path: PathBuf,
+    pub location: String,
+    pub size: Option<u64>,
+    pub mtime: Option<i64>,
+    pub kind: String,
+    pub stereo: String,
+}
+
+impl MadeThumbnail {
+    pub(crate) fn key(&self) -> crate::shared_thumbnails::ThumbnailKey<'_> {
+        crate::shared_thumbnails::ThumbnailKey {
+            location: &self.location,
+            size: self.size,
+            mtime: self.mtime,
+            kind: &self.kind,
+            stereo: &self.stereo,
         }
     }
 }
@@ -814,7 +863,7 @@ impl Library {
     /// Opens the database at [`default_db_path`], made from an earlier
     /// version's file the first time.
     pub fn open_default() -> Result<Library> {
-        Library::open_in(&fp_core::dirs::data_dir())
+        Library::open_in(&fp_core::dirs::own_data_dir())
     }
 
     /// Opens the library in `dir`, made from an earlier version's file the
@@ -1209,11 +1258,7 @@ impl Library {
     /// Every video's title and location, hidden ones too: the names a
     /// crash report must not show.
     pub fn names(&self) -> Result<Vec<(String, String)>> {
-        self.with(|c| {
-            let mut stmt = c.prepare("SELECT title, location FROM media")?;
-            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            Ok(rows.collect::<rusqlite::Result<_>>()?)
-        })
+        self.with(|c| names(c))
     }
 
     /// Stores per-video picture corrections, or resets them with `None`.
@@ -1564,6 +1609,40 @@ impl Library {
         })
     }
 
+    /// The thumbnails the worker made, with what each shows.
+    pub(crate) fn made_thumbnails(&self) -> Result<Vec<MadeThumbnail>> {
+        self.with(|c| {
+            Ok(c.prepare(
+                "SELECT id, thumbnail, location, size, mtime, projection_kind, stereo
+                 FROM media WHERE thumbnail IS NOT NULL AND thumbnail_url IS NULL",
+            )?
+            .query_map([], |r| {
+                Ok(MadeThumbnail {
+                    id: MediaId(r.get(0)?),
+                    path: PathBuf::from(r.get::<_, String>(1)?),
+                    location: r.get(2)?,
+                    size: r.get::<_, Option<i64>>(3)?.map(|s| s.max(0) as u64),
+                    mtime: r.get(4)?,
+                    kind: r.get(5)?,
+                    stereo: r.get(6)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    /// Video `id`'s thumbnail is now at `path`; with `None`, it is to be
+    /// made again.
+    pub(crate) fn set_thumbnail(&self, id: MediaId, path: Option<&Path>) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE media SET thumbnail = ?2 WHERE id = ?1",
+                params![id.0, path.map(Path::to_string_lossy)],
+            )?;
+            Ok(())
+        })
+    }
+
     /// Every picture file the videos use (worker use: what else is in its
     /// folder can go).
     pub(crate) fn picture_files(&self) -> Result<HashSet<PathBuf>> {
@@ -1871,6 +1950,25 @@ mod tests {
             .with(|c| Ok(c.query_row("SELECT mood FROM media WHERE rating = 5", [], |r| r.get(0))?))
             .unwrap();
         assert_eq!(mood, "calm");
+    }
+
+    #[test]
+    fn a_librarys_names_are_read_without_opening_it() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(names_in(dir.path()).unwrap().is_empty());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        let lib = Library::open(db_path_in(dir.path())).unwrap();
+        add(&lib, "/films/a.mp4");
+        // Both while it is open and after.
+        let open = names_in(dir.path()).unwrap();
+        drop(lib);
+        assert_eq!(open, names_in(dir.path()).unwrap());
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0].1, "/films/a.mp4");
+        // Nor is a newer format any trouble.
+        let newer = format!("library-{}.sqlite3", schema::FORMAT + 1);
+        std::fs::rename(db_path_in(dir.path()), dir.path().join(newer)).unwrap();
+        assert_eq!(open, names_in(dir.path()).unwrap());
     }
 
     #[test]

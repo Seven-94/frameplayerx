@@ -32,6 +32,18 @@ pub const ERROR: Color32 = Color32::from_rgb(242, 88, 94);
 // The logo's colours (assets/logo.svg): the left eye and the right, and
 // its square, top to bottom.
 pub const LOGO_BLUE: Color32 = Color32::from_rgb(92, 160, 255);
+/// Profiles' colours ([`crate::profiles::Profile::colour`]), each dark
+/// enough for a white initial.
+pub const PROFILE: [Color32; crate::profiles::COLOURS as usize] = [
+    Color32::from_rgb(38, 120, 220),
+    Color32::from_rgb(214, 72, 92),
+    Color32::from_rgb(40, 150, 100),
+    Color32::from_rgb(196, 110, 24),
+    Color32::from_rgb(128, 82, 214),
+    Color32::from_rgb(20, 140, 160),
+    Color32::from_rgb(200, 64, 160),
+    Color32::from_rgb(104, 116, 132),
+];
 pub const LOGO_VIOLET: Color32 = Color32::from_rgb(170, 110, 255);
 pub const LOGO_SQUARE_TOP: Color32 = Color32::from_rgb(20, 26, 51);
 pub const LOGO_SQUARE_BOTTOM: Color32 = Color32::from_rgb(43, 26, 94);

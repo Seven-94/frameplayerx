@@ -287,6 +287,16 @@ impl App {
             self.ask_pin(&source);
             return;
         }
+        // Copied from another profile: this person signs in first.
+        if let Some(cfg) = self
+            .services
+            .source_config(&source)
+            .filter(|c| crate::profiles::needs_sign_in(c))
+        {
+            self.ui.source_form = Some(ui::sources::edit_form(cfg));
+            self.ui.toast(tr!("profiles-sign-in", name = cfg.name()));
+            return;
+        }
         let Some((kind, library)) = self
             .services
             .source_config(&source)
@@ -1137,8 +1147,9 @@ impl App {
         };
         self.thumbs.clips.forget();
         let tx = self.jobs.sender();
+        // Before the job, which can outlive a switch to another profile.
+        let path = fp_sources::FeedLibrary::cache_path(&source);
         self.jobs.spawn("feed", move || {
-            let path = fp_sources::FeedLibrary::cache_path(&source);
             let listed =
                 |result: Result<fp_sources::FeedLibrary, String>, cached| Job::FeedLibrary {
                     source: source.clone(),

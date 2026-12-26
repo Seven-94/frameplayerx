@@ -149,18 +149,19 @@ def library_db():
     return named[-1] if named else os.path.join(base, "library.sqlite3")
 
 def thumb_for(title_prefix):
+    # The library says where each video's thumbnail is: with the shared
+    # ones every profile uses, or where it was left off.
     db_path = library_db()
-    thumb_dir = os.path.join(home, ".cache/frameplayerx/thumbnails")
+    thumb_dir = os.path.join(home, ".cache/frameplayerx/shared-thumbnails")
     if os.path.exists(db_path):
         with sqlite3.connect(db_path) as db:
             row = db.execute(
-                "SELECT id FROM media WHERE title LIKE ? LIMIT 1",
+                "SELECT thumbnail, resume_thumbnail FROM media WHERE title LIKE ? LIMIT 1",
                 (title_prefix + "%",),
             ).fetchone()
-            if row:
-                for p in sorted(glob.glob(os.path.join(thumb_dir, f"{row[0]}*.jpg"))):
-                    if os.path.exists(p):
-                        return p
+            for p in row or ():
+                if p and os.path.exists(p):
+                    return p
     jpgs = sorted(glob.glob(os.path.join(thumb_dir, "*.jpg")))
     return jpgs[0] if jpgs else None
 

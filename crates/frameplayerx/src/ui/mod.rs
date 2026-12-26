@@ -23,6 +23,7 @@ pub mod player;
 pub mod playlists;
 pub mod plex;
 pub mod premium;
+pub mod profiles;
 pub mod queue;
 pub mod settings;
 pub mod sources;
@@ -225,6 +226,25 @@ impl std::fmt::Debug for WebAddress {
 /// Something the UI asks the app to do.
 #[derive(Clone, Debug)]
 pub enum Action {
+    /// Opens profile `index` of [`UiState::profiles`] with its PIN, if it
+    /// has one.
+    OpenProfile {
+        index: usize,
+        pin: String,
+    },
+    /// Closes the open profile for "Who's watching?".
+    SwitchProfile,
+    /// Adds the profile of the form, or saves the changes to one.
+    SaveProfile(Box<profiles::ProfileForm>),
+    /// Deletes a profile, by id, with all it has: with its PIN, where that
+    /// is asked for ([`crate::profiles::asks_pin`]).
+    DeleteProfile {
+        id: String,
+        pin: String,
+    },
+    /// Fetches the pictures of the open profile's media server accounts, to
+    /// choose from ([`UiState::account_pictures`]).
+    AccountPictures,
     /// Plays this video alone.
     Open(OpenRequest),
     /// Makes the list Up next and plays it from `.1` (Play all, a playlist).
@@ -464,6 +484,12 @@ pub enum Action {
         pin: fp_sources::plex::auth::PlexPin,
     },
     PlexConnect(fp_sources::PlexConfig),
+    /// Lists the servers of member `user` of the linked account's Plex
+    /// Home, signing in with their PIN.
+    PlexHomeUser {
+        user: usize,
+        pin: String,
+    },
     AddDevice(HapticDeviceConfig),
     RemoveDevice(usize),
     ReconnectDevices,
@@ -539,6 +565,7 @@ pub enum Screen {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SettingsTab {
     General,
+    Profiles,
     Playback,
     VideoPosition,
     /// How videos look until adjusted: picture, and 3D depth and alignment.
@@ -1206,6 +1233,18 @@ pub struct UiState {
     pub keyboard_anyway: bool,
     /// Facts for the About tab (runtime, GPU, decoder...).
     pub about: Vec<(String, String)>,
+    /// Every profile, and the open one ([`crate::profiles`]).
+    pub profiles: Vec<crate::profiles::Profile>,
+    pub profile: crate::profiles::Profile,
+    /// "Who's watching?" is all there is: no profile is open.
+    pub who: Option<profiles::Who>,
+    /// Adding or changing a profile, in Settings › Profiles.
+    pub profile_form: Option<profiles::ProfileForm>,
+    /// The profile whose Delete was pressed once, and when.
+    pub profile_delete_armed: Option<(String, std::time::Instant)>,
+    /// The pictures of the open profile's media server accounts, as they
+    /// came ([`Action::AccountPictures`]).
+    pub account_pictures: Vec<profiles::AccountPicture>,
 }
 
 /// A file Delete file deletes.
@@ -1311,6 +1350,12 @@ impl Default for UiState {
             keyboard: Default::default(),
             keyboard_anyway: false,
             about: Vec::new(),
+            profiles: Vec::new(),
+            profile: Default::default(),
+            who: None,
+            profile_form: None,
+            profile_delete_armed: None,
+            account_pictures: Vec::new(),
         }
     }
 }

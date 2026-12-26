@@ -138,7 +138,7 @@ impl App {
         }
     }
 
-    fn release_seek_preview(&mut self, renderer: &mut Renderer) {
+    pub(super) fn release_seek_preview(&mut self, renderer: &mut Renderer) {
         if let Some(preview) = self.seek_preview.take() {
             if let Some(panel) = preview.panel.id {
                 renderer.destroy_panel(panel);

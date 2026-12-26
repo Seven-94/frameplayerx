@@ -18,6 +18,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const ACCOUNT_API: &str = "https://clients.plex.tv/api/v2";
 const LINK_API: &str = "https://plex.tv/api/v2";
+/// Plex Home's members, which plex.tv lists only in its first API.
+const HOME_API: &str = "https://plex.tv/api";
 /// Where a user enters the four-character code on another device.
 pub const LINK_URL: &str = "https://plex.tv/link";
 const JSON_LIMIT: u64 = 8 << 20;
@@ -187,11 +189,25 @@ impl fmt::Debug for PlexResource {
     }
 }
 
+/// A member of the account's Plex Home, who can be signed in as with the
+/// account's sign-in and the member's PIN.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlexHomeUser {
+    pub id: String,
+    pub name: String,
+    /// The account's own sign-in is theirs already. Any member can link
+    /// their account, not only the Home's owner.
+    pub own: bool,
+    /// Has a PIN, asked for to switch to them.
+    pub protected: bool,
+}
+
 /// The Plex account API, independent of the media-server connection.
 #[derive(Clone, Debug)]
 pub struct PlexAuthClient {
     base: String,
     link_base: String,
+    home_base: String,
 }
 
 impl Default for PlexAuthClient {
@@ -205,6 +221,7 @@ impl PlexAuthClient {
         Self {
             base: ACCOUNT_API.into(),
             link_base: LINK_API.into(),
+            home_base: HOME_API.into(),
         }
     }
 
@@ -229,6 +246,7 @@ impl PlexAuthClient {
         Ok(Self {
             base: base.trim_end_matches('/').into(),
             link_base: base.trim_end_matches('/').into(),
+            home_base: base.trim_end_matches('/').into(),
         })
     }
 
@@ -376,6 +394,168 @@ impl PlexAuthClient {
         })
     }
 
+    /// The picture of the account `credentials` sign in as; `None` when it
+    /// has none.
+    pub fn account_picture(&self, credentials: &PlexCredentials) -> Result<Option<Vec<u8>>> {
+        let user = Self::json(
+            &self.base,
+            "GET",
+            "/user",
+            &credentials.client_identifier,
+            Some(&credentials.access_token),
+            None,
+        )?;
+        let Some(thumb) = string(&user, "thumb")
+            .filter(|t| url::Url::parse(t).is_ok_and(|u| matches!(u.scheme(), "http" | "https")))
+        else {
+            return Ok(None);
+        };
+        let reply = HttpClient::new(
+            HttpOptions {
+                max_retries: 0,
+                read_timeout: Duration::from_secs(15),
+                ..Default::default()
+            },
+            None,
+        )
+        .request("GET", &thumb, &[], None, JSON_LIMIT)?;
+        if reply.status == 404 {
+            return Ok(None);
+        }
+        Ok(Some(reply.error_for_status(&thumb)?.body))
+    }
+
+    /// A request to plex.tv's Plex Home API, which answers in XML or, to
+    /// some clients, JSON: the answer, read as one or the other.
+    fn home(&self, method: &str, path: &str, credentials: &PlexCredentials) -> Result<HomeAnswer> {
+        let address = format!("{}{path}", self.home_base);
+        let reply = Self::client(
+            &self.home_base,
+            &credentials.client_identifier,
+            Some(&credentials.access_token),
+        )
+        .request(method, &address, &[], None, JSON_LIMIT)?
+        .error_for_status(&address)?;
+        let text = String::from_utf8_lossy(&reply.body);
+        let text = text.trim_start();
+        if text.starts_with('{') || text.starts_with('[') {
+            Ok(HomeAnswer::Json(serde_json::from_str(text)?))
+        } else {
+            fp_core::xml::parse(text)
+                .map(HomeAnswer::Xml)
+                .map_err(|e| Error::parse("Plex Home", e))
+        }
+    }
+
+    /// The members of the account's Plex Home, itself among them; none when
+    /// it has no Plex Home.
+    pub fn home_users(&self, credentials: &PlexCredentials) -> Result<Vec<PlexHomeUser>> {
+        let mut users = self.home_members(credentials)?;
+        if users.len() < 2 {
+            return Ok(users);
+        }
+        let user = Self::json(
+            &self.base,
+            "GET",
+            "/user",
+            &credentials.client_identifier,
+            Some(&credentials.access_token),
+            None,
+        );
+        match user.map(|u| id_of(&u)) {
+            Ok(own) => users
+                .iter_mut()
+                .for_each(|u| u.own = own.as_ref() == Some(&u.id)),
+            Err(e) => log::info!("which Plex Home member the account is: {e}"),
+        }
+        Ok(users)
+    }
+
+    fn home_members(&self, credentials: &PlexCredentials) -> Result<Vec<PlexHomeUser>> {
+        Ok(match self.home("GET", "/home/users", credentials)? {
+            HomeAnswer::Xml(root) => {
+                let mut users = Vec::new();
+                root.find_all("User", &mut users);
+                let yes =
+                    |u: &fp_core::xml::Element, a: &str| matches!(u.attr(a), Some("1" | "true"));
+                users
+                    .into_iter()
+                    .filter_map(|u| {
+                        Some(PlexHomeUser {
+                            id: u.attr("id")?.to_string(),
+                            name: u
+                                .attr("title")
+                                .or(u.attr("username"))
+                                .unwrap_or_default()
+                                .to_string(),
+                            own: false,
+                            protected: yes(u, "protected"),
+                        })
+                    })
+                    .collect()
+            }
+            HomeAnswer::Json(v) => {
+                let rows = v
+                    .get("users")
+                    .or_else(|| v.pointer("/MediaContainer/User"))
+                    .unwrap_or(&v);
+                rows.as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|u| {
+                        Some(PlexHomeUser {
+                            id: id_of(u)?,
+                            name: string(u, "title")
+                                .or_else(|| string(u, "username"))
+                                .unwrap_or_default(),
+                            own: false,
+                            protected: boolean(u, "protected"),
+                        })
+                    })
+                    .collect()
+            }
+        })
+    }
+
+    /// The sign-in of Plex Home member `user`, from the account's
+    /// `credentials`, with the member's PIN when they have one.
+    pub fn switch_home_user(
+        &self,
+        credentials: &PlexCredentials,
+        user: &str,
+        pin: &str,
+    ) -> Result<PlexCredentials> {
+        if user.is_empty() || !user.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err(Error::Config("invalid Plex Home user".into()));
+        }
+        let mut path = format!("/home/users/{user}/switch");
+        if !pin.is_empty() {
+            if !pin.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(Error::Config("invalid Plex Home PIN".into()));
+            }
+            path.push_str(&format!("?pin={pin}"));
+        }
+        let token = match self.home("POST", &path, credentials)? {
+            // The parser's root holds the document's own.
+            HomeAnswer::Xml(root) => root
+                .children
+                .first()
+                .and_then(|user| user.attr("authenticationToken").or(user.attr("authToken")))
+                .map(str::to_string),
+            HomeAnswer::Json(v) => {
+                string(&v, "authToken").or_else(|| string(&v, "authenticationToken"))
+            }
+        };
+        let access_token =
+            token.ok_or_else(|| Error::parse("Plex Home", "no sign-in for the member"))?;
+        Ok(PlexCredentials {
+            access_token,
+            client_identifier: credentials.client_identifier.clone(),
+            device_key: None,
+            expires_at: None,
+        })
+    }
+
     /// Lists server resources only. Player devices commonly have null
     /// accessToken and must not make the entire response fail to parse.
     pub fn resources(&self, credentials: &PlexCredentials) -> Result<Vec<PlexResource>> {
@@ -446,6 +626,20 @@ impl PlexAuthClient {
             })
             .collect())
     }
+}
+
+/// What plex.tv's Plex Home API answered.
+enum HomeAnswer {
+    Xml(fp_core::xml::Element),
+    Json(Value),
+}
+
+/// An account's id, a number or text.
+fn id_of(user: &Value) -> Option<String> {
+    let id = user.get("id")?;
+    id.as_u64()
+        .map(|n| n.to_string())
+        .or_else(|| id.as_str().map(str::to_string))
 }
 
 fn string(value: &Value, field: &str) -> Option<String> {

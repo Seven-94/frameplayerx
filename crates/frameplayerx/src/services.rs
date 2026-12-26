@@ -504,6 +504,19 @@ pub struct Services {
     pub watch: crate::watch::Reports,
     /// Videos being downloaded to the headset or a card.
     pub downloads: Arc<crate::downloads::Downloads>,
+    /// While it is there, servers are told what was played offline.
+    offline_plays: Option<std::sync::mpsc::Sender<()>>,
+}
+
+/// What an app is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// A profile is open.
+    Open,
+    /// Only the page asking to update FramePlayerX.
+    Outdated,
+    /// "Who's watching?", with no profile open.
+    Who,
 }
 
 /// A configured haptic device and how connecting it went.
@@ -519,13 +532,17 @@ fn worker_options(settings: &Settings) -> fp_library::WorkerOptions {
     fp_library::WorkerOptions {
         thumbnails: settings.make_thumbnails,
         resume_thumbnails: settings.resume_frames,
+        shared: Some(fp_library::SharedThumbnails {
+            dir: crate::profiles::shared_thumbnails_dir(),
+            profile: fp_core::dirs::profile().unwrap_or_default(),
+        }),
         ..Default::default()
     }
 }
 
-/// This installation's id for servers that tell devices apart, made once
-/// and kept in `path`: Jellyfin and Emby sign a device out when another
-/// installation signs in with the same id.
+/// This installation's id for servers that tell devices apart, one for each
+/// profile, made once and kept in `path`: Jellyfin and Emby sign a device
+/// out when another installation signs in with the same id.
 fn device_id(path: &Path) -> String {
     if let Ok(saved) = std::fs::read_to_string(path) {
         let id = saved.trim();
@@ -658,12 +675,20 @@ impl Services {
         }
     }
 
-    /// `outdated`: a newer version keeps the real library in a format this
-    /// one can't use, and `library` stands in for it. No source is loaded and
-    /// nothing started then: beside an empty library, every download would
-    /// look like a leftover.
-    pub fn new(settings: &Settings, library: Library, outdated: bool) -> Services {
-        let device_identifier = device_id(&fp_core::dirs::config_dir().join("device-id"));
+    /// With [`Mode::Outdated`], a newer version keeps the real library in a
+    /// format this one can't use, and `library` stands in for it; with
+    /// [`Mode::Who`], no profile is open. No source is loaded and nothing
+    /// started then: beside an empty library, every download would look like
+    /// a leftover. `remote` is the remote of the app before, kept, else one
+    /// is started unless outdated, when it stops.
+    pub fn new(
+        settings: &Settings,
+        library: Library,
+        mode: Mode,
+        remote: Option<(Option<RemoteHub>, Option<String>)>,
+    ) -> Services {
+        let outdated = mode != Mode::Open;
+        let device_identifier = device_id(&fp_core::dirs::own_config_dir().join("device-id"));
         fp_sources::mediabrowser::set_device_id(device_identifier.clone());
         let opener = Arc::new(Opener::new());
         let source_configs = match fp_sources::load_configs(&Settings::sources_path()) {
@@ -708,16 +733,56 @@ impl Services {
             remote_error: None,
             watch: crate::watch::Reports::start(),
             downloads,
+            offline_plays: None,
         };
+        let (hub, error) = remote.unwrap_or_default();
+        if mode == Mode::Outdated {
+            if let Some(r) = hub {
+                r.stop();
+            }
+        } else if hub.is_none() && error.is_none() {
+            // The first app, or the one after an outdated one.
+            s.apply_remote(settings);
+        } else {
+            if let Some(r) = &hub {
+                // Its page is in this profile's language.
+                r.set_page_text(crate::i18n::current(), remote_page_text());
+            }
+            (s.remote, s.remote_error) = (hub, error);
+        }
         if outdated {
             return s;
         }
-        s.downloads.clear_leftovers();
-        crate::offline_plays::start(s.library.clone(), s.opener.clone());
+        s.clear_up();
+        s.offline_plays = Some(crate::offline_plays::start(
+            s.library.clone(),
+            s.opener.clone(),
+        ));
         s.set_haptics(settings);
         s.start_worker(settings);
-        s.apply_remote(settings);
         s
+    }
+
+    /// Deletes what deleted profiles and removed downloads left, which can
+    /// be gigabytes on a slow card: on a thread of its own.
+    fn clear_up(&self) {
+        let (downloads, profile) = (self.downloads.clone(), fp_core::dirs::profile());
+        let spawned = std::thread::Builder::new()
+            .name("fp-clear-up".into())
+            .spawn(move || {
+                crate::profiles::clear_deleted();
+                downloads.clear_leftovers(profile.as_deref());
+            });
+        if let Err(e) = spawned {
+            log::warn!("leftovers stay: {e}");
+        }
+    }
+
+    /// Stops what goes on in the background for this profile: its
+    /// downloads, and telling servers what was played offline.
+    pub fn stop_background(&mut self) {
+        self.offline_plays = None;
+        self.downloads.stop();
     }
 
     pub fn start_worker(&mut self, settings: &Settings) {
@@ -958,7 +1023,7 @@ impl Services {
 
 /// The web remote's text, by id; arguments stay as `{name}` for its script
 /// to fill in.
-fn remote_page_text() -> Vec<(String, String)> {
+pub(crate) fn remote_page_text() -> Vec<(String, String)> {
     let page = [
         ("remote-title", tr!("remote-title")),
         ("remote-connecting", tr!("remote-connecting")),
@@ -968,6 +1033,7 @@ fn remote_page_text() -> Vec<(String, String)> {
         ("remote-now-playing", tr!("remote-now-playing")),
         ("remote-nothing-playing", tr!("remote-nothing-playing")),
         ("remote-nothing-hint", tr!("remote-nothing-hint")),
+        ("remote-choose-profile", tr!("remote-choose-profile")),
         ("remote-close", tr!("player-close")),
         ("remote-seek", tr!("remote-seek")),
         ("remote-previous", tr!("action-previous-video")),

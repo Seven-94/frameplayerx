@@ -54,6 +54,7 @@ mod pin;
 mod playback;
 mod preview;
 mod prober;
+mod profiles;
 mod queue;
 mod running;
 mod seektest;
@@ -237,15 +238,79 @@ fn location(arg: &str) -> String {
         .unwrap_or_else(|| arg.to_string())
 }
 
-fn make_app(settings: Settings) -> Result<App, Error> {
-    match fp_library::Library::open_default() {
-        Ok(library) => Ok(App::new(settings, library)),
+/// The open profile's app with its `library`, going on from `handover` when
+/// another came before it.
+fn make_app(
+    settings: Settings,
+    library: fp_library::Result<fp_library::Library>,
+    handover: Option<app::Handover>,
+) -> Result<App, Error> {
+    match library {
+        Ok(library) => Ok(match handover {
+            Some(h) => App::handed(settings, library, h),
+            None => App::new(settings, library),
+        }),
         Err(e @ fp_library::Error::TooNew { .. }) => {
             log::warn!("{e}");
-            Ok(App::outdated(settings)?)
+            Ok(App::outdated(settings, handover)?)
         }
         Err(e) => Err(e.into()),
     }
+}
+
+/// The first app: "Who's watching?" once there are two profiles or more, or
+/// the only one has a PIN, else that one's.
+fn first_app(settings: Settings) -> Result<App, Error> {
+    let profiles = profiles::list();
+    if profiles.len() > 1 || profiles.iter().any(|p| p.pin.is_some()) {
+        return Ok(App::who_is_watching(settings, None)?);
+    }
+    let returning = fp_library::Library::exists_in(&fp_core::dirs::own_data_dir());
+    let mut app = make_app(settings, fp_library::Library::open_default(), None)?;
+    app.offer_whats_new(returning);
+    Ok(app)
+}
+
+/// The app for `change`, after `app`, which shuts down: what is the
+/// headset's goes on, nothing of the profile that was open.
+pub(crate) fn next_app(
+    mut app: App,
+    renderer: &mut Renderer,
+    change: app::ProfileChange,
+) -> Result<App, Error> {
+    renderer.wait_idle();
+    app.release_panels(renderer);
+    let handover = Some(app.hand_over());
+    app.leave();
+    let who = |handover| {
+        fp_core::dirs::set_profile(None);
+        App::who_is_watching(Settings::load(&Settings::headset_path()), handover)
+    };
+    Ok(match change {
+        app::ProfileChange::Who => {
+            log::info!("who's watching");
+            who(handover)?
+        }
+        app::ProfileChange::Open(p) => {
+            profiles::open(&p);
+            log::info!("opening a profile");
+            let returning = fp_library::Library::exists_in(&fp_core::dirs::own_data_dir());
+            match fp_library::Library::open_default() {
+                // The others may still open.
+                Err(e) if !matches!(e, fp_library::Error::TooNew { .. }) => {
+                    log::error!("the profile's library: {e}");
+                    let mut app = who(handover)?;
+                    app.profile_unopened(&p, &e);
+                    app
+                }
+                library => {
+                    let mut app = make_app(Settings::load_open(), library, handover)?;
+                    app.offer_whats_new(returning);
+                    app
+                }
+            }
+        }
+    })
 }
 
 /// Writes to the terminal the app was started from, if any, which Windows
@@ -612,7 +677,7 @@ fn open_window(settings: &mut Settings) -> Option<(Vec<chips::Chip>, Option<usiz
     let picked = launcher::wait(window::closed)?;
     window::redraw();
     settings.graphics_chip = Some(chips[picked].id.clone());
-    if let Err(e) = settings.save(&Settings::path()) {
+    if let Err(e) = settings.save(&Settings::headset_path()) {
         log::warn!("saving settings: {e}");
     }
     Some((chips, Some(picked)))
@@ -702,10 +767,8 @@ fn run_xr(args: &Args, mut running: Option<running::Running>) -> Result<(), Erro
     );
     let mut renderer = Renderer::new(gpu.clone(), session.format)?;
     allow_hardware(&renderer);
-    let returning = fp_library::Library::exists_in(&fp_core::dirs::data_dir());
-    let mut app = make_app(settings)?;
+    let mut app = first_app(settings)?;
     app.enable_evdev();
-    app.offer_whats_new(returning);
     app.set_about(vec![
         ("OpenXR runtime".into(), ctx.runtime.clone()),
         ("Headset".into(), ctx.system_name.clone()),
@@ -918,6 +981,10 @@ fn run_xr(args: &Args, mut running: Option<running::Running>) -> Result<(), Erro
             session.release_quads(|frame| renderer.finished(frame))?;
         }
         session.end_frame(frame, &submits)?;
+        if let Some(change) = app.take_profile_change() {
+            app = next_app(app, &mut renderer, change)?;
+            copied.clear();
+        }
         let want = app.settings.display;
         if display != Some(want) {
             // On a PC it is set in SteamVR.

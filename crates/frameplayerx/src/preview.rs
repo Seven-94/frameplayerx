@@ -445,9 +445,11 @@ impl Sim {
                 ui.source = None;
                 ui.source_form = None;
                 ui.pin_form = None;
+                ui.profile_form = None;
                 if let Some(tab) = parts.get(2) {
                     ui.settings_tab = match *tab {
                         "general" => SettingsTab::General,
+                        "profiles" => SettingsTab::Profiles,
                         "playback" => SettingsTab::Playback,
                         "position" => SettingsTab::VideoPosition,
                         "picture" => SettingsTab::Picture,
@@ -1629,6 +1631,214 @@ impl Sim {
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
+            // Profiles on disk, the first named, a `*` after a name giving
+            // it a PIN and `:PICTURE` one of the pictures: `profiles Sam
+            // Bea:cat* Kai`.
+            Some("profiles") => {
+                let pin = crate::pin::hash(&format!("{:04}", std::process::id() % 10_000));
+                for (i, name) in parts[1..].iter().enumerate() {
+                    let (name, locked) =
+                        name.strip_suffix('*').map_or((*name, false), |n| (n, true));
+                    let (name, icon) = name
+                        .split_once(':')
+                        .map_or((name, None), |(n, i)| (n, Some(i)));
+                    let mut p = if i == 0 {
+                        crate::profiles::list().remove(0)
+                    } else {
+                        crate::profiles::create(name, i as u8)?
+                    };
+                    p.name = name.to_string();
+                    p.pin = locked.then(|| pin.clone());
+                    p.set_icon(icon);
+                    p.save()?;
+                }
+                self.app.ui.profiles = crate::profiles::list();
+                self.app.ui.profile = crate::profiles::current();
+                self.app.repaint_all();
+                self.run_frames(3)?;
+            }
+            // A picture of its own for profile INDEX, as a server's account
+            // picture would be: `profile-picture INDEX FILE`.
+            Some("profile-picture") => {
+                let i = num(1).unwrap_or(0.0) as usize;
+                let file = parts.get(2).ok_or("profile-picture needs a file")?;
+                let mut p = crate::profiles::list()
+                    .get(i)
+                    .cloned()
+                    .ok_or("profile-picture: no such profile")?;
+                if !p.set_picture(&std::fs::read(file)?, "preview")? {
+                    return Err(format!("{file} isn't a picture").into());
+                }
+                p.save()?;
+                self.app.ui.profiles = crate::profiles::list();
+                self.app.ui.profile = crate::profiles::current();
+                self.app.repaint_all();
+                self.run_frames(6)?;
+            }
+            // Account pictures to choose from, as the open profile's servers
+            // would send them: `account-pictures NAME=FILE...`.
+            Some("account-pictures") => {
+                let folder = fp_core::dirs::own_cache_dir().join("account-pictures");
+                let mut pictures = Vec::new();
+                for arg in &parts[1..] {
+                    let (name, file) = arg
+                        .split_once('=')
+                        .ok_or("account-pictures needs NAME=FILE")?;
+                    let dir = folder.join(name);
+                    let written = crate::profiles::write_picture(&dir, &std::fs::read(file)?)?
+                        .ok_or_else(|| format!("{file} isn't a picture"))?;
+                    pictures.push(crate::ui::profiles::AccountPicture {
+                        source: name.to_lowercase(),
+                        name: name.to_string(),
+                        path: dir.join(written),
+                    });
+                }
+                self.app.ui.account_pictures = pictures;
+                self.app.repaint_all();
+                self.run_frames(6)?;
+            }
+            // "Who's watching?": `who [pin INDEX] [wrong]`.
+            Some("who") => {
+                self.app.ui.profiles = crate::profiles::list();
+                self.app.ui.who = Some(crate::ui::profiles::Who {
+                    pin_for: (parts.get(1) == Some(&"pin")).then(|| num(2).unwrap_or(1.0) as usize),
+                    // A wrong PIN is cleared.
+                    pin: if parts.contains(&"pin") && !parts.contains(&"wrong") {
+                        "12".into()
+                    } else {
+                        String::new()
+                    },
+                    wrong: parts.contains(&"wrong"),
+                });
+                self.app.repaint_all();
+                self.run_frames(3)?;
+            }
+            // Adds a profile as Settings › Profiles does, starting with the
+            // sources named: `add-profile NAME [SOURCE...]`, naming the first
+            // `Sam` if it has no name.
+            Some("add-profile") => {
+                let name = parts.get(1).ok_or("add-profile needs a name")?;
+                self.app.apply(crate::ui::Action::SaveProfile(Box::new(
+                    crate::ui::profiles::ProfileForm {
+                        name: name.to_string(),
+                        first_name: "Sam".into(),
+                        colour: 1,
+                        unlocked: true,
+                        copy: parts[2..].iter().map(ToString::to_string).collect(),
+                        ..Default::default()
+                    },
+                )));
+                self.app.repaint_all();
+                self.run_frames(3)?;
+            }
+            // A switch as the main loop makes it: `open-profile INDEX`, or
+            // `open-profile who` for "Who's watching?".
+            Some("open-profile") => {
+                let change = match parts.get(1).copied() {
+                    Some("who") => crate::app::ProfileChange::Who,
+                    _ => {
+                        let i = num(1).unwrap_or(0.0) as usize;
+                        let p = crate::profiles::list()
+                            .get(i)
+                            .cloned()
+                            .ok_or("open-profile: no such profile")?;
+                        crate::app::ProfileChange::Open(Box::new(p))
+                    }
+                };
+                let stand_in = App::who_is_watching(
+                    crate::settings::Settings::load(&crate::settings::Settings::headset_path()),
+                    None,
+                )?;
+                let old = std::mem::replace(&mut self.app, stand_in);
+                let next = crate::next_app(old, &mut self.renderer, change)?;
+                std::mem::replace(&mut self.app, next).shutdown();
+                self.app.repaint_all();
+                self.run_frames(3)?;
+            }
+            Some("who-off") => {
+                self.app.ui.who = None;
+                self.app.repaint_all();
+                self.run_frames(3)?;
+            }
+            // Settings › Profiles' form: `profile-form add [SOURCE...]` (the
+            // sources ticked), `profile-form edit INDEX`, `profile-form
+            // locked INDEX` or `profile-form deleting INDEX` (its PIN asked
+            // for first).
+            Some("profile-form") => {
+                let index = num(2).unwrap_or(1.0) as usize;
+                let form = match parts.get(1).copied().unwrap_or("add") {
+                    "add" => crate::ui::profiles::ProfileForm {
+                        colour: 2,
+                        unlocked: true,
+                        copy: parts[2..].iter().map(ToString::to_string).collect(),
+                        ..Default::default()
+                    },
+                    kind => {
+                        let p = self.app.ui.profiles.get(index).cloned().unwrap_or_default();
+                        crate::ui::profiles::ProfileForm {
+                            editing: Some(index),
+                            name: p.name.clone(),
+                            colour: p.colour,
+                            unlocked: kind == "edit",
+                            deleting: kind == "deleting",
+                            ..Default::default()
+                        }
+                    }
+                };
+                self.app.ui.screen = crate::ui::Screen::Settings;
+                self.app.ui.settings_tab = crate::ui::SettingsTab::Profiles;
+                self.app.ui.profile_form = Some(form);
+                self.app.repaint_all();
+                self.run_frames(3)?;
+            }
+            // A linked Plex account with a Plex Home, without plex.tv:
+            // `plex-home [pin]` (a member with a PIN picked).
+            Some("plex-home") => {
+                use crate::ui::plex::{LinkState, PlexHome};
+                use fp_sources::plex::auth::{PlexCredentials, PlexHomeUser, PlexResource};
+                let account = PlexCredentials::manual(String::new(), "ui-preview".into());
+                let member = |id: &str, name: &str, own, protected| PlexHomeUser {
+                    id: id.into(),
+                    name: name.into(),
+                    own,
+                    protected,
+                };
+                let users = vec![
+                    member("1", "Sam", true, true),
+                    member("2", "Bea", false, true),
+                    member("3", "Kai", false, false),
+                ];
+                let mut home = PlexHome::new(account.clone(), users);
+                if parts.contains(&"pin")
+                    && let Some(h) = home.as_mut()
+                {
+                    h.asking = Some((1, "12".into()));
+                }
+                let server = |name: &str, owned| PlexResource {
+                    name: name.into(),
+                    machine_identifier: name.into(),
+                    access_token: None,
+                    connections: Vec::new(),
+                    owned,
+                    provides: "server".into(),
+                };
+                self.app.ui.screen = crate::ui::Screen::Sources;
+                self.app.ui.source = None;
+                self.app.ui.source_form = Some(crate::ui::SourceForm {
+                    kind: fp_sources::SourceKind::Plex,
+                    plex: crate::ui::plex::Connect {
+                        state: LinkState::Servers {
+                            credentials: account,
+                            servers: vec![server("Living room", true), server("Grandma's", false)],
+                        },
+                        home,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                });
+                self.app.repaint_all();
+                self.run_frames(3)?;
+            }
             Some("shot") => self.save(parts.get(1).copied().unwrap_or("shot"), false)?,
             Some("sbs") => self.save(parts.get(1).copied().unwrap_or("sbs"), true)?,
             Some("camera") => {
@@ -1921,9 +2131,11 @@ pub fn run(args: &Args, out: &Path) -> Result<(), Error> {
     crate::allow_hardware(&renderer);
     let size = args.size.unwrap_or(1024);
     let eyes = OffscreenEyes::new(&renderer, size, size)?;
-    let mut app = crate::make_app(crate::settings::Settings::load(
-        &crate::settings::Settings::path(),
-    ))?;
+    let mut app = crate::make_app(
+        crate::settings::Settings::load(&crate::settings::Settings::path()),
+        fp_library::Library::open_default(),
+        None,
+    )?;
     // The rows a Steam Frame shows, so screenshots cover long values.
     app.set_about(vec![
         ("Mode".into(), "Preview (no headset)".into()),

@@ -6,6 +6,11 @@ use crate::playback::{MAX_DELAY_MS, Timing, TrackKind};
 impl App {
     pub(crate) fn apply(&mut self, a: Action) {
         match a {
+            Action::OpenProfile { index, pin } => self.open_profile(index, pin),
+            Action::SwitchProfile => self.switch_profile(),
+            Action::SaveProfile(f) => self.save_profile(*f),
+            Action::DeleteProfile { id, pin } => self.delete_profile(&id, &pin),
+            Action::AccountPictures => self.account_pictures(),
             // Up next is this video alone.
             Action::Open(req) => {
                 self.cancel_folder_play_all();
@@ -391,6 +396,7 @@ impl App {
             Action::PlexLinkStart => self.plex_link_start(),
             Action::PlexLinkPoll { generation, pin } => self.plex_link_poll(generation, pin),
             Action::PlexConnect(config) => self.plex_connect(config),
+            Action::PlexHomeUser { user, pin } => self.plex_home_user(user, pin),
             Action::OpenWebPage(address) => self.open_web_page(address.as_str()),
             Action::SendCrashReport => self.send_crash_report(),
             Action::DismissCrashReport => self.ui.crash = None,

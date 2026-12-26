@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use url::Url;
 
-use auth::{PlexAuthClient, PlexConnection};
+use auth::{PlexAuthClient, PlexConnection, PlexCredentials};
 
 const JSON_LIMIT: u64 = 32 << 20;
 const PAGE_LIMIT: usize = 200;
@@ -582,6 +582,16 @@ struct Location {
 impl Source for PlexSource {
     fn id(&self) -> &str {
         &self.id
+    }
+
+    fn account_picture(&self) -> Result<Option<Vec<u8>>> {
+        let credentials = {
+            let config = lock(&self.config);
+            config.auth.clone().unwrap_or_else(|| {
+                PlexCredentials::manual(config.access_token.clone(), config.id.clone())
+            })
+        };
+        self.auth_api.account_picture(&credentials)
     }
     fn name(&self) -> &str {
         &self.name

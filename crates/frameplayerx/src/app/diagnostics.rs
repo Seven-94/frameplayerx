@@ -11,7 +11,7 @@ impl App {
             return;
         }
         self.ui.diagnostics = Some(ui::diagnostics::Form::default());
-        let private = crate::crash::Private::gather(
+        let mut private = crate::crash::Private::gather(
             &self.services.library,
             &self.services.source_configs,
             &self.settings,
@@ -31,7 +31,9 @@ impl App {
             settings: serde_json::to_string(&self.settings).unwrap_or_default(),
             ..Default::default()
         };
+        let open = fp_core::dirs::profile();
         self.jobs.spawn("diagnostics", move || {
+            private.add_other_profiles(open.as_deref());
             let log = crate::logger::log_path();
             facts.system = crate::crash::system();
             facts.log = std::fs::read_to_string(&log).unwrap_or_default();

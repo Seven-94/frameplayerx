@@ -4,10 +4,21 @@ use super::*;
 use crate::folder_playback::{ScanError, scan_share};
 use std::sync::atomic::Ordering;
 
-type PlexLink = Option<(
+pub(super) type PlexLink = Option<(
     fp_sources::plex::auth::PlexCredentials,
     Vec<fp_sources::plex::auth::PlexResource>,
+    Vec<fp_sources::plex::auth::PlexHomeUser>,
 )>;
+
+/// A Plex Home member's sign-in and servers, or what went wrong, and
+/// whether that was their PIN.
+pub(super) type PlexSwitch = Result<
+    (
+        fp_sources::plex::auth::PlexCredentials,
+        Vec<fp_sources::plex::auth::PlexResource>,
+    ),
+    (String, bool),
+>;
 
 pub(super) enum Job {
     Opened(u64, Box<Result<Opened, String>>),
@@ -124,6 +135,16 @@ pub(super) enum Job {
     NfsRootChecked(Box<fp_sources::NfsConfig>, Result<bool, String>, bool),
     PlexInitiated(u64, Result<fp_sources::plex::auth::PlexPin, String>),
     PlexPolled(u64, Box<Result<PlexLink, String>>),
+    PlexHomeSwitched(u64, usize, Box<PlexSwitch>),
+    /// A media server account's picture to choose from, if it has one.
+    AccountPicture(Option<ui::profiles::AccountPicture>),
+    /// A source's account picture for a profile (`None` for the first).
+    ProfilePicture {
+        profile: Option<String>,
+        source: String,
+        name: String,
+        result: Result<Option<Vec<u8>>, String>,
+    },
     PlexConnected(u64, Box<Result<fp_sources::PlexConfig, String>>),
     /// The last run crashed: the report the user may send.
     CrashReport(Box<crate::crash::Report>),
@@ -376,18 +397,19 @@ impl App {
         let Ok(log) = std::fs::read_to_string(&old) else {
             return;
         };
-        let private = crate::crash::Private::gather(
+        let mut private = crate::crash::Private::gather(
             &self.services.library,
             &self.services.source_configs,
             &self.settings,
         );
-        self.jobs.spawn(
-            "crash-report",
-            move || match crate::crash::Report::from_log(&log, &private, &crate::crash::system()) {
+        let open = fp_core::dirs::profile();
+        self.jobs.spawn("crash-report", move || {
+            private.add_other_profiles(open.as_deref());
+            match crate::crash::Report::from_log(&log, &private, &crate::crash::system()) {
                 Some(r) => Job::CrashReport(Box::new(r)),
                 None => Job::Done,
-            },
-        );
+            }
+        });
     }
 
     /// The crash page for `log`, at once: the preview's way to show it.
@@ -462,7 +484,7 @@ impl App {
         self.update_check += 1;
         let seq = self.update_check;
         let channel = self.settings.update_channel;
-        self.jobs.spawn("update-check", move || {
+        self.update_jobs.spawn("update-check", move || {
             match fp_updater::check_channel(env!("CARGO_PKG_VERSION"), channel) {
                 Ok(Some(u)) => Job::UpdateChecked(
                     seq,
@@ -483,12 +505,12 @@ impl App {
 
     pub(super) fn install_update(&mut self) {
         let Some(u) = self.update.clone() else { return };
-        let tx = self.jobs.sender();
+        let tx = self.update_jobs.sender();
         self.ui.update = UpdateStatus::Downloading {
             done: 0,
             total: u.artifact.size,
         };
-        self.jobs.spawn("update-install", move || {
+        self.update_jobs.spawn("update-install", move || {
             let install = match updatable_dir() {
                 Ok(install) => install,
                 Err(why) => return Job::Update(UpdateStatus::Failed(why)),
@@ -546,6 +568,9 @@ impl App {
         self.check_folder_play_all();
         self.services.poll_source_updates();
         for job in self.jobs.poll() {
+            self.on_job(job);
+        }
+        for job in self.update_jobs.poll() {
             self.on_job(job);
         }
         self.poll_worker();
@@ -744,6 +769,16 @@ impl App {
             Job::NfsRootChecked(c, r, saved) => self.nfs_root_checked(*c, r, saved),
             Job::PlexInitiated(generation, result) => self.plex_initiated(generation, result),
             Job::PlexPolled(generation, result) => self.plex_polled(generation, *result),
+            Job::ProfilePicture {
+                profile,
+                source,
+                name,
+                result,
+            } => self.profile_picture(profile, &source, &name, result),
+            Job::AccountPicture(picture) => self.account_picture(picture),
+            Job::PlexHomeSwitched(generation, user, result) => {
+                self.plex_home_switched(generation, user, *result);
+            }
             Job::PlexConnected(generation, result) => self.plex_connected(generation, *result),
             Job::CrashReport(report) => {
                 self.ui.crash = Some(ui::crash::CrashPrompt::new(*report));
@@ -953,8 +988,8 @@ impl App {
                 .is_some_and(|s| s.as_scene_feed().is_some())
         {
             let keys = keys.clone();
+            let path = fp_sources::FeedLibrary::cache_path(&src);
             self.jobs.spawn("feed-save", move || {
-                let path = fp_sources::FeedLibrary::cache_path(&src);
                 if let Some(mut lib) = fp_sources::FeedLibrary::load(&path)
                     && lib.remove(&keys)
                     && let Err(e) = lib.save(&path)
@@ -1185,6 +1220,11 @@ impl App {
                 E::Failed { done, total, .. } => (done, total),
                 E::ResumeThumbnail { .. } | E::ResumeThumbnailsDeleted(_) => {
                     self.ui.invalidate();
+                    continue;
+                }
+                E::ThumbnailsMoved(_) => {
+                    self.ui.invalidate();
+                    self.thumbs.retry_failed();
                     continue;
                 }
                 E::Idle { processed, failed } => {

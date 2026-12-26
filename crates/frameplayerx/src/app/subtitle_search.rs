@@ -32,7 +32,7 @@ impl Service {
         Self {
             client: Arc::new(Client::configured(
                 concat!("FramePlayerX v", env!("CARGO_PKG_VERSION")),
-                fp_core::dirs::config_dir().join("opensubtitles-account.json"),
+                fp_core::dirs::own_config_dir().join("opensubtitles-account.json"),
             )),
             store: SubtitleStore::default(),
             generation: 0,

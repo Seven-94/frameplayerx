@@ -683,12 +683,79 @@ impl Settings {
         }
     }
 
+    /// The open profile's settings.
     pub fn path() -> PathBuf {
+        fp_core::dirs::own_config_dir().join("settings.json")
+    }
+
+    /// The first profile's settings, which hold the headset's
+    /// ([`Settings::take_headset`]).
+    pub fn headset_path() -> PathBuf {
         fp_core::dirs::config_dir().join("settings.json")
     }
 
+    /// The open profile's sources.
     pub fn sources_path() -> PathBuf {
-        fp_core::dirs::config_dir().join("sources.json")
+        fp_core::dirs::own_config_dir().join("sources.json")
+    }
+
+    /// The open profile's settings, with the headset's from the first
+    /// profile's file.
+    pub fn load_open() -> Settings {
+        let mut s = Settings::load(&Settings::path());
+        if fp_core::dirs::profile().is_some() {
+            s.take_headset(&Settings::load(&Settings::headset_path()));
+        }
+        s
+    }
+
+    /// Saves the open profile's settings, and the headset's into the first
+    /// profile's file.
+    pub fn save_open(&self) -> std::io::Result<()> {
+        self.save(&Settings::path())?;
+        if fp_core::dirs::profile().is_some() {
+            self.save_headset(&Settings::headset_path())?;
+        }
+        Ok(())
+    }
+
+    /// Puts the headset's settings in the file at `path`, leaving the rest
+    /// as it is. A file that can't be read is left alone.
+    fn save_headset(&self, path: &Path) -> std::io::Result<()> {
+        let readable = match std::fs::read_to_string(path) {
+            Ok(text) => serde_json::from_str::<serde_json::Value>(&text).is_ok(),
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        };
+        let mut first = Settings::load(path);
+        if !readable || first.headset() == self.headset() {
+            return Ok(());
+        }
+        first.take_headset(self);
+        first.save(path)
+    }
+
+    /// Takes the settings of the headset rather than of a person, the same
+    /// in every profile: updates, decoding, the display, where the sound
+    /// goes, the picture cache, the phone remote and casting.
+    pub fn take_headset(&mut self, from: &Settings) {
+        self.hardware_decoding = from.hardware_decoding;
+        self.graphics_chip = from.graphics_chip.clone();
+        self.free_decoder = from.free_decoder;
+        self.audio_device = from.audio_device.clone();
+        self.audio_output = from.audio_output.clone();
+        self.audio_delay_ms = from.audio_delay_ms;
+        self.remote = from.remote.clone();
+        self.cast_devices = from.cast_devices.clone();
+        self.update_channel = from.update_channel;
+        self.check_updates = from.check_updates;
+        self.display = from.display;
+        self.image_cache_mb = from.image_cache_mb;
+    }
+
+    fn headset(&self) -> Settings {
+        let mut s = Settings::default();
+        s.take_headset(self);
+        s
     }
 
     /// The language the interface is shown in: the one picked, else
@@ -855,6 +922,47 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_headset_settings_go_to_the_first_profile() {
+        let dir = std::env::temp_dir().join(format!("fpx-headset-{}", std::process::id()));
+        let first = dir.join("settings.json");
+        let mine = Settings {
+            volume: 0.4,
+            hardware_decoding: false,
+            image_cache_mb: 77,
+            ..Settings::default()
+        };
+        // None yet: one is made, with the headset's settings only.
+        mine.save_headset(&first).unwrap();
+        let saved = Settings::load(&first);
+        assert_eq!((saved.hardware_decoding, saved.image_cache_mb), (false, 77));
+        assert_eq!(
+            saved.volume,
+            Settings::default().volume,
+            "a person's stays theirs"
+        );
+        let theirs = Settings {
+            volume: 0.9,
+            ..saved
+        };
+        theirs.save(&first).unwrap();
+        let mine = Settings {
+            image_cache_mb: 99,
+            ..mine
+        };
+        mine.save_headset(&first).unwrap();
+        let saved = Settings::load(&first);
+        assert_eq!((saved.volume, saved.image_cache_mb), (0.9, 99));
+        // One that can't be read isn't written over.
+        std::fs::write(&first, "{ not json").unwrap();
+        mine.save_headset(&first).unwrap();
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "{ not json");
+        let mut other = Settings::default();
+        other.take_headset(&mine);
+        assert_eq!(other.headset(), mine.headset());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn sound_settings_reach_the_player() {

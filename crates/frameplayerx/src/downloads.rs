@@ -17,8 +17,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-/// The folder on a card that downloads go in: hidden, so a library on the
-/// card doesn't take them for videos of its own.
+/// The folder on a card that the first profile's downloads go in: hidden,
+/// so a library on the card doesn't take them for videos of its own. The
+/// other profiles' are in [`crate::profiles::CARD_FOLDER`].
 pub const CARD_FOLDER: &str = ".frameplayerx-downloads";
 
 /// What a download's picture is saved as in its folder.
@@ -37,9 +38,21 @@ const SIDE_LIMIT: u64 = 64 << 20;
 /// again, at most.
 const RETRY_MAX: Duration = Duration::from_secs(300);
 
-/// The folder downloads go in on the headset.
+/// The folder the open profile's downloads go in on the headset.
 pub fn headset_root() -> PathBuf {
-    fp_core::dirs::data_dir().join("downloads")
+    fp_core::dirs::own_data_dir().join("downloads")
+}
+
+/// The folder `profile`'s downloads go in on card `card`.
+fn card_root(card: &str, profile: Option<&str>) -> String {
+    match profile {
+        None => format!("{}{card}/{CARD_FOLDER}", volume::SCHEME),
+        Some(p) => format!(
+            "{}{card}/{}/{p}",
+            volume::SCHEME,
+            crate::profiles::CARD_FOLDER
+        ),
+    }
 }
 
 /// Where new downloads go: the headset, or `card` (Settings › General ›
@@ -47,7 +60,7 @@ pub fn headset_root() -> PathBuf {
 pub fn root_location(card: Option<&fp_sources::CardRef>) -> String {
     match card {
         None => headset_root().to_string_lossy().into_owned(),
-        Some(c) => format!("{}{}/{CARD_FOLDER}", volume::SCHEME, c.id),
+        Some(c) => card_root(&c.id, fp_core::dirs::profile().as_deref()),
     }
 }
 
@@ -338,24 +351,19 @@ impl Downloads {
         Ok(removed.map(|d| d.folder))
     }
 
-    /// Deletes folders in the download folders that no download owns: left
-    /// by a video removed with its source, or by a removal that couldn't
-    /// delete them then. Cards that are out are left until next time.
-    pub fn clear_leftovers(&self) {
-        let owned = match self.library.download_folders() {
-            Ok(owned) => owned,
-            Err(e) => {
-                log::warn!("downloads: leftovers stay, as what is in use can't be read: {e}");
-                return;
-            }
-        };
+    /// Deletes folders in `profile`'s download folders that no download
+    /// owns: left by a video removed with its source, or by a removal that
+    /// couldn't delete them then. Cards that are out are left until next
+    /// time. Touches the disk, so not on the frame loop.
+    pub fn clear_leftovers(&self, profile: Option<&str>) {
         let mut roots = vec![self.headset.clone()];
         roots.extend(
             volume::mounted()
                 .into_iter()
                 .filter_map(|v| v.id)
-                .map(|id| format!("{}{id}/{CARD_FOLDER}", volume::SCHEME)),
+                .map(|id| card_root(&id, profile)),
         );
+        let mut found = Vec::new();
         for root in roots {
             let Some(dir) = path_of(&root) else {
                 continue;
@@ -367,12 +375,24 @@ impl Downloads {
                 let Some(name) = item.file_name().to_str().map(str::to_string) else {
                     continue;
                 };
-                if item.file_type().is_ok_and(|t| t.is_dir())
-                    && !owned.contains(&format!("{root}/{name}"))
-                {
-                    log::info!("downloads: removing {name}, which no download owns");
-                    let _ = std::fs::remove_dir_all(item.path());
+                if item.file_type().is_ok_and(|t| t.is_dir()) {
+                    found.push((format!("{root}/{name}"), item.path()));
                 }
+            }
+        }
+        // Read after the folders: a download that starts meanwhile is in
+        // the library before it has one.
+        let owned = match self.library.download_folders() {
+            Ok(owned) => owned,
+            Err(e) => {
+                log::warn!("downloads: leftovers stay, as what is in use can't be read: {e}");
+                return;
+            }
+        };
+        for (folder, path) in found {
+            if !owned.contains(&folder) {
+                log::info!("downloads: removing {folder}, which no download owns");
+                let _ = std::fs::remove_dir_all(path);
             }
         }
     }
@@ -415,11 +435,18 @@ pub fn delete_folders(folders: &[String]) {
     }
 }
 
-impl Drop for Downloads {
-    fn drop(&mut self) {
+impl Downloads {
+    /// Stops downloading, to carry on from there when started again.
+    pub fn stop(&self) {
         let mut st = lock(&self.shared.state);
         st.quit = true;
         self.shared.wake.notify_all();
+    }
+}
+
+impl Drop for Downloads {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 
@@ -1151,7 +1178,7 @@ mod tests {
         std::fs::create_dir_all(&orphan).unwrap();
         std::fs::write(orphan.join("old.mkv"), b"old").unwrap();
         let downloads = Downloads::start(library.clone(), opener, scratch.root());
-        downloads.clear_leftovers();
+        downloads.clear_leftovers(None);
         wait_for(&library, id, DownloadState::Done);
         assert!(!orphan.exists());
         assert!(path_of(&owned).unwrap().is_dir());

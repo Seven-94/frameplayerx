@@ -616,9 +616,10 @@ impl SourceConfig {
     }
 }
 
-/// Default path of the sources file: `$XDG_CONFIG_HOME/frameplayerx/sources.json`.
+/// Default path of the sources file: the open profile's `sources.json`
+/// ([`fp_core::dirs::own_config_dir`]).
 pub fn default_config_path() -> PathBuf {
-    fp_core::dirs::config_dir().join("sources.json")
+    fp_core::dirs::own_config_dir().join("sources.json")
 }
 
 /// Writes source configurations (with credentials) as JSON readable only by
@@ -657,7 +658,7 @@ pub fn save_configs(path: &Path, configs: &[SourceConfig]) -> Result<()> {
 
 /// Writes `data` to `path` readable only by the user (mode 0600, a newly
 /// created folder 0700), atomically (temporary file + rename).
-pub(crate) fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(true);

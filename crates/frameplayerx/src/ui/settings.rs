@@ -13,12 +13,17 @@ use egui::{Align2, Color32, RichText, Sense, Vec2};
 
 /// Each page's icon and name. The Frame controller, which the icon font
 /// lacks, is `None`.
-fn tabs() -> [(SettingsTab, Option<&'static str>, &'static str); 12] {
+fn tabs() -> [(SettingsTab, Option<&'static str>, &'static str); 13] {
     [
         (
             SettingsTab::General,
             Some(icons::GEAR_SIX),
             tr!("settings-general"),
+        ),
+        (
+            SettingsTab::Profiles,
+            Some(icons::USERS),
+            tr!("settings-profiles"),
         ),
         (
             SettingsTab::Playback,
@@ -117,6 +122,7 @@ pub fn settings(ui: &mut egui::Ui, v: &mut View) {
                     );
                     match v.state.settings_tab {
                         SettingsTab::General => general(ui, v),
+                        SettingsTab::Profiles => super::profiles::settings_page(ui, v),
                         SettingsTab::Playback => playback(ui, v),
                         SettingsTab::VideoPosition => video_position(ui, v),
                         SettingsTab::Picture => picture(ui, v),
@@ -199,7 +205,7 @@ fn side_tab(ui: &mut egui::Ui, icon: Option<&str>, label: &str, selected: bool) 
     resp
 }
 
-fn heading(ui: &mut egui::Ui, text: &str) {
+pub(super) fn heading(ui: &mut egui::Ui, text: &str) {
     ui.add_space(12.0);
     widgets::section_label(ui, text);
 }

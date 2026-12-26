@@ -7,7 +7,7 @@ your network or a media server. It runs standalone on the headset, or
 
 - **Set up**: [Install](#install), [Updating](#updating),
   [Uninstall](#uninstall)
-- **Find your videos**: [Sources](#sources),
+- **Find your videos**: [Sources](#sources), [Profiles](#profiles),
   [Browsing and history](#browsing-and-history),
   [Up next and playlists](#up-next-and-playlists)
 - **Watch**: [Controls](#controls), [Video formats](#video-formats),
@@ -192,6 +192,8 @@ website. They share the same sources, settings, watch history and downloads.
 
 - Starting an older copy by mistake loses nothing. If it can't open a library
   that a newer version saved, it says so and offers the update.
+- A copy older than [profiles](#profiles) opens the first profile, without
+  asking for its PIN, and leaves the others alone.
 - Only one copy runs at a time. If you start a second, the open one stays and
   tells you so. Close it first to use the other.
 
@@ -261,7 +263,9 @@ If you kept them, or removed the app by hand, they are in these folders:
 | `~/.local/share/frameplayerx` | Watch history, ratings, adjustments, downloads, the log, and any haptic scripts you put in its `Interactive` folder |
 | `~/.cache/frameplayerx` | Thumbnails, and pictures from your servers |
 
-To delete all three, run this in Konsole on the headset:
+Each holds a `profiles` folder with the other profiles' files, and the other
+profiles' downloads on a card are in its `.frameplayerx-profiles` folder. To
+delete all three, run this in Konsole on the headset:
 
 ```
 rm -rf ~/.config/frameplayerx ~/.local/share/frameplayerx ~/.cache/frameplayerx
@@ -474,13 +478,16 @@ What its pages show is under
   [plex.tv/link](https://plex.tv/link) on your phone or computer and enter the
   code. Back in the headset, choose your server, wait for its connection test
   and press **Save**.
+- **Plex Home:** if your account has Plex Home members, pick one above the
+  servers, with their Plex PIN if they have one. The source then signs in as
+  that person, with their servers, watch history and limits.
 - **Access token** is for signing in with a server address, such as
   `http://192.168.1.10:32400`, and a token you already have. It can't be
   renewed automatically.
 
 What its pages show is under
-[Browsing a media server](#browsing-a-media-server). Plex Home profiles, live
-TV, music, photos, the cloud Watchlist and casting aren't supported.
+[Browsing a media server](#browsing-a-media-server). Live TV, music, photos,
+the cloud Watchlist and casting aren't supported.
 
 If a Plex source stops signing in, link it again. That makes a new source: the
 old one and its history stay apart.
@@ -637,6 +644,49 @@ or remove the PIN, edit the source.
   are.
 - It locks that one source. If another source shows the same videos, lock it
   too.
+
+## Profiles
+
+Each person can have a profile of their own: their own sources and sign-ins,
+watch history, favourites, playlists, downloads and settings. Until there is a
+second profile, nothing changes.
+
+- **Adding someone:** Settings › **Profiles** › **Add profile**. Give a name, a
+  colour, a picture and, if you like, a PIN. The first time, you also name
+  your own profile, which keeps everything set up so far.
+- **Pictures:** pick one of FramePlayerX's, or, when you change your own
+  profile, the picture your Jellyfin, Emby or Plex account has. That one is
+  copied into your profile when you save, so it shows even before you sign
+  in again.
+- **Sources to start with:** tick the sources the new profile starts with. File
+  shares come with their saved password, and a source locked with a PIN keeps
+  that PIN. Jellyfin, Emby, HereSphere and DeoVR
+  ask the new person to sign in as themselves the first time they open one.
+  Plex isn't copied: link it again in the new profile.
+- **Starting FramePlayerX:** with two or more profiles, or a PIN on the only
+  one, **Who's watching?** comes first, and a profile with a PIN asks for it.
+  Nobody's sources or history open until a profile is picked. A video that
+  FramePlayerX was started with plays then.
+- **Switching:** while no video is open, press your profile's picture beside
+  the logo at the top left. Downloads of the profile you leave wait until you
+  come back.
+- **Changing or deleting one:** Settings › **Profiles**. Changing or deleting
+  someone else's profile asks for their PIN, except from the first profile,
+  which can also remove a PIN that was forgotten. The first profile can be
+  changed only from itself, and can't be deleted. Deleting another deletes its
+  sources, history, settings and downloads, those on a card that is out when
+  it is next put in.
+
+Updates, hardware decoding, the display, the sound output and its delay, the
+picture cache, the phone remote and casting belong to the device, so they are
+the same in every profile. The phone remote and casting work for whoever is
+watching; a video cast while **Who's watching?** shows starts once someone is
+picked. A thumbnail made in one profile is reused by the others, but where a
+video was left off stays each person's own.
+
+- A PIN keeps people out. It doesn't encrypt anything.
+- If the first profile's PIN is forgotten, delete the `"pin"` line from
+  `profile.json` in the [settings folder](#where-files-are-kept).
 
 ## Browsing and history
 
@@ -1938,3 +1988,4 @@ On Windows [they are elsewhere](#whats-different-on-a-pc).
 | `~/.local/share/frameplayerx/frameplayerx.log` | The log of this run. `frameplayerx.log.old` is the run before, the one to look at after a crash |
 | `~/.config/frameplayerx/settings.json` | Your settings. Delete it to start afresh |
 | `~/.config/frameplayerx/sources.json` | Your sources and their passwords, readable only by you |
+| `~/.config/frameplayerx/profile.json` | The first profile's name, colour and PIN. Every other profile has a folder of its own in `profiles`, here and beside the history and thumbnails |

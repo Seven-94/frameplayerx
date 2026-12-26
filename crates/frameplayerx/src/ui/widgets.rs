@@ -928,10 +928,23 @@ pub struct Rows<'a> {
     ui: &'a mut Ui,
     n: usize,
     compact: bool,
+    /// The share of a row its text takes, where it isn't the usual
+    /// ([`text_column`]).
+    split: Option<f32>,
 }
 
 pub fn rows(ui: &mut Ui, add: impl FnOnce(&mut Rows)) {
     card(ui, |ui| add(&mut Rows::new(ui, false)));
+}
+
+/// [`rows`] whose text takes `share` of each row, the same in all of them,
+/// for controls that need more room than a slider's.
+pub fn rows_split(ui: &mut Ui, share: f32, add: impl FnOnce(&mut Rows)) {
+    card(ui, |ui| {
+        let mut r = Rows::new(ui, false);
+        r.split = Some(share);
+        add(&mut r);
+    });
 }
 
 /// [`rows`] packed tighter, for read-only facts with nothing to point at.
@@ -942,16 +955,26 @@ pub fn rows_compact(ui: &mut Ui, add: impl FnOnce(&mut Rows)) {
 const ROW_MARGIN: egui::Margin = egui::Margin::symmetric(16, 12);
 const COMPACT_ROW_MARGIN: egui::Margin = egui::Margin::symmetric(16, 6);
 const ROW_MIN_HEIGHT: f32 = 48.0;
-const CONTROL_GAP: f32 = 12.0;
+/// Room between a row's text and its control.
+pub const CONTROL_GAP: f32 = 12.0;
 
-/// Width of a row's text column, leaving room for a slider row's control.
-fn text_column(row_width: f32) -> f32 {
-    (row_width - 420.0).max(row_width * 0.4)
+/// Width of a row's text column: `share` of it, else room for a slider row's
+/// control.
+pub fn text_column(row_width: f32, share: Option<f32>) -> f32 {
+    match share {
+        Some(s) => row_width * s,
+        None => (row_width - 420.0).max(row_width * 0.4),
+    }
 }
 
 impl<'a> Rows<'a> {
     fn new(ui: &'a mut Ui, compact: bool) -> Self {
-        Self { ui, n: 0, compact }
+        Self {
+            ui,
+            n: 0,
+            compact,
+            split: None,
+        }
     }
 
     /// The next row's frame, after a separator from the previous one.
@@ -988,11 +1011,12 @@ impl<'a> Rows<'a> {
         beside: Option<&mut dyn FnMut(&mut Ui)>,
         control: impl FnOnce(&mut Ui) -> R,
     ) -> R {
+        let split = self.split;
         self.next_row(|ui| {
             // Text on the left and the control on the right, both
             // centred on the row's height.
             let w = ui.available_width();
-            let text_w = text_column(w);
+            let text_w = text_column(w, split);
             let title_g = ui.painter().layout(
                 title.to_string(),
                 theme::font(Weight::Medium, 18.0),
@@ -1055,9 +1079,10 @@ impl<'a> Rows<'a> {
         below: impl FnOnce(&mut Ui),
         control: impl FnOnce(&mut Ui) -> R,
     ) -> R {
+        let split = self.split;
         self.next_row(|ui| {
             let w = ui.available_width();
-            let text_w = text_column(w);
+            let text_w = text_column(w, split);
             let top = ui.cursor().min;
             let mut left = ui.new_child(
                 egui::UiBuilder::new()
@@ -1104,13 +1129,14 @@ impl<'a> Rows<'a> {
     /// [`Rows::info`] with the value in `color`.
     pub fn info_colored(&mut self, title: &str, value: &str, color: Color32) {
         let min_h = if self.compact { 0.0 } else { ROW_MIN_HEIGHT };
+        let split = self.split;
         self.next_row(|ui| {
             let w = ui.available_width();
             let title_g = ui.painter().layout(
                 title.to_string(),
                 theme::font(Weight::Medium, 18.0),
                 theme::TEXT,
-                text_column(w),
+                text_column(w, split),
             );
             // The value takes what the title leaves, unlike a control's
             // fixed column.

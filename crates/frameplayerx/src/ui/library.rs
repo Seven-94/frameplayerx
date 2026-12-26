@@ -54,6 +54,10 @@ pub fn browser(ctx: &egui::Context, v: &mut View) {
                 super::settings::outdated(ui, v);
                 return;
             }
+            if v.state.who.is_some() {
+                super::profiles::who(ui, v);
+                return;
+            }
             if v.state.crash.is_some() {
                 super::crash::prompt(ui, v);
                 return;
@@ -224,7 +228,10 @@ fn nav(ui: &mut egui::Ui, v: &mut View) {
         ui.add_space(6.0);
         logo(ui, 26.0);
         ui.add_space(4.0);
-        wordmark(ui, 22.0);
+        // With profiles, whose is open, in the room the name took.
+        if !super::profiles::nav_button(ui, v) {
+            wordmark(ui, 22.0);
+        }
         ui.add_space(28.0);
         let mut tabs = vec![
             (Screen::Home, icons::HOUSE, tr!("nav-home")),
@@ -236,7 +243,7 @@ fn nav(ui: &mut egui::Ui, v: &mut View) {
         if !v.settings.watch_history {
             tabs.retain(|&(s, ..)| s != Screen::History);
         }
-        if v.state.outdated {
+        if v.state.outdated || v.state.who.is_some() {
             tabs.clear();
         }
         // At a large interface size the labels would run into the buttons
