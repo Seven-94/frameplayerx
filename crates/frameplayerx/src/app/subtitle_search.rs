@@ -590,7 +590,7 @@ impl App {
                 paused: p.player.is_paused(),
                 ..p.request.clone()
             };
-            self.open_request(request);
+            self.reopen_as(request);
             self.reopen_tracks = true;
         }
     }

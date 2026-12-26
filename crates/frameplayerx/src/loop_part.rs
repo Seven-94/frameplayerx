@@ -36,6 +36,15 @@ impl LoopPart {
         *self = LoopPart::default();
     }
 
+    /// The same part for the video opened again, whose seeks are counted
+    /// anew: it repeats once the video plays inside it.
+    pub fn reopened(&self) -> LoopPart {
+        LoopPart {
+            inside: None,
+            ..*self
+        }
+    }
+
     /// Where it starts and ends in a video `duration` long, once either is
     /// marked.
     pub fn range(&self, duration: f64) -> Option<(f64, f64)> {
@@ -95,6 +104,20 @@ mod tests {
         assert_eq!(part.again(5.0, 3, false), None, "before it: plays into it");
         assert_eq!(part.again(12.0, 3, false), None);
         assert_eq!(part.again(20.0, 3, false), Some(10.0));
+    }
+
+    #[test]
+    fn a_part_kept_through_a_reopen_repeats_once_played_in() {
+        let mut part = LoopPart::default();
+        part.mark_start(10.0);
+        part.mark_end(20.0, 4);
+        // Opened again past its end, the new player's seeks start over.
+        let mut past = part.reopened();
+        assert_eq!(past.range(100.0), Some((10.0, 20.0)));
+        assert_eq!(past.again(40.0, 4, false), None, "no jump back");
+        let mut inside = part.reopened();
+        assert_eq!(inside.again(15.0, 1, false), None);
+        assert_eq!(inside.again(20.0, 1, false), Some(10.0));
     }
 
     #[test]

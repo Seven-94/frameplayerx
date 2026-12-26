@@ -995,6 +995,7 @@ impl App {
         self.ui.opening = None;
         let retried = self.hardware_retry_open.take() == Some(seq);
         let from_free = self.freed_decoder_open.take() == Some(seq);
+        let reopened = self.reopened.take().filter(|r| r.0 == seq);
         match r {
             // Its source was locked while it opened.
             Ok(o) if self.locked_source_of(&o.playback.request).is_some() => {
@@ -1014,6 +1015,9 @@ impl App {
                             .suppress_free_decoder(self.settings.hardware_decoding);
                         self.ui.toast(tr!("toast-decoder-not-freed"));
                     }
+                }
+                if let Some((_, part, skips)) = reopened {
+                    (o.playback.part, o.playback.skips) = (part, skips);
                 }
                 if let Some(old) = self.playback.take() {
                     self.close_video(old);
@@ -1346,7 +1350,21 @@ impl App {
             picked: p.picked.clone(),
             ..p.request.clone()
         };
+        self.reopen_as(req);
+    }
+
+    /// Opens the video playing again as `req`, keeping the part that
+    /// repeats and how far it has got.
+    pub(super) fn reopen_as(&mut self, req: OpenRequest) {
+        let kept = self
+            .playback
+            .as_ref()
+            .map(|p| (p.part.reopened(), p.skips.clone()));
+        let before = self.open_seq;
         self.open_request(req);
+        if self.open_seq != before {
+            self.reopened = kept.map(|(part, skips)| (self.open_seq, part, skips));
+        }
     }
 
     /// Plays video stream `stream` of the file from where it is, and keeps
@@ -1394,7 +1412,7 @@ impl App {
             transcode,
             ..p.request.clone()
         };
-        self.open_request(req);
+        self.reopen_as(req);
     }
 
     pub(super) fn play_source_track(
@@ -1429,7 +1447,7 @@ impl App {
         if let Some(subtitle) = subtitle {
             req.source_subtitle = Some(subtitle.unwrap_or_else(|| "0".into()));
         }
-        self.open_request(req);
+        self.reopen_as(req);
     }
 
     /// Asks the server for the series' next episode after an episode
@@ -1487,6 +1505,7 @@ impl App {
         self.open_hidden = !self.ui_visible
             && (self.playback.is_some() || (self.open_hidden && self.ui.opening.is_some()));
         self.freed_decoder_open = None;
+        self.reopened = None;
         // Close the current video first: it holds a hardware decoder session,
         // and with Steam holding others the new video could not get one, fell
         // back to software and stuttered ("Hardware decoder busy"). It
