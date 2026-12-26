@@ -717,7 +717,7 @@ impl Library {
 
         // Before marking what disappeared, so what moved counts as neither
         // new nor missing.
-        for id in self.follow_files()? {
+        for id in self.follow_files(&prefix)? {
             indexer.added.remove(&id);
         }
 

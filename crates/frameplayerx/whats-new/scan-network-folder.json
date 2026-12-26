@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "A network share mounted on the headset or your PC that stops answering no longer holds up finding new videos in your other folders.",
+  "de": "Eine auf dem Headset oder PC eingebundene Netzwerkfreigabe, die nicht mehr antwortet, hält das Finden neuer Videos in Ihren anderen Ordnern nicht mehr auf.",
+  "es": "Una carpeta de red montada en el visor o en tu PC que deja de responder ya no retrasa la búsqueda de vídeos nuevos en tus otras carpetas.",
+  "fr": "Un partage réseau monté sur le casque ou votre PC qui ne répond plus ne bloque plus la recherche de nouvelles vidéos dans vos autres dossiers.",
+  "pl": "Udział sieciowy zamontowany w goglach lub na PC, który przestał odpowiadać, nie wstrzymuje już wyszukiwania nowych filmów w innych folderach.",
+  "ja": "ヘッドセットや PC にマウントしたネットワーク共有が応答しなくなっても、ほかのフォルダーで新しい映像を探す処理が止まらなくなりました。",
+  "zh-CN": "挂载在头显或电脑上的网络共享停止响应时，不会再妨碍在其他文件夹中查找新视频。",
+  "zh-TW": "掛載在頭戴顯示器或電腦上的網路共用停止回應時，不會再妨礙在其他資料夾中尋找新影片。"
+}
