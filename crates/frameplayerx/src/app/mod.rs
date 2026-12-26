@@ -9,7 +9,7 @@ mod frame;
 mod input;
 mod plex;
 mod profiles;
-mod remote;
+pub(crate) mod remote;
 mod seek_preview;
 mod sources;
 mod subtitle_search;

@@ -704,24 +704,10 @@ impl App {
     fn toggle_subtitles(&mut self) {
         let Some(p) = &mut self.playback else { return };
         let showing = p.subtitles_showing();
-        let language = self.settings.subtitle_language();
-        let info = p.tracks();
-        let name = fp_sources::urlutil::last_segment(&p.request.location);
-        let Some(pick) = crate::subtitles::toggled(
-            showing,
-            p.last_subtitles,
-            language,
-            info,
-            &p.subtitle_files,
-            &name,
-        ) else {
+        let Some((pick, title)) = p.subtitles_toggled(self.settings.subtitle_language()) else {
             self.ui.toast(tr!("toast-no-subtitles"));
             return;
         };
-        let title = crate::subtitles::rows(language, info, &p.subtitle_files)
-            .into_iter()
-            .find(|r| r.pick == pick)
-            .map(|r| r.title);
         if showing != crate::subtitles::Pick::Off {
             p.last_subtitles = Some(showing);
         }

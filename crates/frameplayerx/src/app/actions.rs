@@ -193,6 +193,18 @@ impl App {
             Action::SelectVideo(i) => self.play_video_track(i),
             Action::SelectAudio(i) => {
                 if let Some(p) = &mut self.playback {
+                    if p.server_tracks() {
+                        let track = p
+                            .source_tracks
+                            .iter()
+                            .find(|t| !t.subtitle && t.index == Some(i))
+                            .filter(|t| !p.hears(t))
+                            .map(|t| t.id.clone());
+                        if track.is_some() {
+                            self.play_source_track(track, None);
+                        }
+                        return;
+                    }
                     if p.file_tracks.is_some() {
                         if p.audio_playing() == Some(i) {
                             return;

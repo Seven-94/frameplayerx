@@ -1666,8 +1666,14 @@ impl Playback {
         })
     }
 
-    /// The subtitles showing: a file, an embedded stream, or none.
+    /// The subtitles showing: a file, an embedded stream, or none. Those its
+    /// server draws into the picture are the file's own too.
     pub fn subtitles_showing(&self) -> Pick {
+        if self.active_subtitle_file.is_none()
+            && let Some(pick) = self.server_subtitles().and_then(|t| self.server_pick(t))
+        {
+            return pick;
+        }
         match (self.active_subtitle_file, self.player.subtitle_stream()) {
             (Some(i), _) => Pick::File(i),
             (None, Some(s)) => {
@@ -1700,13 +1706,82 @@ impl Playback {
         self.transcoding.is_some() && !self.source_tracks.is_empty()
     }
 
+    /// Whether the server's audio track `t` is the one it transcodes.
+    pub fn hears(&self, t: &fp_sources::PlaybackTrack) -> bool {
+        let picked = self.request.source_audio.as_deref();
+        picked.map_or(t.selected, |id| id == t.id)
+    }
+
+    /// The server's own subtitles showing, drawn into the picture.
+    pub fn server_subtitles(&self) -> Option<&fp_sources::PlaybackTrack> {
+        let id = self.request.source_subtitle.as_deref();
+        let id = id.filter(|_| self.server_tracks())?;
+        self.source_tracks.iter().find(|t| t.subtitle && t.id == id)
+    }
+
+    /// The server's own track that is `pick`, one of the file's.
+    pub fn server_track(&self, pick: Pick) -> Option<&fp_sources::PlaybackTrack> {
+        let mut tracks = self.source_tracks.iter().filter(|t| t.subtitle);
+        tracks.find(|t| match pick {
+            Pick::Stream(i) => t.index == Some(i),
+            Pick::File(i) => {
+                let file = self.subtitle_files.get(i);
+                file.is_some_and(|f| t.location.as_ref() == Some(&f.location))
+            }
+            Pick::Off => false,
+        })
+    }
+
+    /// Which of the file's subtitles the server's track `t` is.
+    pub fn server_pick(&self, t: &fp_sources::PlaybackTrack) -> Option<Pick> {
+        let mut files = self.subtitle_files.iter();
+        files
+            .position(|f| t.location.as_ref() == Some(&f.location))
+            .map(Pick::File)
+            .or(t.index.map(Pick::Stream))
+    }
+
+    /// What Subtitles on / off switches to ([`subtitles::toggled`]) and its
+    /// name, none for off.
+    pub fn subtitles_toggled(&self, language: &str) -> Option<(Pick, Option<String>)> {
+        if self.server_subtitles_active() {
+            return Some((Pick::Off, None));
+        }
+        let name = last_segment(&self.request.location);
+        let server = self.server_info(&name);
+        let info = server.as_ref().unwrap_or_else(|| self.tracks());
+        let pick = subtitles::toggled(
+            self.subtitles_showing(),
+            self.last_subtitles,
+            language,
+            info,
+            &self.subtitle_files,
+            &name,
+        )?;
+        let title = match self.server_track(pick).filter(|_| server.is_some()) {
+            Some(t) => Some(t.title.clone()),
+            None => subtitles::rows(language, info, &self.subtitle_files)
+                .into_iter()
+                .find(|r| r.pick == pick)
+                .map(|r| r.title),
+        };
+        Some((pick, title))
+    }
+
+    /// The file's own streams by what its server says of them, while it
+    /// transcodes with its own tracks.
+    fn server_info(&self, name: &str) -> Option<fp_media::MediaInfo> {
+        self.server_tracks()
+            .then(|| FileTracks::new(name, &self.source_tracks))?
+            .map(|t| t.info)
+    }
+
     /// The audio track after the one playing, in the picker's order and
     /// round to its first; None with no other.
     pub fn next_audio(&self) -> Option<NextAudio> {
         if self.server_tracks() {
             let tracks: Vec<_> = self.source_tracks.iter().filter(|t| !t.subtitle).collect();
-            let picked = self.request.source_audio.as_deref();
-            let next = after(&tracks, |t| picked.map_or(t.selected, |id| id == t.id))?;
+            let next = after(&tracks, |t| self.hears(t))?;
             return Some(NextAudio::Source(next.id.clone(), next.title.clone()));
         }
         let info = self.tracks();
@@ -1741,16 +1816,13 @@ impl Playback {
     pub fn timing(&self, kind: TrackKind) -> Timing {
         let kept = |track: Option<TimedTrack>| track.map_or(Timing::Nothing, Timing::Kept);
         match kind {
-            TrackKind::Audio if self.server_tracks() => {
-                let picked = self.request.source_audio.as_deref();
-                kept(
-                    self.source_tracks
-                        .iter()
-                        .find(|t| !t.subtitle && picked.map_or(t.selected, |id| id == t.id))
-                        .and_then(|t| t.index)
-                        .map(TimedTrack::Audio),
-                )
-            }
+            TrackKind::Audio if self.server_tracks() => kept(
+                self.source_tracks
+                    .iter()
+                    .find(|t| !t.subtitle && self.hears(t))
+                    .and_then(|t| t.index)
+                    .map(TimedTrack::Audio),
+            ),
             TrackKind::Audio => kept(self.audio_playing().map(TimedTrack::Audio)),
             TrackKind::Subtitles if self.server_subtitles_active() => Timing::InPicture,
             TrackKind::Subtitles if self.active_managed_subtitle().is_some() => Timing::Download,
@@ -3610,6 +3682,49 @@ mod tests {
                 refuses_subtitles
             );
         }
+    }
+
+    #[test]
+    fn subtitles_the_server_puts_in_turn_off_and_on() {
+        let server = Arc::new(Unplayable {
+            plex: true,
+            ..Default::default()
+        });
+        let id = Quality::Transcode("720".into());
+        let mut pb = open_from(server, id, Some("720")).unwrap().playback;
+        assert!(pb.server_tracks());
+        let listed = |pb: &Playback| crate::app::remote::tracks(pb, "en").1;
+
+        assert_eq!(pb.subtitles_showing(), Pick::Off);
+        assert!(!listed(&pb)[0].selected);
+        let (pick, title) = pb.subtitles_toggled("en").expect("the server's are there");
+        assert_eq!(pick, Pick::Stream(2));
+        assert_eq!(title.as_deref(), Some("Server track"));
+        let id = pb.server_track(pick).map(|t| t.id.clone());
+        assert_eq!(id.as_deref(), Some("301"));
+
+        pb.request.source_subtitle = id;
+        assert_eq!(pb.subtitles_showing(), pick);
+        assert_eq!(pb.subtitles_toggled("en"), Some((Pick::Off, None)));
+        let on = listed(&pb);
+        assert_eq!(on.len(), 1);
+        assert_eq!(
+            (on[0].label.as_str(), on[0].selected),
+            ("Server track", true)
+        );
+
+        // Turned back on, it is the one turned off, not the best one.
+        pb.source_tracks.push(fp_sources::PlaybackTrack {
+            id: "302".into(),
+            index: Some(3),
+            subtitle: true,
+            title: "Second".into(),
+            ..Default::default()
+        });
+        pb.last_subtitles = Some(Pick::Stream(3));
+        pb.request.source_subtitle = Some("0".into());
+        let (pick, title) = pb.subtitles_toggled("en").unwrap();
+        assert_eq!((pick, title.as_deref()), (Pick::Stream(3), Some("Second")));
     }
 
     #[test]

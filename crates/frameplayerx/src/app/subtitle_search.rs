@@ -469,6 +469,15 @@ impl App {
         if let Some(search) = &mut self.ui.subtitle_search {
             search.downloading = None;
         }
+        // The server's own go in the stream it sends.
+        if let Some(p) = self.playback.as_ref().filter(|p| p.server_tracks())
+            && let Some(id) = p.server_track(pick).map(|t| t.id.clone())
+        {
+            if p.subtitles_showing() != pick {
+                self.play_source_track(None, Some(Some(id)));
+            }
+            return;
+        }
         if let Pick::File(i) = pick {
             self.load_subtitle_file(i, None);
             return;
@@ -630,18 +639,8 @@ impl App {
 fn save_pick(p: &mut playback::Playback, library: &fp_library::Library, pick: Pick) {
     p.picked.subtitles = subtitles::saved(pick, &p.subtitle_files);
     if !p.source_tracks.is_empty() {
-        let track = p.source_tracks.iter().find(|t| {
-            t.subtitle
-                && match pick {
-                    Pick::Stream(i) => t.index == Some(i),
-                    Pick::File(i) => p
-                        .subtitle_files
-                        .get(i)
-                        .is_some_and(|s| Some(&s.location) == t.location.as_ref()),
-                    Pick::Off => false,
-                }
-        });
-        p.request.source_subtitle = track.map(|t| t.id.clone()).or_else(|| Some("0".into()));
+        let track = p.server_track(pick).map(|t| t.id.clone());
+        p.request.source_subtitle = track.or_else(|| Some("0".into()));
     }
     p.save_tracks(library);
     p.apply_timing();
