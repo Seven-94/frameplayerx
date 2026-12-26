@@ -1051,9 +1051,6 @@ impl App {
                         self.ui.toast(tr!("toast-decoder-not-freed"));
                     }
                 }
-                if let Some((_, part, skips)) = reopened {
-                    (o.playback.part, o.playback.skips) = (part, skips);
-                }
                 if let Some(old) = self.playback.take() {
                     self.close_video(old);
                 }
@@ -1066,6 +1063,9 @@ impl App {
                 }
                 if let Some(p) = &mut self.playback {
                     p.place_flat(self.offsets.main[0]);
+                    if let Some((_, kept)) = reopened {
+                        p.keep(kept);
+                    }
                 }
                 self.ui.open_error = None;
                 self.ui.adjust_open = false;
@@ -1393,17 +1393,14 @@ impl App {
         self.reopen_as(req);
     }
 
-    /// Opens the video playing again as `req`, keeping the part that
-    /// repeats and how far it has got.
+    /// Opens the video playing again as `req`, going on as the viewer has it
+    /// ([`playback::Kept`]).
     pub(super) fn reopen_as(&mut self, req: OpenRequest) {
-        let kept = self
-            .playback
-            .as_ref()
-            .map(|p| (p.part.reopened(), p.skips.clone()));
+        let kept = self.playback.as_ref().map(Playback::kept);
         let before = self.open_seq;
         self.open_request(req);
         if self.open_seq != before {
-            self.reopened = kept.map(|(part, skips)| (self.open_seq, part, skips));
+            self.reopened = kept.map(|kept| (self.open_seq, kept));
         }
     }
 

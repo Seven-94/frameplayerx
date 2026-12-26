@@ -314,7 +314,7 @@ pub struct App {
     freed_decoder_open: Option<u64>,
     /// `open_seq` of a reopen, with the part that repeats and the skips
     /// the video had.
-    reopened: Option<(u64, crate::loop_part::LoopPart, crate::skips::Skips)>,
+    reopened: Option<(u64, playback::Kept)>,
     /// When Steam's browser helpers were last ended.
     decoder_freed_at: Option<Instant>,
     subtitle_search: subtitle_search::Service,

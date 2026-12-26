@@ -222,6 +222,20 @@ pub struct Playback {
     pub part: crate::loop_part::LoopPart,
 }
 
+/// What a video keeps when it opens again as it plays, for another quality,
+/// track or decoder, though none of it is saved with it.
+pub struct Kept {
+    part: crate::loop_part::LoopPart,
+    skips: crate::skips::Skips,
+    speed: f64,
+    /// Where a flat screen was moved to; none for a 180°/360° picture, whose
+    /// turn is one of its adjustments.
+    place: Option<[f32; 2]>,
+    /// Adjustments that aren't saved, with [`Playback::colour_open`].
+    unsaved: Option<(ViewSettings, Keyframes, bool)>,
+    last_subtitles: Option<fp_library::PickedSubtitles>,
+}
+
 /// What [`Playback::next_audio`] found, and its name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NextAudio {
@@ -2315,6 +2329,51 @@ impl Playback {
         }
     }
 
+    /// What it keeps when it opens again: see [`Self::keep`].
+    pub fn kept(&self) -> Kept {
+        let flat = self.format.projection == format::Projection::Flat;
+        let s = &self.settings;
+        Kept {
+            part: self.part.reopened(),
+            skips: self.skips.clone(),
+            speed: self.player.speed(),
+            place: flat.then_some([s.yaw, s.pitch]),
+            unsaved: self.settings_dirty.then(|| {
+                let own = kept_with_video(*s, self.format);
+                (own, self.keyframes.clone(), self.colour_open)
+            }),
+            last_subtitles: self
+                .last_subtitles
+                .and_then(|pick| subtitles::saved(pick, &self.subtitle_files)),
+        }
+    }
+
+    /// Goes on as the viewer had it before it opened again.
+    pub fn keep(&mut self, kept: Kept) {
+        (self.part, self.skips) = (kept.part, kept.skips);
+        self.player.set_speed(kept.speed);
+        let place = [self.settings.yaw, self.settings.pitch];
+        if let Some((settings, keyframes, colour_open)) = kept.unsaved {
+            self.settings = settings;
+            self.keyframes = keyframes;
+            self.colour_open = colour_open;
+            self.settings_dirty = true;
+        }
+        // Another video track can be flat where this one was not.
+        if self.format.projection == format::Projection::Flat {
+            let [yaw, pitch] = kept.place.unwrap_or(place);
+            for s in [&mut self.settings, &mut self.saved_settings] {
+                [s.yaw, s.pitch] = [yaw, pitch];
+            }
+        }
+        let name = last_segment(&self.request.location);
+        let server = self.server_info(&name);
+        let info = server.as_ref().unwrap_or_else(|| self.tracks());
+        self.last_subtitles = kept
+            .last_subtitles
+            .and_then(|s| subtitles::restored(&s, info, &self.subtitle_files));
+    }
+
     /// This video's format with its see-through mask turned on or off, when
     /// it is a side-by-side VR video and so could carry one. There is no
     /// screen to show the room around, so this is what the Room button does.
@@ -3682,6 +3741,61 @@ mod tests {
                 refuses_subtitles
             );
         }
+    }
+
+    #[test]
+    fn a_video_opened_again_goes_on_as_it_was_left() {
+        let server = || {
+            Arc::new(Unplayable {
+                plex: true,
+                original_available: true,
+                ..Default::default()
+            })
+        };
+        let opened = |quality, id| open_from(server(), quality, id).unwrap().playback;
+        let mut was = opened(Quality::Original, None);
+        let vr = was.format;
+        was.player.set_speed(1.5);
+        was.part.mark_start(12.0);
+        was.last_subtitles = Some(Pick::Stream(2));
+        was.settings.exposure = 0.5;
+        was.settings.yaw = 40.0;
+        was.keyframes.insert(3.0, was.settings);
+        was.settings_dirty = true;
+
+        let mut now = opened(Quality::Transcode("720".into()), Some("720"));
+        now.keep(was.kept());
+        assert_eq!(now.player.speed(), 1.5);
+        assert_eq!(now.part.range(300.0), Some((12.0, 300.0)));
+        assert_eq!(now.last_subtitles, Some(Pick::Stream(2)));
+        assert_eq!(
+            (now.settings, &now.keyframes),
+            (was.settings, &was.keyframes)
+        );
+        assert!(now.settings_dirty, "still to be saved");
+        assert_eq!(now.saved_settings.exposure, 0.0);
+
+        // Saved ones are read back as the video opens, not carried over.
+        was.settings_dirty = false;
+        let mut now = opened(Quality::Original, None);
+        now.settings.exposure = 0.1;
+        now.keep(was.kept());
+        assert_eq!((now.settings.exposure, now.settings_dirty), (0.1, false));
+
+        // A flat screen stays where it was moved to, which is never saved.
+        let flat = VideoFormat {
+            projection: format::Projection::Flat,
+            ..vr
+        };
+        (was.format, now.format) = (flat, flat);
+        now.place_flat(-10.0);
+        now.keep(was.kept());
+        assert_eq!((now.settings.yaw, now.saved_settings.yaw), (40.0, 40.0));
+        // One that was a 180° picture before opens before the viewer.
+        was.format = vr;
+        now.place_flat(-10.0);
+        now.keep(was.kept());
+        assert_eq!(now.settings.yaw, -10.0);
     }
 
     #[test]

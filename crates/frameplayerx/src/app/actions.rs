@@ -569,7 +569,7 @@ impl App {
                 ..p.request.clone()
             }
         };
-        self.open_request(req);
+        self.reopen_as(req);
     }
 
     fn check_delete(&mut self, source_id: Option<String>, location: String) {
