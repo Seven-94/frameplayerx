@@ -266,7 +266,7 @@ fn in_folders(opener: &Opener, source_id: &str, location: &str) -> bool {
         })
 }
 
-fn on_headset(location: &str) -> bool {
+pub(crate) fn on_headset(location: &str) -> bool {
     fp_core::local::is_path(location) || location.starts_with(volume::SCHEME)
 }
 
@@ -741,5 +741,18 @@ mod tests {
         app.server.put("1", film(BIGGER));
         app.watch("server", &at("1"));
         assert_ne!(app.library.known_by(id).unwrap().unwrap()[2], known[2]);
+    }
+
+    #[test]
+    fn a_video_on_the_headset_not_found_is_asked_about_again() {
+        use fp_library::MediaProber;
+        let app = App::new();
+        let path = app.path("film.mp4");
+        std::fs::copy(clip(CLIP), &path).unwrap();
+        let id = app.watch("device", &path);
+        let record = app.library.get(id).unwrap().unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let prober = crate::prober::FfmpegProber::new(Arc::new(Opener::new()), Arc::default());
+        assert_eq!(prober.known_by(&record).unwrap(), None);
     }
 }
