@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "Loop a part keeps its start and end when you pick another audio track, subtitles or quality and the video opens again, and an intro you went back to isn't skipped again.",
+  "de": "„Einen Abschnitt wiederholen“ behält Anfang und Ende, wenn Sie eine andere Tonspur, andere Untertitel oder eine andere Qualität wählen und das Video neu geöffnet wird. Ein Intro, zu dem Sie zurückgekehrt sind, wird dann nicht erneut übersprungen.",
+  "es": "Repetir una parte conserva su inicio y su final cuando eliges otra pista de audio, otros subtítulos u otra calidad y el vídeo se vuelve a abrir, y una intro a la que has vuelto no se salta otra vez.",
+  "fr": "Lire un passage en boucle garde son début et sa fin quand vous choisissez une autre piste audio, d’autres sous-titres ou une autre qualité et que la vidéo se rouvre, et une intro sur laquelle vous êtes revenu n’est plus sautée à nouveau.",
+  "pl": "Zapętl fragment zachowuje początek i koniec, gdy wybierzesz inną ścieżkę dźwięku, inne napisy lub jakość i film otworzy się ponownie, a czołówka, do której wrócisz, nie jest znów pomijana.",
+  "ja": "別の音声・字幕・画質を選んで映像が開き直されても、「一部をループ再生」の開始と終了が残るようになりました。戻って見ていたイントロが再びスキップされることもありません。",
+  "zh-CN": "选择其他音轨、字幕或画质而重新打开视频时，“循环播放片段”会保留起点和终点，你倒回去看的片头也不会再次被跳过。",
+  "zh-TW": "選擇其他音軌、字幕或畫質而重新開啟影片時，「重複播放片段」會保留起點與終點，您倒回去看的片頭也不會再被跳過。"
+}

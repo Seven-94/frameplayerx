@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "Starting FramePlayerX right after quitting it now opens it once the first one has closed. Before, nothing opened.",
+  "de": "Wenn Sie FramePlayerX direkt nach dem Beenden wieder starten, öffnet es sich jetzt, sobald das vorherige geschlossen ist. Bisher öffnete sich nichts.",
+  "es": "Si inicias FramePlayerX justo después de cerrarlo, ahora se abre en cuanto se ha cerrado el anterior. Antes no se abría nada.",
+  "fr": "Si vous relancez FramePlayerX juste après l’avoir quitté, il s’ouvre désormais dès que le précédent est fermé. Auparavant, rien ne s’ouvrait.",
+  "pl": "FramePlayerX uruchomiony tuż po zamknięciu otwiera się teraz, gdy poprzedni się zamknie. Wcześniej nic się nie otwierało.",
+  "ja": "FramePlayerX を終了した直後にもう一度起動すると、前のものが閉じた後に開くようになりました。これまでは何も開きませんでした。",
+  "zh-CN": "退出 FramePlayerX 后立即再次启动，现在会在前一个关闭后打开。以前什么都不会打开。",
+  "zh-TW": "結束 FramePlayerX 後立即再次啟動，現在會在前一個關閉後開啟。以前什麼都不會開啟。"
+}

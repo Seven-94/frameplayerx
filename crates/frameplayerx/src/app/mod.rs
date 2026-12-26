@@ -310,6 +310,9 @@ pub struct App {
     /// `open_seq` of a reopen after Free decoder: says how it went once
     /// opened, and doesn't offer Free decoder again if it still fell back.
     freed_decoder_open: Option<u64>,
+    /// `open_seq` of a reopen, with the part that repeats and the skips
+    /// the video had.
+    reopened: Option<(u64, crate::loop_part::LoopPart, crate::skips::Skips)>,
     /// When Steam's browser helpers were last ended.
     decoder_freed_at: Option<Instant>,
     subtitle_search: subtitle_search::Service,
@@ -598,6 +601,7 @@ impl App {
             reopen_tracks: false,
             hardware_retry_open: None,
             freed_decoder_open: None,
+            reopened: None,
             decoder_freed_at: None,
             subtitle_search,
             open_started: Instant::now(),

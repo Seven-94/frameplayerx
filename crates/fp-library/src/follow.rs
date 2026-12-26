@@ -2,6 +2,7 @@
 //! wherever its file goes, and handing what the viewer kept with one to the
 //! row its file has now.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -146,8 +147,11 @@ impl Library {
 
     /// Finds the videos on the headset and its cards whose file was renamed
     /// or moved, and has the row for the file's new place absorb the old
-    /// one. Returns those rows.
-    pub(crate) fn follow_files(&self) -> Result<Vec<MediaId>> {
+    /// one. Looks at those under `prefix`, the folder just scanned, and at
+    /// those elsewhere the size of a file in it, so that other folders,
+    /// such as a network one that stopped answering, aren't touched.
+    /// Returns those rows.
+    pub(crate) fn follow_files(&self, prefix: &str) -> Result<Vec<MediaId>> {
         let hidden = self.hidden();
         let kept = self.with(|c| {
             query_records(
@@ -159,17 +163,29 @@ impl Library {
                 [],
             )
         })?;
+        let sizes_here = self.with(|c| {
+            let mut stmt = c.prepare(
+                "SELECT DISTINCT size FROM media
+                 WHERE substr(location, 1, length(?1)) = ?1 AND size IS NOT NULL",
+            )?;
+            let sizes = stmt.query_map([prefix], |r| r.get::<_, i64>(0))?;
+            Ok(sizes.collect::<rusqlite::Result<HashSet<_>>>()?)
+        })?;
         let mounts = Mounts::read();
         let mut followed = Vec::new();
         for old in &kept {
-            if !self.file_gone(old)? {
-                self.note_mount(old, &mounts)?;
-                continue;
-            }
             let known_by = self.known_by(old.id)?.unwrap_or_default();
             let Some((key, size)) = known_by.iter().find_map(|k| Some((k, key_size(k)?))) else {
                 continue;
             };
+            let size_here = i64::try_from(size).is_ok_and(|s| sizes_here.contains(&s));
+            if !old.location.starts_with(prefix) && !size_here {
+                continue;
+            }
+            if !self.file_gone(old)? {
+                self.note_mount(old, &mounts)?;
+                continue;
+            }
             let same_size = self.with(|c| {
                 query_records(
                     c,
@@ -528,6 +544,38 @@ mod tests {
         scan(&lib, &local, "local");
         let copy = at(&lib, &local.join("copy.mp4")).unwrap();
         assert_eq!(copy.resume_position, 9.0);
+    }
+
+    #[test]
+    fn a_scan_leaves_other_folders_files_alone_unless_one_is_the_size_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let (films, clips) = (dir.path().join("films"), dir.path().join("clips"));
+        let film = films.join("a.mp4");
+        video(&film, 1, LEN);
+        video(&clips.join("b.mp4"), 2, LEN + 1);
+        let lib = Library::open_in_memory().unwrap();
+        scan(&lib, &films, "films");
+        scan(&lib, &clips, "clips");
+        let video_a = at(&lib, &film).unwrap();
+        watch(&lib, &video_a, 9.0);
+        let noted = || -> Option<String> {
+            let sql = "SELECT mounted_from FROM media WHERE id = ?1";
+            lib.with(|c| Ok(c.query_row(sql, [video_a.id.0], |r| r.get(0))?))
+                .unwrap()
+        };
+        let note = || {
+            let sql = "UPDATE media SET mounted_from = 'nas:/old' WHERE id = ?1";
+            lib.with(|c| Ok(c.execute(sql, [video_a.id.0])?)).unwrap()
+        };
+        note();
+        scan(&lib, &clips, "clips");
+        assert_eq!(noted().as_deref(), Some("nas:/old"), "not looked at");
+        scan(&lib, &films, "films");
+        assert_eq!(noted(), Mounts::read().holding(&film), "its own folder's");
+        note();
+        video(&clips.join("copy.mp4"), 1, LEN);
+        scan(&lib, &clips, "clips");
+        assert_eq!(noted(), Mounts::read().holding(&film), "one of its size");
     }
 
     #[test]

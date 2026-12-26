@@ -331,6 +331,9 @@ impl MediaProber for FfmpegProber {
         match crate::follow::known_by(&self.opener, &video.source_id, &video.location, &self.busy) {
             Ok(known_by) => Ok(Some(known_by)),
             Err(_) if self.busy.load(Ordering::Acquire) => Err(fp_library::Error::Cancelled),
+            // Back once what it is on, such as a network folder, is mounted
+            // again.
+            Err(E::NotFound(_)) if crate::follow::on_headset(&video.location) => Ok(None),
             // Asking again would give the same answer.
             Err(E::NotFound(_) | E::Unsupported(_) | E::InvalidLocation { .. }) => {
                 Ok(Some(Vec::new()))

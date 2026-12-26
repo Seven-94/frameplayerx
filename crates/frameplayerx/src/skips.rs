@@ -20,7 +20,7 @@ pub enum Offer {
 }
 
 /// The offer for one video as it plays.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Skips {
     /// The segment playing at the last offer.
     current: Option<usize>,
