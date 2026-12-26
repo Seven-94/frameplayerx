@@ -8,9 +8,9 @@ routes = [{ pattern = "frameplayerx.org.uk", custom_domain = true }]
 
 [assets]
 directory = "../../dist/website"
-run_worker_first = ["/report", "/updates/*"]
-# Unknown addresses get site/404.html; /report and /updates/ still reach
-# the Worker.
+run_worker_first = ["/report", "/updates/*", "/download/*"]
+# Unknown addresses get site/404.html; /report, /updates/ and /download/ still
+# reach the Worker.
 not_found_handling = "404-page"
 
 [vars]

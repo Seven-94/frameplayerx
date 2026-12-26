@@ -38,7 +38,6 @@ SetupIconFile=..\..\assets\windows\frameplayerx.ico
 UninstallDisplayIcon={app}\frameplayerx.exe
 UninstallDisplayName=FramePlayerX
 SolidCompression=yes
-OutputBaseFilename=FramePlayerX-Setup
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the PC version and writes its packages into dist/:
 #
-#   dist/FramePlayerX-Setup.exe                 the setup program
-#   dist/frameplayerx-<version>-windows.zip     the same without one, which
+#   dist/FramePlayerX-PC-Setup-<version>.exe    the setup program
+#   dist/frameplayerx-pc-<version>-windows.zip  the same without one, which
 #                                               in-app updates use
 #
 # Usage, on Windows in Git Bash: tools/package-windows.sh
@@ -53,7 +53,7 @@ fi
 # The FFmpeg it links is the one beside it.
 PATH="$PWD/$stage:$PATH" "$stage/frameplayerx.exe" --version
 
-zip="dist/frameplayerx-$version-windows.zip"
+zip="dist/frameplayerx-pc-$version-windows.zip"
 rm -f "$zip"
 python - "$zip" dist/stage-windows <<'PY'
 import os, sys, zipfile
@@ -67,12 +67,12 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr(entry, open(name, "rb").read())
 PY
 
-setup=dist/FramePlayerX-Setup.exe
+setup="dist/FramePlayerX-PC-Setup-$version.exe"
 rm -f "$setup"
 # Git Bash would take the options for paths. Windows wants plain numbers for
 # the version in the file's properties.
 MSYS2_ARG_CONV_EXCL='*' "$iscc" /Qp "/DStage=$(cygpath -aw "$stage")" "/DVersion=${version%%-*}" \
-  "/O$(cygpath -aw dist)" "$(cygpath -w packaging/windows/setup.iss)"
+  "/O$(cygpath -aw dist)" "/F$(basename "$setup" .exe)" "$(cygpath -w packaging/windows/setup.iss)"
 rm -rf dist/stage-windows
 echo "== $(du -h "$zip" | cut -f1) $zip"
 echo "== $(du -h "$setup" | cut -f1) $setup"

@@ -159,7 +159,7 @@ cargo run -p frameplayerx
 | `fp-haptics` | Funscripts, the sync engine, and TCode, Buttplug and Handy devices |
 | `fp-remote` | The DeoVR remote API, the phone web remote, and the DLNA receiver other devices cast to |
 | `fp-updater` | Signed update manifests, download, install and rollback; the `fp-release` maintainer tool |
-| `frameplayerx-install` | The PC installer: pairs with the headset and installs over SSH |
+| `frameplayerx-install` | The headset installer, run on a PC: pairs with the headset and installs over SSH |
 | `frame-probe` | Reports what a Steam Frame offers a native app (see [The platform probe](#the-platform-probe)) |
 
 | Folder | What's in it |
@@ -912,10 +912,11 @@ stable tag.
 - **An alpha stays a draft**, which only people with push access see, and no
   installer offers it. Install its zip by hand, and delete the draft once done.
 - **A release has** the headset's zip and the PC's, `manifest.json`, which
-  offers them as updates, and its signature, the setup program for Windows,
-  `frameplayerx.json` for Frame Control, `frameplayerx-install` for each PC,
-  and the Desktop Mode installer, which is the Linux PC's as well, with its
+  offers them as updates, and its signature, the PC version's setup program for
+  Windows, `frameplayerx.json` for Frame Control, `frameplayerx-install` for each
+  PC, and the Desktop Mode installer, which is the Linux PC's as well, with its
   launchers.
+  Its page starts with which file is for what (`tools/release-files.sh`).
 - **`frameplayerx-install` is rebuilt only when it changed**, else taken from
   CI's cache, so a release doesn't wait for a macOS runner. When it did change
   and GitHub has none free for 15 minutes, nothing is released: re-run the job
@@ -990,6 +991,7 @@ crash reports.
 |---|---|
 | `https://frameplayerx.org.uk` | Serves the website |
 | `GET /updates/releases` | A copy of GitHub's release list, for update checks, kept for 5 minutes |
+| `GET /download/windows` | Leads to the latest stable release's setup program for Windows PCs, whose name has the version |
 | `GET /updates/downloads-badge` | The total downloads, for the README's badge, refreshed every 30 minutes |
 | `POST /report` | Files a [crash report](#crash-reports) |
 

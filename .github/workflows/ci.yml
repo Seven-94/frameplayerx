@@ -615,6 +615,14 @@ jobs:
             } > ../dist/notes.md
             mv ../dist/notes.md ../dist/RELEASE_NOTES.md
           fi
+          # GitHub's page also says which file is for what. Discord's post does
+          # without, as does an alpha, which only we see.
+          {
+            if [ "$DRAFT" != true ]; then
+              tools/release-files.sh "$TAG" "$PRERELEASE"
+            fi
+            cat ../dist/RELEASE_NOTES.md
+          } > ../dist/RELEASE_PAGE.md
       # The headset's package came with a manifest of its own; this one
       # offers PCs theirs too.
       - name: Write and sign the update manifest
@@ -631,8 +639,8 @@ jobs:
           cargo build --release -p fp-updater --bin fp-release
           target/release/fp-release manifest --version "${TAG#v}" \
             --zip "../dist/frameplayerx-${TAG#v}-aarch64.zip" \
-            --windows-zip "../dist/frameplayerx-${TAG#v}-windows.zip" \
-            --linux-zip "../dist/frameplayerx-${TAG#v}-linux.zip" \
+            --windows-zip "../dist/frameplayerx-pc-${TAG#v}-windows.zip" \
+            --linux-zip "../dist/frameplayerx-pc-${TAG#v}-linux.zip" \
             --url-base "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG" \
             --out ../dist/manifest.json
           umask 077
@@ -646,7 +654,8 @@ jobs:
       - name: Publish the release
         id: publish
         run: |
-          files=(dist/frameplayerx-*.zip dist/FramePlayerX-Setup.exe dist/manifest.json dist/manifest.json.sig
+          files=(dist/frameplayerx-*.zip "dist/FramePlayerX-PC-Setup-${TAG#v}.exe"
+            dist/manifest.json dist/manifest.json.sig
             dist/frameplayerx.json installers/frameplayerx-install-*
             src/tools/frame-desktop-install/frameplayerx-desktop-install.py
             src/tools/frame-desktop-install/Install-FramePlayerX.desktop
@@ -664,7 +673,7 @@ jobs:
             flags+=(--prerelease)
           fi
           gh release create "$TAG" "${files[@]}" --draft --target "$GITHUB_SHA" \
-            --title "$TAG" --notes-file dist/RELEASE_NOTES.md "${flags[@]}"
+            --title "$TAG" --notes-file dist/RELEASE_PAGE.md "${flags[@]}"
           gh release download "$TAG" --dir "$RUNNER_TEMP/uploaded"
           for f in "${files[@]}"; do
             if ! cmp -s "$f" "$RUNNER_TEMP/uploaded/${f##*/}"; then

@@ -5,7 +5,8 @@
 // describes; the secret GITHUB_TOKEN may only write issues of REPO.
 //
 // It also keeps the release list update checks read (/updates/releases) and
-// the README badge's total downloads (/updates/downloads-badge).
+// the README badge's total downloads (/updates/downloads-badge), and leads to
+// the newest setup program for Windows PCs (/download/windows).
 
 const MAX_BODY = 96 * 1024;
 // GitHub takes issue bodies up to 65536 characters.
@@ -23,6 +24,9 @@ export default {
     }
     if (request.method === "GET" && url.pathname === "/updates/downloads-badge") {
       return downloadsBadge(request, env, ctx);
+    }
+    if (request.method === "GET" && url.pathname === "/download/windows") {
+      return windowsSetup(request, env, ctx);
     }
     if (request.method !== "POST" || url.pathname !== "/report") {
       return new Response("Not found", { status: 404 });
@@ -94,7 +98,8 @@ const DOWNLOADS_STALE_TTL = 7 * 86400;
 // Well inside Shields.io's 3.5 s endpoint timeout.
 const BADGE_TIMEOUT_MS = 2200;
 const MAX_RELEASE_PAGES = 20;
-const PACKAGE = /^(frameplayerx-.+-(aarch64|windows|linux)\.zip|FramePlayerX-Setup\.exe)$/;
+const PACKAGE = /^(frameplayerx-.+-(aarch64|windows|linux)\.zip|FramePlayerX-(PC-)?Setup(-.+)?\.exe)$/;
+const WINDOWS_SETUP = /^FramePlayerX-PC-Setup-.+\.exe$/;
 // Used only when a cold edge has nothing cached yet and GitHub is unreachable
 // or over limit, so the README badge never shows "inaccessible".
 let lastDownloads = 6811;
@@ -231,6 +236,38 @@ async function refreshDownloads(key, env) {
   } catch (error) {
     console.error(`Could not refresh download total: ${error.message}`);
   }
+}
+
+// The latest stable release's setup program for Windows PCs, for links that
+// stay the same while its name has the version. Leads to the release's page
+// when it can't be found.
+async function windowsSetup(request, env, ctx) {
+  const key = new Request(new URL("/download/windows", request.url));
+  const kept = await caches.default.match(key);
+  if (kept) {
+    return kept;
+  }
+  let setup;
+  try {
+    const reply = await githubFetch(
+      `https://api.github.com/repos/${env.RELEASES_REPO}/releases/latest`,
+      env,
+      AbortSignal.timeout(5000),
+    );
+    const assets = reply.ok ? (await reply.json()).assets : [];
+    setup = assets.find((a) => WINDOWS_SETUP.test(a.name))?.browser_download_url;
+  } catch (error) {
+    console.error(`Could not look up the setup program: ${error.message}`);
+  }
+  if (!setup) {
+    return Response.redirect(`https://github.com/${env.RELEASES_REPO}/releases/latest`, 302);
+  }
+  const response = new Response(null, {
+    status: 302,
+    headers: { Location: setup, "Cache-Control": `public, max-age=${RELEASES_TTL}` },
+  });
+  ctx.waitUntil(caches.default.put(key, response.clone()));
+  return response;
 }
 
 // Every install and in-app update downloads one zip, the headset's or a PC's,
