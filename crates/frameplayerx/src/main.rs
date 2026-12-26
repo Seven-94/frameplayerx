@@ -770,7 +770,9 @@ fn run_xr(args: &Args, mut running: Option<running::Running>) -> Result<(), Erro
     let mut copied: std::collections::HashMap<u64, (fp_render::PanelId, u64)> =
         std::collections::HashMap::new();
     loop {
-        if let Some(r) = &mut running
+        // Once quitting, a copy started meanwhile waits for this one to close.
+        if !quitting
+            && let Some(r) = &mut running
             && r.another_started()
         {
             log::info!("another copy was started and quit again");
