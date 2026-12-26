@@ -347,9 +347,9 @@ Steam can't pass environment variables to an app, so the launcher reads
 |---|---|
 | `~/frameplayerx` | The app: binary, launcher, `lib/`, artwork, `VERSION` |
 | `~/frameplayerx.old` | The previous version, kept for rollback |
-| `~/.config/frameplayerx` | `settings.json`, `sources.json` (passwords, readable only by the user), the OpenSubtitles account and the optional `env` file |
+| `~/.config/frameplayerx` | `settings.json`, `sources.json` (passwords, readable only by the user), the OpenSubtitles account, `profile.json` and the optional `env` file |
 | `~/.local/share/frameplayerx` | The database, `running.lock`, `frameplayerx.log` (and `.log.old`), `subtitles/`, `downloads/`, `updates/` (deleted once that version or a later one runs) and `Interactive/`, searched for haptic scripts |
-| `~/.cache/frameplayerx` | `thumbnails/`, `images/` (server pictures) and `feeds/` (each feed's last listing, readable only by the user as its URLs can carry the server's API key) |
+| `~/.cache/frameplayerx` | `shared-thumbnails/` (every profile's thumbnails, with `index.sqlite3`), `thumbnails/` (the frames where videos were left off), `images/` (server pictures) and `feeds/` (each feed's last listing, readable only by the user as its URLs can carry the server's API key) |
 
 ### The platform probe
 
@@ -445,6 +445,55 @@ default on its own, not the whole file with it. That value, and any setting
 this version doesn't know, is written back on the next save unless the user has
 changed it since (`fp_core::unread`). `sources.json` keeps unknown entries and
 fields the same way.
+
+### Profiles
+
+The first profile's files are where they were before profiles, so older
+versions open it. Every other profile has a `profiles/<id>` folder in each of
+the three data folders, and its card downloads go in
+`.frameplayerx-profiles/<id>`, beside `.frameplayerx-downloads`, as a clean-up
+deletes any folder it doesn't own in there. `fp_core::dirs::own_*` are the open
+profile's folders; the plain ones are the headset's. A profile's name, colour,
+picture and PIN hash are in its own `profile.json`: the profiles are the
+folders that have one (`profiles.rs`). A picture is one of the icon font's
+(`ui::profiles::PICTURES`, saved by name) or a media server account's
+(`Source::account_picture`), kept as a 256-pixel PNG in the profile's folder.
+
+- **Deleting** one takes its `profile.json` away and leaves an empty
+  `profiles/<id>.deleted` in the config folder. `profiles::clear_deleted`
+  deletes what those marked had, in the background, after each deletion and
+  each time a profile opens: their marks stay, for cards that were out. A
+  folder without a mark is never deleted, whether its `profile.json` can't be
+  read or it is another device's on the same card.
+- **The headset's settings** (`Settings::take_headset`) are read from and saved
+  to the first profile's `settings.json` whichever profile is open.
+- **Switching** builds a new `App` in the main loop (`next_app`): the old one
+  frees its panels in the renderer and shuts down, and hands over what is the
+  headset's: the remote hub, the input reader, the update being downloaded, and
+  casts and the video it was started with that wait for "Who's watching?"
+  (`app/profiles.rs`). What the old one has to wait for, a server or a read
+  that doesn't answer, it waits for on a thread (`App::leave`), so nothing it
+  still does may ask `dirs::own_*` for its folders. "Who's watching?" is an
+  `App` with no library or sources, as the update page is.
+- **Each profile has its own Jellyfin and Emby device ID**, which a source
+  takes when it is made.
+- **All profiles write to one log**, so crash reports and diagnostics hide the
+  names in every profile's library and sources (`Private::add_other_profiles`).
+- **Thumbnails are made once for every profile**, in `shared-thumbnails/`
+  (`fp-library/src/shared_thumbnails.rs`). Its index says what each shows (the
+  file's address, size and date, and how it is cropped) and which profiles use
+  it. A profile's clean-up drops the uses its library no longer has, deleting
+  the thumbnail when no one is left, and so does deleting a profile. They are
+  not in `thumbnails/`, which a version before profiles cleans of whatever its
+  own library doesn't list; ones made there before are moved in once, and new
+  ones are made there while the index can't be used. They are numbered at
+  random, so that after the cache is cleared none takes the name another
+  profile's library still has for another video. The
+  frames where a video was left off stay in each profile's `thumbnails/`.
+- In a preview script, `profiles Sam Bea* Kai` makes profiles on disk (`*`
+  gives a PIN), `who`, `profile-form` and `plex-home` show their screens,
+  `add-profile` adds one as Settings does, and `open-profile INDEX` (or `who`)
+  switches as the main loop does.
 
 ### Keyboards, gamepads and typing
 

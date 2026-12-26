@@ -6,7 +6,7 @@
   const $ = (id) => document.getElementById(id);
   const el = {
     conn: $('conn'), connText: $('conn-text'),
-    idle: $('idle'), player: $('player'),
+    idle: $('idle'), idleHint: $('idle-hint'), player: $('player'),
     picture: $('picture'), format: $('format'), title: $('title'), marker: $('marker'), close: $('close'),
     segments: $('segments'), seekKnob: $('seek-knob'), seek: $('seek'), pos: $('pos'), dur: $('dur'),
     prev: $('prev'), back: $('back'), play: $('play'), iconPlay: $('icon-play'), iconPause: $('icon-pause'),
@@ -116,6 +116,9 @@
     const open = isOpen();
     el.idle.hidden = open;
     el.player.hidden = !open;
+    el.idleHint.textContent = details.choosing_profile
+      ? t('remote-choose-profile', 'Choose who’s watching in the headset.')
+      : t('remote-nothing-hint', 'Start a video in the headset to control it here.');
     if (!open) { closeSheet(); return; }
 
     el.title.textContent = s.title || s.location;

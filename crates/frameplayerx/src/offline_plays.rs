@@ -7,25 +7,32 @@ use fp_library::{Library, MediaId, OfflinePlay};
 use fp_sources::{Error, Source, SourceKind, WatchEvent, WatchKind};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 /// How often servers are tried while they have something to hear.
 const EVERY: Duration = Duration::from_secs(60);
 
-/// Tells the servers from now on, on a thread of its own.
-pub fn start(library: Library, opener: Arc<Opener>) {
+/// Tells the servers on a thread of its own, until what it returns is
+/// dropped: it then lets go of `library` at once, as its profile may be
+/// deleted, and Windows deletes no open file.
+pub fn start(library: Library, opener: Arc<Opener>) -> Sender<()> {
+    let (going_on, stopped) = channel();
     let spawned = std::thread::Builder::new()
         .name("fp-offline-plays".into())
         .spawn(move || {
             let mut failed = HashMap::new();
             loop {
                 tell(&library, &opener, &mut failed);
-                std::thread::sleep(EVERY);
+                if stopped.recv_timeout(EVERY) != Err(RecvTimeoutError::Timeout) {
+                    break;
+                }
             }
         });
     if let Err(e) = spawned {
         log::warn!("offline plays won't be sent: {e}");
     }
+    going_on
 }
 
 /// Tells each server what it has to hear, until it fails to take one. Those

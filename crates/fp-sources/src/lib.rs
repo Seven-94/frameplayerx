@@ -68,7 +68,7 @@ pub use catalog::{
 pub use config::{
     CardRef, Credentials, DlnaConfig, FeedConfig, HttpConfig, LibraryConfig, LocalConfig,
     MediaBrowserConfig, NfsConfig, PlexConfig, SftpConfig, SmbConfig, SourceConfig, SourceKind,
-    default_config_path, load_configs, save_configs,
+    default_config_path, load_configs, save_configs, write_private,
 };
 pub use dlna::{DlnaDevice, DlnaSource, SsdpResponse, discover};
 pub use error::{Error, Result};
@@ -166,6 +166,12 @@ pub trait Source: Send + Sync {
     /// A refreshed configuration to persist; taking it performs no network I/O.
     fn updated_config(&self) -> Option<SourceConfig> {
         None
+    }
+
+    /// The picture of the account this source signs in as, on a server that
+    /// keeps one; `None` when it has none.
+    fn account_picture(&self) -> Result<Option<Vec<u8>>> {
+        Ok(None)
     }
 
     /// A picture of this source as an HTTP request: the client allowed to ask

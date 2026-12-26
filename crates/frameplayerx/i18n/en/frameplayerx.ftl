@@ -840,6 +840,60 @@ pin-again = PIN again
 pin-save = Save PIN
 pin-wrong = Wrong PIN
 pin-mismatch = The PINs don't match
+# Short: a tab in Settings.
+settings-profiles = Profiles
+# A title over the profiles, when FramePlayerX starts.
+profiles-who = Who's watching?
+# The first profile, before it is given a name.
+profiles-unnamed = You
+profiles-enter-pin = Enter { $name }'s PIN
+# Short: a button that opens a profile.
+profiles-open = Open
+# A tooltip on the profile's picture in the navigation.
+profiles-switch = Switch profile
+profiles-desc = Each person has their own sources, sign-ins, watch history, downloads and settings. Updates, decoding, the display, sound output, the phone remote and casting belong to this device, the same for everyone.
+# Under the name of the profile being used.
+profiles-open-now = In use
+profiles-has-pin = Locked with a PIN
+# Short: a button.
+profiles-edit = Change
+profiles-edit-title = Change { $name }
+# Short: a button.
+profiles-delete = Delete
+# Short: the button, pressed once.
+profiles-delete-confirm = Delete it?
+profiles-delete-desc = Deletes its sources, watch history, settings and downloads
+profiles-delete-title = Delete { $name }
+# Short: a button and a title.
+profiles-add = Add profile
+profiles-your-name = Your name
+profiles-your-name-desc = Your own profile, with everything set up so far.
+profiles-name = Name
+profiles-colour = Colour
+profiles-picture = Picture
+profiles-picture-desc = One of these, or the picture of your account on a media server.
+# A chip: use the account picture from a media server source.
+profiles-picture-from = From { $name }
+profiles-picture-none = { $name } has no picture for your account
+profiles-picture-failed = Couldn't get your picture from { $name }: { $error }
+profiles-pin-desc = 4 to 8 digits, asked for before this profile opens. It keeps people out but encrypts nothing.
+profiles-pin-remove = Remove the PIN
+profiles-unlock-to-edit = Enter { $name }'s PIN to change this profile.
+profiles-unlock-to-delete = Enter { $name }'s PIN to delete this profile with its sources, watch history, settings and downloads.
+# A heading over the open profile's sources, which the new one can start with.
+profiles-copy = Sources to start with
+profiles-copy-desc = File shares come with their saved password. Plex is added again in the new profile.
+profiles-copy-signs-in = Signs in again, as the new person
+profiles-saved = { $name } saved
+profiles-added = { $name } added
+profiles-deleted = { $name } deleted
+profiles-error-save = Couldn't save the profile: { $error }
+profiles-error-delete = Couldn't delete the profile: { $error }
+# Over "Who's watching?", when the library of the profile picked is damaged.
+profiles-error-open = Couldn't open { $name }: { $error }
+profiles-sign-in = Sign in to { $name } to use it in your profile
+# On the phone remote, while the headset shows "Who's watching?".
+remote-choose-profile = Choose who's watching in the headset.
 # A heading: the kind of source.
 source-type = Type
 source-name = Name
@@ -1963,6 +2017,12 @@ plex-link-desc = Get a code, then enter it at plex.tv/link on your phone or comp
 plex-link-waiting = On your phone or computer, visit this address and enter the code:
 plex-link-expired = This code has expired. Get another code and try again.
 plex-server-select = Choose a server
+# A heading and a row: which member of the Plex account's Plex Home the source signs in as.
+plex-home-user = Plex Home user
+plex-home-user-desc = The source signs in as this person: their servers, watch history and limits.
+plex-home-pin = { $name }'s Plex PIN
+# Short: a button.
+plex-home-switch = Switch
 plex-server-owned = Your server
 plex-server-shared = Shared with you
 plex-no-servers = No accessible servers were found.

@@ -441,7 +441,7 @@ impl FeedLibrary {
                 _ => '_',
             })
             .collect();
-        fp_core::dirs::cache_dir()
+        fp_core::dirs::own_cache_dir()
             .join("feeds")
             .join(format!("{name}.json"))
     }

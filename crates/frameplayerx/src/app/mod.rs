@@ -8,6 +8,7 @@ mod downloads;
 mod frame;
 mod input;
 mod plex;
+mod profiles;
 mod remote;
 mod seek_preview;
 mod sources;
@@ -16,12 +17,13 @@ mod tasks;
 mod typing;
 
 use frame::{escape, key};
+pub use profiles::{Handover, ProfileChange};
 use tasks::Job;
 
 use crate::hands_free;
 use crate::jobs::Jobs;
 use crate::playback::{self, OpenRequest, Opened, Playback};
-use crate::services::Services;
+use crate::services::{Mode, Services};
 use crate::settings::{
     ADJUST_BESIDE_DEG, BAR_DOWN_DEG, PERF_DISTANCE, SCREEN_HEIGHT_MAX, SCREEN_WIDTH, Settings,
     UI_SCALES, straight_down,
@@ -374,6 +376,8 @@ pub struct App {
     remote_details_at: Instant,
     /// The open video's picture for the web remote, by its location.
     remote_picture: Option<(String, Option<std::path::PathBuf>)>,
+    /// Update checks and downloads, which go on when the profile changes.
+    update_jobs: Jobs<Job>,
     update: Option<fp_updater::Update>,
     /// Counts update checks, so a check for a channel the user has since
     /// left is dropped.
@@ -399,6 +403,13 @@ pub struct App {
     downloads_seen: u64,
     quit: bool,
     restart: bool,
+    /// A profile to open, or "Who's watching?", for the main loop.
+    profile_change: Option<ProfileChange>,
+    /// Casts that came while "Who's watching?" showed, for the profile
+    /// opened next.
+    held_casts: Vec<fp_remote::CastEvent>,
+    /// The video FramePlayerX was started with, waiting like them.
+    held_open: Option<OpenRequest>,
 }
 
 /// A held thumbstick moving along the seek bar.
@@ -508,19 +519,36 @@ fn floating_panel(px: [u32; 2], width_m: f32, ppp: f32) -> Panel {
 
 impl App {
     pub fn new(settings: Settings, library: Library) -> App {
-        App::build(settings, library, false)
+        App::build(settings, library, Mode::Open, None)
+    }
+
+    /// The open profile's app, going on from `handover`.
+    pub fn handed(settings: Settings, library: Library, handover: Handover) -> App {
+        App::build(settings, library, Mode::Open, Some(handover))
     }
 
     /// Only the page asking to update FramePlayerX, for a library this
     /// version can't use ([`fp_library::Error::TooNew`]).
-    pub fn outdated(settings: Settings) -> fp_library::Result<App> {
-        Ok(App::build(settings, Library::open_in_memory()?, true))
+    pub fn outdated(settings: Settings, handover: Option<Handover>) -> fp_library::Result<App> {
+        Ok(App::build(
+            settings,
+            Library::open_in_memory()?,
+            Mode::Outdated,
+            handover,
+        ))
     }
 
-    fn build(settings: Settings, library: Library, outdated: bool) -> App {
+    fn build(
+        settings: Settings,
+        library: Library,
+        mode: Mode,
+        mut handover: Option<Handover>,
+    ) -> App {
         crate::i18n::set_language(&settings.interface_language());
         crate::clock::set_24_hour(settings.clock_24_hour);
-        let services = Services::new(&settings, library, outdated);
+        let outdated = mode == Mode::Outdated;
+        let remote = handover.as_mut().map(|h| std::mem::take(&mut h.remote));
+        let services = Services::new(&settings, library, mode, remote);
         let thumbs = ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone(), 3);
         let skip_thumbs =
             ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone(), 1);
@@ -559,6 +587,9 @@ impl App {
             services,
             ui: UiState {
                 outdated,
+                who: (mode == Mode::Who).then(Default::default),
+                profiles: crate::profiles::list(),
+                profile: crate::profiles::current(),
                 ..UiState::default()
             },
             thumbs,
@@ -636,6 +667,7 @@ impl App {
             last_status: None,
             remote_details_at: Instant::now(),
             remote_picture: None,
+            update_jobs: Jobs::new(),
             update: None,
             update_check: 0,
             start_check: None,
@@ -653,22 +685,46 @@ impl App {
             feed_ratings: Arc::default(),
             quit: false,
             restart: false,
+            profile_change: None,
+            held_casts: Vec::new(),
+            held_open: None,
         };
         app.offsets = app.settings.panel_offsets;
         app.apply_ui_scale();
-        if outdated {
-            app.check_updates();
-            return app;
+        if let Some(h) = handover {
+            app.take_over(h);
         }
+        // One under way or done goes on from the profile before.
+        let check = matches!(
+            app.ui.update,
+            UpdateStatus::Unknown | UpdateStatus::Failed(_)
+        );
+        match mode {
+            Mode::Who => return app,
+            Mode::Outdated => {
+                if check {
+                    app.check_updates();
+                }
+                return app;
+            }
+            Mode::Open => {}
+        }
+        // What is the headset's is done by the first profile opened.
+        static STARTED: AtomicBool = AtomicBool::new(false);
+        let first = !STARTED.swap(true, std::sync::atomic::Ordering::Relaxed);
         app.refresh_subtitle_account();
         app.maintain_subtitle_downloads();
-        app.clear_old_updates();
-        app.check_last_run();
+        if first {
+            app.clear_old_updates();
+            app.check_last_run();
+        }
         app.scan_libraries(|_| true, false, false);
         app.connect_devices();
-        if app.settings.check_updates && fp_updater::RELEASE_PUBLIC_KEY.is_some() {
+        if check && app.settings.check_updates && fp_updater::RELEASE_PUBLIC_KEY.is_some() {
             app.check_updates();
-            app.start_check = Some(app.update_check);
+            if first {
+                app.start_check = Some(app.update_check);
+            }
         }
         app
     }
@@ -707,9 +763,14 @@ impl App {
         self.ui.about = about;
     }
 
-    /// Opens a location (path or URL) as if picked in the UI.
+    /// Opens a location (path or URL) as if picked in the UI, once a profile
+    /// is open.
     pub fn open(&mut self, req: OpenRequest) {
-        self.apply(Action::Open(req));
+        if self.ui.who.is_some() {
+            self.held_open = Some(req);
+        } else {
+            self.apply(Action::Open(req));
+        }
     }
 
     /// One line about the open video and the UI, for the preview harness.
@@ -851,7 +912,12 @@ impl App {
     /// Writes the settings. A failure is shown once and tried again every
     /// [`SETTINGS_RETRY`] until it works.
     fn save_settings(&mut self) {
-        match self.settings.save(&Settings::path()) {
+        // "Who's watching?" is nobody's: what changes there lasts until a
+        // profile opens.
+        if self.ui.who.is_some() {
+            return;
+        }
+        match self.settings.save_open() {
             Ok(()) => self.unsaved_since = None,
             Err(e) => {
                 if self.unsaved_since.is_none() {
@@ -867,6 +933,8 @@ impl App {
     fn remote_events(&mut self) {
         for ev in self.services.remote_events() {
             match ev {
+                // Nothing plays before someone is picked.
+                fp_remote::RemoteEvent::Command(_) if self.ui.who.is_some() => {}
                 fp_remote::RemoteEvent::Command(c) => self.player_command(c),
                 fp_remote::RemoteEvent::Cast(c) => self.cast_event(c),
                 fp_remote::RemoteEvent::Text(t) => {
@@ -998,20 +1066,44 @@ impl App {
     }
 
     pub fn shutdown(mut self) {
+        self.finish();
+        Self::wait(self.services);
+    }
+
+    /// Shuts down for another profile's app. What has to be waited for, a
+    /// server or a read that doesn't answer, is on a thread of its own, as
+    /// the frames go on.
+    pub fn leave(mut self) {
+        self.finish();
+        let services = self.services;
+        let spawned = std::thread::Builder::new()
+            .name("fp-leave".into())
+            .spawn(move || Self::wait(services));
+        if let Err(e) = spawned {
+            log::warn!("the profile before closed on the frame loop: {e}");
+        }
+    }
+
+    /// Ends and saves all that needs the open profile's folders.
+    fn finish(&mut self) {
         self.cancel_folder_play_all();
         self.close_subtitle_search();
-        // Cut short the thumbnail being made, so stopping the worker below
-        // does not wait for it.
+        // Cut short the thumbnail being made, so stopping the worker
+        // doesn't wait for it.
         self.services.set_worker_busy(true);
         if let Some(p) = self.playback.take() {
             p.close(&self.services.library);
         }
-        self.services.watch.flush(Duration::from_secs(3));
         self.sync_settings();
         if let Some(r) = self.services.remote.take() {
             r.stop();
         }
-        if let Some(w) = self.services.worker.take() {
+        self.services.stop_background();
+    }
+
+    fn wait(mut services: Services) {
+        services.watch.flush(Duration::from_secs(3));
+        if let Some(w) = services.worker.take() {
             w.stop();
         }
     }

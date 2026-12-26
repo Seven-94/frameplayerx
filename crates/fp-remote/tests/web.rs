@@ -327,6 +327,7 @@ fn details_and_the_picture_reach_the_page() {
         loop_video: false,
         autoplay: true,
         loop_playlist: true,
+        choosing_profile: false,
     });
     let s = http(addr, "GET", "/api/status", &h, b"").json();
     let d = &s["details"];

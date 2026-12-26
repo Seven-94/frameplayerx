@@ -24,7 +24,7 @@ const APP_WAITS: Duration = Duration::from_secs(8);
 #[derive(Default)]
 pub(super) struct Cast {
     /// Its [`CastMedia::id`].
-    id: u64,
+    pub(super) id: u64,
     /// The video opening now is that one.
     pub(super) opening: bool,
     failed: bool,
@@ -47,6 +47,9 @@ impl Cast {
 
 impl App {
     pub(super) fn cast_event(&mut self, event: CastEvent) {
+        let Some(event) = self.hold_cast(event) else {
+            return;
+        };
         match event {
             CastEvent::Open(media) => self.play_cast(&media),
             CastEvent::Ask { media, address } => {

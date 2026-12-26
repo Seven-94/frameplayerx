@@ -26,7 +26,10 @@ impl App {
         self.remote_details_at = Instant::now();
         let Some(p) = &self.playback else {
             self.remote_picture = None;
-            remote.publish_details(&RemoteDetails::default());
+            remote.publish_details(&RemoteDetails {
+                choosing_profile: self.ui.who.is_some(),
+                ..RemoteDetails::default()
+            });
             return;
         };
         // Once a video: it asks the library.
@@ -96,6 +99,7 @@ impl App {
             loop_video: self.settings.loop_video,
             autoplay: self.settings.autoplay,
             loop_playlist: self.settings.loop_playlist,
+            choosing_profile: false,
         });
     }
 }

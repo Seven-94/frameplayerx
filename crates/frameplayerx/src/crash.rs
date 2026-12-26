@@ -69,12 +69,30 @@ impl Private {
         settings: &crate::settings::Settings,
     ) -> Private {
         let mut p = Private::default();
-        for (title, location) in library.names().unwrap_or_default() {
-            p.videos.push(title);
-            p.videos.push(location);
+        p.add(library.names().unwrap_or_default(), sources, settings);
+        if let Some(home) = fp_core::dirs::home() {
+            let path = home.to_string_lossy().into_owned();
+            p.local.push(fp_core::local::normal(&path).into_owned());
+            p.local.push(path);
+        }
+        p
+    }
+
+    fn add(
+        &mut self,
+        videos: Vec<(String, String)>,
+        sources: &[fp_sources::SourceConfig],
+        settings: &crate::settings::Settings,
+    ) {
+        for (title, location) in videos {
+            self.videos.push(title);
+            self.videos.push(location);
         }
         for s in sources {
-            leaves(&serde_json::to_value(s).unwrap_or_default(), &mut p.servers);
+            leaves(
+                &serde_json::to_value(s).unwrap_or_default(),
+                &mut self.servers,
+            );
         }
         leaves(
             &serde_json::to_value((
@@ -83,14 +101,31 @@ impl Private {
                 &settings.cast_devices,
             ))
             .unwrap_or_default(),
-            &mut p.local,
+            &mut self.local,
         );
-        if let Some(home) = fp_core::dirs::home() {
-            let path = home.to_string_lossy().into_owned();
-            p.local.push(fp_core::local::normal(&path).into_owned());
-            p.local.push(path);
+    }
+
+    /// Adds the names of the profiles besides `open`: they all write to the
+    /// same log, and whoever reads or sends a report isn't to learn what the
+    /// others watch. Reads their files, so not on the frame loop.
+    pub fn add_other_profiles(&mut self, open: Option<&str>) {
+        use fp_core::dirs;
+        for id in crate::profiles::ids() {
+            let id = id.as_deref();
+            if id == open {
+                continue;
+            }
+            let config = dirs::profile_dir(dirs::config_dir(), id);
+            let videos = fp_library::names_in(&dirs::profile_dir(dirs::data_dir(), id))
+                .unwrap_or_else(|e| {
+                    log::warn!("names in another profile's library: {e}");
+                    Vec::new()
+                });
+            let sources =
+                fp_sources::load_configs(&config.join("sources.json")).unwrap_or_default();
+            let settings = crate::settings::Settings::load(&config.join("settings.json"));
+            self.add(videos, &sources, &settings);
         }
-        p
     }
 }
 

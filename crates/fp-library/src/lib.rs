@@ -31,6 +31,7 @@ mod query;
 mod record;
 mod scan;
 mod schema;
+mod shared_thumbnails;
 mod user_subtitles;
 mod worker;
 
@@ -40,7 +41,7 @@ pub use follow::Earlier;
 pub use image::RgbaImage;
 pub use library::{
     Hidden, Library, MediaUpsert, PlaybackUpdate, SourceDetails, UpsertOutcome, UpsertStatus,
-    WATCHED_FRACTION, default_db_path,
+    WATCHED_FRACTION, default_db_path, names_in,
 };
 pub use playlist::{Playlist, PlaylistEntry};
 pub use query::{Query, Sort, SortDirection, StereoFilter};
@@ -53,6 +54,7 @@ pub use scan::{
     is_skipped_on_server, script_axis,
 };
 pub use schema::SCHEMA_VERSION;
+pub use shared_thumbnails::{SharedThumbnails, forget_profile as forget_profile_thumbnails};
 pub use user_subtitles::{
     MAX_SUBTITLE_BYTES, MediaAttachmentTarget, NewUserSubtitle, OriginalSubtitleSignature,
     SUBTITLE_SCHEME, StagedSubtitle, SubtitleStore, UserSubtitle,

@@ -332,7 +332,7 @@ pub struct SubtitleStore {
 
 impl Default for SubtitleStore {
     fn default() -> Self {
-        Self::new(fp_core::dirs::data_dir().join("subtitles"))
+        Self::new(fp_core::dirs::own_data_dir().join("subtitles"))
     }
 }
 

@@ -1,0 +1,515 @@
+//! Opening, switching, adding and deleting profiles. The main loop builds
+//! the next app for the profile asked for ([`App::take_profile_change`]):
+//! nothing of one profile's lives on in another's.
+
+use super::*;
+use crate::profiles::{self, Profile};
+use ui::profiles::{PictureChoice, ProfileForm};
+
+/// What the main loop is asked to open next.
+pub enum ProfileChange {
+    Open(Box<Profile>),
+    /// "Who's watching?", with no profile open.
+    Who,
+}
+
+/// What goes on from one app to the next: the headset's, not a profile's.
+pub struct Handover {
+    /// The phone remote, script players' API and casting, with why they
+    /// couldn't start.
+    pub(super) remote: (Option<fp_remote::RemoteHub>, Option<String>),
+    evdev: Option<crate::evdev::EvdevReader>,
+    about: Vec<(String, String)>,
+    /// Casts that came while "Who's watching?" showed, and the question
+    /// about a new device that wasn't answered.
+    casts: Vec<fp_remote::CastEvent>,
+    /// The video last cast: the remote goes on asking how it is.
+    cast_id: u64,
+    /// The video FramePlayerX was started with, while nobody was picked.
+    open: Option<OpenRequest>,
+    updates: Updates,
+    /// Where the panels and the surroundings are in the room: they stay
+    /// there, rather than coming to where the head points to switch.
+    anchor: Option<Mat4>,
+    surroundings: Option<(Vec3, Quat)>,
+}
+
+/// What is known of a newer version, and its download.
+struct Updates {
+    status: UpdateStatus,
+    found: Option<fp_updater::Update>,
+    jobs: Jobs<Job>,
+    check: u64,
+    start_check: Option<u64>,
+    notice: Option<String>,
+}
+
+impl App {
+    /// "Who's watching?" alone: no profile is open, and no source or
+    /// library either. `handover` is from the app before, if any.
+    pub fn who_is_watching(
+        settings: Settings,
+        handover: Option<Handover>,
+    ) -> fp_library::Result<App> {
+        Ok(App::build(
+            settings,
+            Library::open_in_memory()?,
+            Mode::Who,
+            handover,
+        ))
+    }
+
+    pub fn take_profile_change(&mut self) -> Option<ProfileChange> {
+        self.profile_change.take()
+    }
+
+    /// Takes what the next app goes on with, before this one shuts down.
+    pub fn hand_over(&mut self) -> Handover {
+        let mut casts = std::mem::take(&mut self.held_casts);
+        if let Some(ask) = self.ui.cast_ask.take()
+            && let Ok(address) = ask.address.parse()
+        {
+            casts.push(fp_remote::CastEvent::Ask {
+                media: ask.media,
+                address,
+            });
+        }
+        Handover {
+            remote: (
+                self.services.remote.take(),
+                self.services.remote_error.take(),
+            ),
+            evdev: self.evdev.take(),
+            about: std::mem::take(&mut self.ui.about),
+            casts,
+            cast_id: self.cast.id,
+            open: self.held_open.take(),
+            updates: Updates {
+                status: std::mem::take(&mut self.ui.update),
+                found: self.update.take(),
+                jobs: std::mem::take(&mut self.update_jobs),
+                check: self.update_check,
+                start_check: self.start_check,
+                notice: self.update_notice.take(),
+            },
+            anchor: self.anchor,
+            surroundings: self.surroundings,
+        }
+    }
+
+    /// Goes on with what the app before it handed over, but the remote,
+    /// which [`Services::new`] took.
+    pub(super) fn take_over(&mut self, h: Handover) {
+        if h.anchor.is_some() {
+            self.anchor = h.anchor;
+            self.surroundings = h.surroundings;
+            self.reanchor = false;
+        }
+        if let Some(e) = h.evdev {
+            self.ui.km_status = e.status();
+            self.evdev = Some(e);
+        }
+        self.ui.about = h.about;
+        self.ui.update = h.updates.status;
+        self.update = h.updates.found;
+        self.update_jobs = h.updates.jobs;
+        self.update_check = h.updates.check;
+        self.start_check = h.updates.start_check;
+        self.update_notice = h.updates.notice;
+        self.cast.id = h.cast_id;
+        if let Some(req) = h.open {
+            self.open(req);
+        }
+        for c in h.casts {
+            self.cast_event(c);
+        }
+    }
+
+    /// Frees what this app's panels hold in `renderer`.
+    pub fn release_panels(&mut self, renderer: &mut Renderer) {
+        let panels = self
+            .panels
+            .iter_mut()
+            .chain(&mut self.scroll_strips)
+            .chain([&mut self.subs, &mut self.perf]);
+        for p in panels {
+            if let Some(id) = p.id.take() {
+                renderer.destroy_panel(id);
+            }
+        }
+        self.release_seek_preview(renderer);
+    }
+
+    pub(super) fn open_profile(&mut self, index: usize, pin: String) {
+        let Some(p) = self.ui.profiles.get(index).cloned() else {
+            return;
+        };
+        if let Some(hash) = &p.pin
+            && !crate::pin::verify(hash, &pin)
+        {
+            if let Some(w) = self.ui.who.as_mut() {
+                w.wrong = true;
+                w.pin.clear();
+            }
+            self.panels[MAIN].request_repaint();
+            return;
+        }
+        self.profile_change = Some(ProfileChange::Open(Box::new(p)));
+    }
+
+    /// "Who's watching?" again, as profile `p`'s library doesn't open.
+    pub fn profile_unopened(&mut self, p: &Profile, error: &fp_library::Error) {
+        self.ui.long_toast(tr!(
+            "profiles-error-open",
+            name = ui::profiles::name(p),
+            error = error.to_string()
+        ));
+    }
+
+    pub(super) fn switch_profile(&mut self) {
+        if self.playback.is_none() {
+            self.profile_change = Some(ProfileChange::Who);
+        }
+    }
+
+    pub(super) fn save_profile(&mut self, f: ProfileForm) {
+        let result = match f.editing.and_then(|i| self.ui.profiles.get(i).cloned()) {
+            Some(p) => self.change_profile(p, &f),
+            None => self.add_profile(&f),
+        };
+        match result {
+            Ok(toast) => self.ui.toast(toast),
+            Err(e) => {
+                log::warn!("saving a profile: {e}");
+                self.ui.toast(tr!("profiles-error-save", error = e));
+            }
+        }
+        self.ui.profiles = profiles::list();
+        self.ui.profile = profiles::current();
+        self.panels[MAIN].request_repaint();
+    }
+
+    fn change_profile(&mut self, mut p: Profile, f: &ProfileForm) -> Result<String, String> {
+        // Settings › Profiles doesn't offer it.
+        if !profiles::may_change(&self.ui.profile, &p) {
+            return Err("the first profile is changed only from itself".into());
+        }
+        p.name = f.name.trim().chars().take(profiles::NAME_MAX).collect();
+        p.colour = f.colour % profiles::COLOURS;
+        if f.remove_pin {
+            p.pin = None;
+        } else if !f.pin.is_empty() {
+            p.pin = Some(crate::pin::hash(&f.pin));
+        }
+        match &f.picture {
+            PictureChoice::Keep => {}
+            PictureChoice::Initial => p.set_icon(None),
+            PictureChoice::Icon(i) => p.set_icon(Some(i)),
+            PictureChoice::Server(source) => {
+                let fetched = self
+                    .ui
+                    .account_pictures
+                    .iter()
+                    .find(|a| &a.source == source);
+                match fetched.and_then(|a| std::fs::read(&a.path).ok()) {
+                    Some(image) => {
+                        p.set_picture(&image, source).map_err(|e| e.to_string())?;
+                    }
+                    None => self.fetch_picture(&p, source),
+                }
+            }
+        }
+        p.save().map_err(|e| e.to_string())?;
+        Ok(tr!("profiles-saved", name = p.name.as_str()))
+    }
+
+    /// Makes source `source`'s account picture profile `p`'s, once it
+    /// comes.
+    fn fetch_picture(&mut self, p: &Profile, source: &str) {
+        let Some(src) = self.services.opener.source(source) else {
+            return;
+        };
+        let (profile, source) = (p.id.clone(), source.to_string());
+        self.jobs.spawn("profile-picture", move || {
+            let name = src.name().to_string();
+            let result = src.account_picture().map_err(|e| ui::errors::source(&e));
+            Job::ProfilePicture {
+                profile,
+                source,
+                name,
+                result,
+            }
+        });
+    }
+
+    /// Fetches the pictures of the open profile's media server accounts, to
+    /// choose from, into a folder of their own.
+    pub(super) fn account_pictures(&mut self) {
+        self.ui.account_pictures.clear();
+        let folder = fp_core::dirs::own_cache_dir().join("account-pictures");
+        let _ = std::fs::remove_dir_all(&folder);
+        for c in self
+            .services
+            .source_configs
+            .iter()
+            .filter(|c| profiles::has_account_picture(c))
+        {
+            let Some(src) = self.services.opener.source(c.id()) else {
+                continue;
+            };
+            let folder = folder.join(c.id().replace(|ch: char| !ch.is_ascii_alphanumeric(), "_"));
+            self.jobs.spawn("account-picture", move || {
+                let picture = src
+                    .account_picture()
+                    .inspect_err(|e| log::info!("no account picture from {}: {e}", src.name()))
+                    .ok()
+                    .flatten()
+                    .and_then(|image| profiles::write_picture(&folder, &image).ok().flatten())
+                    .map(|file| ui::profiles::AccountPicture {
+                        source: src.id().to_string(),
+                        name: src.name().to_string(),
+                        path: folder.join(file),
+                    });
+                Job::AccountPicture(picture)
+            });
+        }
+    }
+
+    pub(super) fn account_picture(&mut self, picture: Option<ui::profiles::AccountPicture>) {
+        if let Some(p) = picture
+            && self.ui.profile_form.is_some()
+        {
+            self.ui.account_pictures.push(p);
+            self.panels[MAIN].request_repaint();
+        }
+    }
+
+    pub(super) fn profile_picture(
+        &mut self,
+        profile: Option<String>,
+        source: &str,
+        name: &str,
+        result: Result<Option<Vec<u8>>, String>,
+    ) {
+        let Some(mut p) = profiles::list().into_iter().find(|p| p.id == profile) else {
+            return;
+        };
+        let told = match result {
+            Ok(Some(image)) => match p.set_picture(&image, source).and_then(|set| {
+                p.save()?;
+                Ok(set)
+            }) {
+                Ok(true) => None,
+                Ok(false) => Some(tr!("profiles-picture-none", name = name)),
+                Err(e) => Some(tr!(
+                    "profiles-picture-failed",
+                    name = name,
+                    error = e.to_string()
+                )),
+            },
+            Ok(None) => Some(tr!("profiles-picture-none", name = name)),
+            Err(e) => Some(tr!("profiles-picture-failed", name = name, error = e)),
+        };
+        if let Some(t) = told {
+            self.ui.toast(t);
+        }
+        self.ui.profiles = profiles::list();
+        self.ui.profile = profiles::current();
+        self.panels[MAIN].request_repaint();
+    }
+
+    fn add_profile(&mut self, f: &ProfileForm) -> Result<String, String> {
+        let first = self.ui.profiles.first().cloned().unwrap_or_default();
+        if first.name.is_empty() && !f.first_name.trim().is_empty() {
+            let mut named = first;
+            named.name = f
+                .first_name
+                .trim()
+                .chars()
+                .take(profiles::NAME_MAX)
+                .collect();
+            named.save().map_err(|e| e.to_string())?;
+        }
+        let mut p = profiles::create(&f.name, f.colour).map_err(|e| e.to_string())?;
+        if !f.pin.is_empty() {
+            p.pin = Some(crate::pin::hash(&f.pin));
+        }
+        if let PictureChoice::Icon(i) = &f.picture {
+            p.icon = Some(i.clone());
+        }
+        p.save().map_err(|e| e.to_string())?;
+        let sources: Vec<_> = self
+            .services
+            .source_configs
+            .iter()
+            .filter(|c| f.copy.contains(c.id()) && profiles::copyable(c))
+            .map(profiles::copy_for_another)
+            .collect();
+        profiles::start(&p, &sources, &self.settings)?;
+        log::info!("profile added, with {} sources", sources.len());
+        Ok(tr!("profiles-added", name = p.name.as_str()))
+    }
+
+    pub(super) fn delete_profile(&mut self, id: &str, pin: &str) {
+        let Some(p) = self
+            .ui
+            .profiles
+            .iter()
+            .find(|p| p.id.as_deref() == Some(id))
+            .filter(|p| p.id != self.ui.profile.id)
+            .cloned()
+        else {
+            return;
+        };
+        self.panels[MAIN].request_repaint();
+        if profiles::asks_pin(&self.ui.profile, &p)
+            && !p.pin.as_deref().is_some_and(|h| crate::pin::verify(h, pin))
+        {
+            if let Some(f) = self.ui.profile_form.as_mut() {
+                f.wrong = true;
+                f.unlock.clear();
+            }
+            return;
+        }
+        self.ui.profile_form = None;
+        match profiles::delete(id) {
+            Ok(()) => {
+                log::info!("profile deleted");
+                self.ui
+                    .toast(tr!("profiles-deleted", name = p.name.as_str()));
+                self.jobs.spawn("profile-delete", || {
+                    profiles::clear_deleted();
+                    Job::Done
+                });
+            }
+            Err(e) => {
+                log::warn!("deleting a profile: {e}");
+                self.ui
+                    .toast(tr!("profiles-error-delete", error = e.to_string()));
+            }
+        }
+        self.ui.profiles = profiles::list();
+    }
+
+    /// A cast that comes while nobody's profile is open waits for one.
+    pub(super) fn hold_cast(
+        &mut self,
+        event: fp_remote::CastEvent,
+    ) -> Option<fp_remote::CastEvent> {
+        if self.ui.who.is_none() {
+            return Some(event);
+        }
+        self.held_casts.push(event);
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A PIN and another one.
+    fn pins() -> (String, String) {
+        let n = std::process::id() % 10_000;
+        (format!("{n:04}"), format!("{:04}", (n + 1) % 10_000))
+    }
+
+    #[test]
+    fn a_profile_with_a_pin_opens_only_with_it() {
+        let mut app = App::new(Settings::default(), Library::open_in_memory().unwrap());
+        let (pin, wrong) = pins();
+        let mut bea = Profile::default();
+        bea.id = Some("a1b2c3d4".into());
+        bea.pin = Some(crate::pin::hash(&pin));
+        app.ui.profiles = vec![Profile::default(), bea];
+        app.ui.who = Some(Default::default());
+        app.apply(Action::OpenProfile {
+            index: 1,
+            pin: wrong,
+        });
+        assert!(app.take_profile_change().is_none());
+        assert!(app.ui.who.as_ref().is_some_and(|w| w.wrong));
+        app.apply(Action::OpenProfile { index: 1, pin });
+        assert!(matches!(
+            app.take_profile_change(),
+            Some(ProfileChange::Open(p)) if p.id.as_deref() == Some("a1b2c3d4")
+        ));
+        app.apply(Action::OpenProfile {
+            index: 0,
+            pin: String::new(),
+        });
+        assert!(matches!(
+            app.take_profile_change(),
+            Some(ProfileChange::Open(p)) if p.is_first()
+        ));
+        app.apply(Action::SwitchProfile);
+        assert!(matches!(
+            app.take_profile_change(),
+            Some(ProfileChange::Who)
+        ));
+    }
+
+    #[test]
+    fn deleting_someone_s_profile_takes_their_pin() {
+        let mut app = App::new(Settings::default(), Library::open_in_memory().unwrap());
+        let (pin, wrong) = pins();
+        let mut kai = Profile::default();
+        kai.id = Some("0a0b0c0d".into());
+        let mut bea = Profile::default();
+        bea.id = Some("a1b2c3d4".into());
+        bea.pin = Some(crate::pin::hash(&pin));
+        app.ui.profile = kai.clone();
+        app.ui.profiles = vec![Profile::default(), bea, kai];
+        app.ui.profile_form = Some(ProfileForm {
+            deleting: true,
+            unlock: wrong.clone(),
+            ..ProfileForm::default()
+        });
+        app.apply(Action::DeleteProfile {
+            id: "a1b2c3d4".into(),
+            pin: wrong,
+        });
+        let form = app.ui.profile_form.as_ref().expect("asked again");
+        assert!(form.wrong && form.unlock.is_empty());
+        assert_eq!(app.ui.profiles.len(), 3);
+        assert!(app.ui.current_toast().is_none());
+    }
+
+    #[test]
+    fn what_the_headset_was_at_goes_on_after_a_switch() {
+        let mut app = App::new(Settings::default(), Library::open_in_memory().unwrap());
+        app.ui.update = UpdateStatus::Installed {
+            version: "9.9.9".into(),
+        };
+        app.cast.id = 7;
+        let mut who = App::who_is_watching(Settings::default(), Some(app.hand_over())).unwrap();
+        who.open(OpenRequest {
+            location: "/films/a.mp4".into(),
+            ..Default::default()
+        });
+        assert!(who.ui.opening.is_none(), "nobody is watching yet");
+        assert_eq!(who.cast.id, 7);
+        let handover = who.hand_over();
+        assert!(handover.open.is_some());
+        let next = App::handed(
+            Settings::default(),
+            Library::open_in_memory().unwrap(),
+            handover,
+        );
+        assert!(next.ui.opening.is_some(), "it opens for whoever was picked");
+        assert_eq!(next.cast.id, 7);
+        assert!(matches!(next.ui.update, UpdateStatus::Installed { .. }));
+    }
+
+    #[test]
+    fn the_panels_stay_where_they_were_on_a_switch() {
+        let mut app = App::new(Settings::default(), Library::open_in_memory().unwrap());
+        let placed = Mat4::from_translation(Vec3::new(0.5, 1.6, -0.2));
+        app.anchor = Some(placed);
+        app.surroundings = Some((Vec3::new(0.5, 1.6, -0.2), Quat::IDENTITY));
+        app.reanchor = false;
+        let next = App::who_is_watching(Settings::default(), Some(app.hand_over())).unwrap();
+        assert_eq!(next.anchor, Some(placed));
+        assert!(!next.reanchor, "not placed again where the head points");
+    }
+}

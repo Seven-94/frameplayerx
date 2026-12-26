@@ -35,6 +35,8 @@ pub struct RemoteDetails {
     pub loop_video: bool,
     pub autoplay: bool,
     pub loop_playlist: bool,
+    /// No profile is open: the headset asks who's watching.
+    pub choosing_profile: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
