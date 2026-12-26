@@ -165,7 +165,7 @@ impl App {
             }),
             Action::SavePreset => {
                 if let Some(p) = &self.playback {
-                    let (view, format) = p.preset_parts();
+                    let (view, format) = p.preset_parts(&self.settings);
                     if let Some(name) = self.settings.add_preset(view, format) {
                         self.ui.toast(tr!("toast-preset-saved", name = name));
                     }
@@ -665,9 +665,7 @@ impl App {
     /// Sets the preset after the one the playing video matches, and names it.
     pub(super) fn next_preset(&mut self) {
         let Some(p) = &self.playback else { return };
-        let next = self
-            .settings
-            .next_preset(p.matching_preset(&self.settings.presets));
+        let next = self.settings.next_preset(p.matching_preset(&self.settings));
         match next.and_then(|i| self.apply_preset(i)) {
             Some(name) => self.ui.toast(tr!("toast-preset", name = name)),
             None => self.ui.toast(tr!("toast-no-presets")),

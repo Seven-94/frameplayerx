@@ -1648,13 +1648,7 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
         if v.settings.presets.is_empty() {
             v.state.presets_editing = false;
         }
-        presets_row(
-            ui,
-            &v.settings.presets,
-            pb,
-            &mut v.state.presets_editing,
-            v.actions,
-        );
+        presets_row(ui, v.settings, pb, &mut v.state.presets_editing, v.actions);
         let all = tabs();
         let shown = tabs_shown(
             pb.format,
@@ -1778,12 +1772,13 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
 /// video's, and Edit lists them to rename or delete in place of the page.
 fn presets_row(
     ui: &mut egui::Ui,
-    presets: &[fp_core::view::Preset],
+    settings: &crate::settings::Settings,
     pb: &crate::playback::Playback,
     editing: &mut bool,
     actions: &mut Vec<Action>,
 ) {
-    let matching = pb.matching_preset(presets);
+    let presets = &settings.presets;
+    let matching = pb.matching_preset(settings);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
         ui.label(RichText::new(tr!("adjust-presets")).color(theme::TEXT_2));

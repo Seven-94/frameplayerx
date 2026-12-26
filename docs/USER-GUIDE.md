@@ -1453,7 +1453,10 @@ A preset keeps a set of adjustments to use on any video: the format if you
 picked one, and the Position, VR, Picture, Sound and Passthrough tabs. Presets
 are at the top of the adjust panel.
 
-- **New preset** saves what the playing video has. You can keep up to 8.
+- **New preset** saves what the playing video has. Where the video follows
+  Settings, as for its background, the preset keeps what that is now; only the
+  chroma key and comfort focus go on following Settings, unless you changed
+  them for that video. You can keep up to 8.
 - Press a preset to use it, then **Save for this video** to keep it with the
   video.
 - **Edit** renames or deletes presets.

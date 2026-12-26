@@ -2324,20 +2324,19 @@ impl Playback {
     }
 
     /// What a preset keeps of this video: its adjustments as they are saved
-    /// with it, and the format picked.
-    pub fn preset_parts(&self) -> (ViewSettings, Option<VideoFormat>) {
+    /// with it, those that follow `settings` as they are now, and the format
+    /// picked.
+    pub fn preset_parts(&self, settings: &Settings) -> (ViewSettings, Option<VideoFormat>) {
         (
-            kept_with_video(self.settings, self.format),
+            settings.settled(&kept_with_video(self.settings, self.format)),
             self.picked_format(),
         )
     }
 
-    /// The first of `presets` this video has everything of.
-    pub fn matching_preset(&self, presets: &[fp_core::view::Preset]) -> Option<usize> {
+    /// The preset of `settings` this video has everything of.
+    pub fn matching_preset(&self, settings: &Settings) -> Option<usize> {
         let flat = self.format.projection == format::Projection::Flat;
-        presets
-            .iter()
-            .position(|p| p.matches(&self.settings, self.picked_format(), flat))
+        settings.matching_preset(&self.settings, self.picked_format(), flat)
     }
 
     /// Bookmarks where the video is; false, adding none, when the viewer

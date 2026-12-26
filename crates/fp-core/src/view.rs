@@ -453,9 +453,17 @@ impl Preset {
     }
 
     /// Whether a video showing `current`, with `picked` its picked format
-    /// (none on Automatic), has everything this preset gives it.
-    pub fn matches(&self, current: &ViewSettings, picked: Option<VideoFormat>, flat: bool) -> bool {
-        self.view_for(current, flat) == *current && self.format.is_none_or(|f| picked == Some(f))
+    /// (none on Automatic), has everything this preset gives it, both seen
+    /// through `shown`.
+    pub fn matches(
+        &self,
+        current: &ViewSettings,
+        picked: Option<VideoFormat>,
+        flat: bool,
+        shown: impl Fn(&ViewSettings) -> ViewSettings,
+    ) -> bool {
+        shown(&self.view_for(current, flat)) == shown(current)
+            && self.format.is_none_or(|f| picked == Some(f))
     }
 }
 
@@ -556,9 +564,10 @@ mod tests {
         // A 180° video takes all of it, turn included.
         let vr = preset.view_for(&moved, false);
         assert_eq!(vr, saved);
-        assert!(preset.matches(&vr, Some(sbs), false));
+        let as_is = |v: &ViewSettings| *v;
+        assert!(preset.matches(&vr, Some(sbs), false, as_is));
         assert!(
-            !preset.matches(&vr, None, false),
+            !preset.matches(&vr, None, false, as_is),
             "its format is part of it"
         );
         // A flat screen keeps where it was moved to.
@@ -570,7 +579,7 @@ mod tests {
             format: None,
             ..preset.clone()
         };
-        assert!(automatic.matches(&vr, None, false));
+        assert!(automatic.matches(&vr, None, false, as_is));
         // A preset saved before a field existed reads back with its default.
         let old: Preset = serde_json::from_str(r#"{"name":"Old","view":{"zoom":2.0}}"#).unwrap();
         assert_eq!(
