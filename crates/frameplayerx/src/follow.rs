@@ -42,37 +42,53 @@ pub fn known_by(
         Some(source) if source.as_catalog().is_some() => source.details(&video(location))?.ids,
         _ => Vec::new(),
     };
-    known_by.extend(file_key(opener, source_id, location, stop)?);
+    match file_key(opener, source_id, location, stop) {
+        Ok(key) => known_by.extend(key),
+        // The server's ids still find other copies; opening it reads the
+        // file again.
+        Err(e) if !known_by.is_empty() && !stop.load(Ordering::Relaxed) => {
+            log::debug!("the file of {location}: {e}");
+        }
+        Err(e) => return Err(e),
+    }
     Ok(known_by)
 }
 
 /// Stores what video `id` is known by once it has opened as `entry`, unless
-/// that is known already.
+/// that is known already. Without an entry it keeps its server's ids.
 pub fn note(opener: &Opener, library: &Library, id: MediaId, entry: Option<&Entry>) {
     let Ok(Some(record)) = library.get(id) else {
         return;
     };
-    let ids = entry.map_or(&[][..], |e| &e.ids);
     let size = entry.and_then(|e| e.size).or(record.size);
     let known = library.known_by(id).ok().flatten().unwrap_or_default();
-    let same_size = |key: &String| key_size(key).zip(size).is_none_or(|(a, b)| a == b);
-    if !known.is_empty() && ids.iter().all(|id| known.contains(id)) && known.iter().all(same_size) {
+    let (keys, known_ids): (Vec<&String>, Vec<&String>) =
+        known.iter().partition(|k| key_size(k).is_some());
+    let ids = entry.map_or(known_ids, |e| e.ids.iter().collect());
+    let key = keys
+        .into_iter()
+        .find(|k| key_size(k).zip(size).is_none_or(|(a, b)| a == b));
+    if key.is_some() && ids.iter().all(|id| known.contains(id)) {
         return;
     }
-    let stored = file_key(
+    let file = match file_key(
         opener,
         &record.source_id,
         &record.location,
         &AtomicBool::new(false),
-    )
-    .map_err(|e| e.to_string())
-    .and_then(|file| {
-        let known_by: Vec<String> = ids.iter().cloned().chain(file).collect();
-        library
-            .set_known_by(&record, &known_by)
-            .map_err(|e| e.to_string())
-    });
-    if let Err(e) = stored {
+    ) {
+        Ok(file) => file,
+        Err(e) if !ids.is_empty() => {
+            log::debug!("the file of {}: {e}", record.location);
+            key.cloned()
+        }
+        Err(e) => {
+            log::debug!("what {} is known by: {e}", record.location);
+            return;
+        }
+    };
+    let known_by: Vec<String> = ids.into_iter().cloned().chain(file).collect();
+    if let Err(e) = library.set_known_by(&record, &known_by) {
         log::debug!("what {} is known by: {e}", record.location);
     }
 }
@@ -363,6 +379,8 @@ mod tests {
     struct Server {
         items: Mutex<Vec<(&'static str, Item)>>,
         silent: AtomicBool,
+        /// It tells what its items are and won't hand over their files.
+        no_files: AtomicBool,
     }
 
     impl Server {
@@ -417,7 +435,11 @@ mod tests {
             Ok(e)
         }
         fn open(&self, location: &str) -> fp_sources::Result<Arc<dyn ByteSource>> {
-            LocalSource::open_at(&self.item(location)?.file.to_string_lossy())
+            let item = self.item(location)?;
+            if self.no_files.load(Ordering::Relaxed) {
+                return Err(Error::Io(std::io::Error::other("refused")));
+            }
+            LocalSource::open_at(&item.file.to_string_lossy())
         }
         fn open_original(
             &self,
@@ -741,6 +763,35 @@ mod tests {
         app.server.put("1", film(BIGGER));
         app.watch("server", &at("1"));
         assert_ne!(app.library.known_by(id).unwrap().unwrap()[2], known[2]);
+    }
+
+    #[test]
+    fn a_server_video_whose_file_cant_be_read_is_known_by_its_ids() {
+        let app = App::new();
+        app.server.put("1", film(CLIP));
+        let ids = ["movie:imdb:1", "movie:tmdb:2"];
+        let no_files = |on| app.server.no_files.store(on, Ordering::Relaxed);
+        no_files(true);
+        let stop = AtomicBool::new(false);
+        assert_eq!(
+            known_by(&app.opener, "server", &at("1"), &stop).unwrap(),
+            ids
+        );
+        no_files(false);
+        let p = app.open("server", &at("1"), false).unwrap().playback;
+        let id = p.record_id.unwrap();
+        no_files(true);
+        note(&app.opener, &app.library, id, p.request.entry.as_ref());
+        assert_eq!(app.library.known_by(id).unwrap().unwrap(), ids);
+        no_files(false);
+        note(&app.opener, &app.library, id, None);
+        let known = app.library.known_by(id).unwrap().unwrap();
+        assert_eq!(known[..2], ids, "kept without an entry");
+        assert!(
+            key_size(&known[2]).is_some(),
+            "the file's key once it reads"
+        );
+        p.close(&app.library);
     }
 
     #[test]
