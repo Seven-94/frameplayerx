@@ -109,7 +109,6 @@ pub const SQUARES_FOUR: &str = "\u{E464}";
 pub const STAR: &str = "\u{E46A}";
 pub const SUBTITLES: &str = "\u{E1A8}";
 pub const SUN: &str = "\u{E472}";
-pub const TIMER: &str = "\u{E492}";
 pub const TRASH: &str = "\u{E4A6}";
 pub const TREE_STRUCTURE: &str = "\u{E67C}";
 pub const USB: &str = "\u{E956}";

@@ -161,7 +161,6 @@ impl App {
             }
             Action::ResetView => self.edit_view(|p, s| {
                 p.settings = s.new_video_view();
-                p.keyframes = Default::default();
             }),
             Action::SavePreset => {
                 if let Some(p) = &self.playback {
@@ -174,10 +173,6 @@ impl App {
             Action::ApplyPreset(i) => {
                 self.apply_preset(i);
             }
-            Action::AddKeyframe => self.edit_view(|p, _| {
-                p.keyframes.insert(p.player.position(), p.settings);
-            }),
-            Action::ClearKeyframes => self.edit_view(|p, _| p.keyframes = Default::default()),
             Action::AddBookmark => self.add_bookmark(),
             Action::RemoveBookmark(i) => self.remove_bookmark(i),
             Action::LoopPart(mark) => {

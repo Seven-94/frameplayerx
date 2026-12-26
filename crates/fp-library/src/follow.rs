@@ -248,6 +248,8 @@ fn absorb(conn: &Connection, old: MediaId, new: MediaId, same_file: bool) -> Res
              SELECT ?2, tag_id FROM media_tags WHERE media_id = ?1",
         "UPDATE media SET played_offline = 1
              WHERE id = ?2 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND played_offline)",
+        "UPDATE media SET keyframes = (SELECT keyframes FROM media WHERE id = ?1)
+             WHERE id = ?2 AND COALESCE(json_array_length(keyframes, '$.frames'), 0) = 0",
     ] {
         conn.execute(sql, [old.0, new.0])?;
     }
@@ -281,7 +283,7 @@ fn absorb(conn: &Connection, old: MediaId, new: MediaId, same_file: bool) -> Res
         "UPDATE media SET rating = ?2, favorite = ?3, play_count = ?4, last_played = ?5,
              resume_position = ?6, added_at = ?7, duration = ?8, detected_format = ?9,
              detected_evidence = ?10, user_format = ?11, projection_kind = ?12, stereo = ?13,
-             view_settings = ?14, keyframes = ?15, tracks = ?16
+             view_settings = ?14, tracks = ?15
          WHERE id = ?1",
         params![
             new.0,
@@ -302,11 +304,6 @@ fn absorb(conn: &Connection, old: MediaId, new: MediaId, same_file: bool) -> Res
             kind,
             stereo,
             json_opt(to.view_settings.or(from.view_settings).as_ref())?,
-            json(if to.keyframes.frames.is_empty() {
-                &from.keyframes
-            } else {
-                &to.keyframes
-            })?,
             json_opt(Some(&tracks).filter(|t| **t != PickedTracks::default()))?,
         ],
     )?;
@@ -659,9 +656,12 @@ mod tests {
         lib.set_rating(old.id, 2).unwrap();
         lib.set_favorite(old.id, true).unwrap();
         lib.add_tag(old.id, "space").unwrap();
-        let mut keyframes = old.keyframes.clone();
-        keyframes.insert(3.0, ViewSettings::default());
-        lib.set_keyframes(old.id, &keyframes).unwrap();
+        let keyframes = r#"{"frames":[[3.0,{"zoom":2.0}]]}"#;
+        lib.with(|c| {
+            let sql = "UPDATE media SET keyframes = ?2 WHERE id = ?1";
+            Ok(c.execute(sql, params![old.id.0, keyframes])?)
+        })
+        .unwrap();
         let session = lib.start_playback(old.id).unwrap();
         lib.update_playback(session, 30.0, true).unwrap();
         lib.set_played_offline(old.id, true).unwrap();
@@ -682,7 +682,13 @@ mod tests {
         assert_eq!((after.favorite, after.play_count), (true, 1));
         assert_eq!(after.resume_position, 12.0, "played later");
         assert_eq!(after.tags, ["ships", "space"]);
-        assert_eq!(after.keyframes, keyframes);
+        let kept: String = lib
+            .with(|c| {
+                let sql = "SELECT keyframes FROM media WHERE id = ?1";
+                Ok(c.query_row(sql, [new.id.0], |row| row.get(0))?)
+            })
+            .unwrap();
+        assert_eq!(kept, keyframes, "an older version still has them");
         assert!(lib.played_offline(new.id).unwrap(), "still to tell");
         assert_eq!(lib.history(9).unwrap().len(), 2);
         for list in [both, one] {

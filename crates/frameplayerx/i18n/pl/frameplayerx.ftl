@@ -481,7 +481,6 @@ adjust-sharpen = Wyostrzenie
 adjust-save = Zapisz dla tego filmu
 adjust-keep = Zachowaj na tę sesję
 adjust-reset = Resetuj
-adjust-keyframe = Klatka kluczowa
 adjust-mask-needs-sbs = Maskę mogą mieć tylko filmy z obrazami obok siebie: ustaw taki format.
 adjust-mask-desc = Dla filmów z wbudowaną maską przezroczystości. Włącza się sama dla plików _alpha.
 adjust-mask = Użyj maski filmu
@@ -577,12 +576,6 @@ lens-top-across = Górne, w poziomie
 lens-top-up = Górne, w pionie
 lens-bottom-across = Dolne, w poziomie
 lens-bottom-up = Dolne, w pionie
-adjust-clear-keyframes = { $count ->
-    [one] Usuń { $count } klatkę kluczową
-    [few] Usuń { $count } klatki kluczowe
-    [many] Usuń { $count } klatek kluczowych
-   *[other] Usuń { $count } klatki kluczowej
-}
 key-green-screen = Zielone tło
 key-blue-screen = Niebieskie tło
 key-magenta = Magenta

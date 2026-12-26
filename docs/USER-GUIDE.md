@@ -1464,13 +1464,6 @@ are at the top of the adjust panel.
 - **Edit** renames or deletes presets.
 - The left grip and D-pad left go to the next preset while you watch.
 
-### Keyframes
-
-Keyframes change adjustments along a video. At one moment, set the sliders and
-press **Keyframe** (the timer beside Reset). Do the same at another moment, and
-the picture moves smoothly from one to the other. The button beside it clears
-them.
-
 ## Audio and subtitles
 
 While a video plays, press the pill beside its format on the control bar. It

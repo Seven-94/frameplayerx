@@ -2356,7 +2356,6 @@ pub(super) fn picture_tab(ui: &mut egui::Ui, s: &mut ViewSettings, tv: bool) {
     });
 }
 
-/// Save, reset and keyframes, below the page.
 /// Whether the sound playing has more channels than stereo, all of them
 /// speakers': what the player gets, as a server's conversion may have mixed
 /// it down.
@@ -2453,6 +2452,7 @@ pub(super) fn sound_rows(
     );
 }
 
+/// Save and reset, below the page.
 fn adjust_footer(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {
@@ -2480,23 +2480,6 @@ fn adjust_footer(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mu
         .clicked()
         {
             actions.push(Action::ResetView);
-        }
-        if widgets::icon_button(ui, icons::TIMER, 48.0, false)
-            .tip(tr!("adjust-keyframe"))
-            .clicked()
-        {
-            actions.push(Action::AddKeyframe);
-        }
-        if !pb.keyframes.frames.is_empty()
-            && widgets::button(
-                ui,
-                None,
-                &tr!("adjust-clear-keyframes", count = pb.keyframes.frames.len()),
-                Kind::Ghost,
-            )
-            .clicked()
-        {
-            actions.push(Action::ClearKeyframes);
         }
     });
 }

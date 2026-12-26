@@ -10,7 +10,7 @@ use crate::watch::{Reports, Watch};
 use fp_core::format::{self, ContainerHints, DetectedFormat, Evidence, VideoFormat};
 use fp_core::source::{Entry, EntryKind, ServerView, SubtitleFile};
 use fp_core::sync::lock;
-use fp_core::view::{BackgroundEnvironment, Keyframes, ViewSettings};
+use fp_core::view::{BackgroundEnvironment, ViewSettings};
 use fp_core::{PlaybackStatus, playback::now_ms};
 use fp_haptics::{Axis, Heatmap, Script};
 use fp_library::{Library, MediaId, SessionId, TimedTrack};
@@ -144,7 +144,6 @@ pub struct Playback {
     /// Format the file would have without the user's override.
     pub detected: DetectedFormat,
     pub settings: ViewSettings,
-    pub keyframes: Keyframes,
     /// Adjustments differ from what is saved for this video.
     pub settings_dirty: bool,
     /// What is saved for this video (the Passthrough tab saves its part
@@ -232,7 +231,7 @@ pub struct Kept {
     /// turn is one of its adjustments.
     place: Option<[f32; 2]>,
     /// Adjustments that aren't saved, with [`Playback::colour_open`].
-    unsaved: Option<(ViewSettings, Keyframes, bool)>,
+    unsaved: Option<(ViewSettings, bool)>,
     last_subtitles: Option<fp_library::PickedSubtitles>,
 }
 
@@ -1065,10 +1064,6 @@ fn open_request(
         .and_then(|r| r.view_settings)
         .map(|saved| (saved, false))
         .unwrap_or_else(|| starting_view(settings.new_video_view(), &told));
-    let keyframes = record
-        .as_ref()
-        .map(|r| r.keyframes.clone())
-        .unwrap_or_default();
     let title = record
         .as_ref()
         .map(|r| r.title.clone())
@@ -1151,7 +1146,6 @@ fn open_request(
         format_search,
         colour_open: find_colour || !settings_v.own_key(),
         lens_spacing: told.lens_spacing,
-        keyframes,
         settings_dirty: false,
         heatmap,
         markers,
@@ -1917,16 +1911,10 @@ impl Playback {
         damage_notice(self.damaged_jumps, self.damaged_skipped)
     }
 
-    /// View settings at the current position (keyframes applied).
-    pub fn current_settings(&self) -> ViewSettings {
-        self.keyframes.at(self.player.position(), &self.settings)
-    }
-
-    /// The cinema room chosen for this flat video at this point of it, if
-    /// this build has it.
+    /// The cinema room chosen for this flat video, if this build has it.
     pub fn wanted_room(&self, settings: &Settings) -> Option<fp_render::CinemaRoom> {
         use BackgroundEnvironment::*;
-        let environment = match self.current_settings().environment {
+        let environment = match self.settings.environment {
             UseGlobal => settings.environment(),
             choice => choice,
         };
@@ -1935,7 +1923,7 @@ impl Playback {
 
     /// The cinema row this video sits in, its own or the global one.
     pub fn cinema_row(&self, settings: &Settings) -> u8 {
-        self.current_settings()
+        self.settings
             .cinema_row
             .unwrap_or_else(|| settings.cinema_row())
     }
@@ -1943,7 +1931,7 @@ impl Playback {
     /// The size of the room's screen for this video, its own or the global
     /// one.
     pub fn screen_size(&self, settings: &Settings) -> u8 {
-        self.current_settings()
+        self.settings
             .screen_size
             .unwrap_or_else(|| settings.screen_size())
     }
@@ -1951,19 +1939,17 @@ impl Playback {
     /// How far from the screen this video is watched in a room without rows,
     /// its own distance or the global one; `None` where the room has you.
     pub fn seat_distance(&self, settings: &Settings) -> Option<f32> {
-        self.current_settings()
+        self.settings
             .seat_distance
             .or_else(|| settings.seat_distance())
     }
 
     /// How much the cinema's screen curves for this video, its own or the
-    /// global curve, blended between keyframes either way.
+    /// global curve.
     pub fn cinema_curvature(&self, settings: &Settings) -> f32 {
-        let global = settings.cinema_curvature();
-        self.keyframes
-            .value_at(self.player.position(), &self.settings, |s| {
-                s.cinema_curvature.unwrap_or(global)
-            })
+        self.settings
+            .cinema_curvature
+            .unwrap_or_else(|| settings.cinema_curvature())
     }
 
     /// Whether a cinema room can be round this video: not while passthrough
@@ -2004,12 +1990,12 @@ impl Playback {
             && self.room_allowed(settings, passthrough_available)
     }
 
-    /// What is shown now: [`Self::current_settings`] with the global chroma
+    /// What is shown now: [`Self::settings`] with the global chroma
     /// key unless this video has its own, the global background while it
     /// follows that, and the backdrop's colour once found, until a colour is
     /// picked for this video.
     pub fn shown_settings(&self, global: &ViewSettings) -> ViewSettings {
-        let mut s = self.current_settings().with_global_key(global);
+        let mut s = self.settings.with_global_key(global);
         if s.environment == BackgroundEnvironment::UseGlobal {
             s.background = global.background;
         }
@@ -2037,7 +2023,7 @@ impl Playback {
     /// colour is picked for this video, and its own mask isn't in use, its
     /// red corners being no backdrop.
     pub fn wants_backdrop(&self, global: &ViewSettings) -> bool {
-        let s = self.current_settings().with_global_key(global);
+        let s = self.settings.with_global_key(global);
         self.colour_open && s.chroma_key && self.format.alpha_pack_scale().is_none()
     }
 
@@ -2340,7 +2326,7 @@ impl Playback {
             place: flat.then_some([s.yaw, s.pitch]),
             unsaved: self.settings_dirty.then(|| {
                 let own = kept_with_video(*s, self.format);
-                (own, self.keyframes.clone(), self.colour_open)
+                (own, self.colour_open)
             }),
             last_subtitles: self
                 .last_subtitles
@@ -2353,9 +2339,8 @@ impl Playback {
         (self.part, self.skips) = (kept.part, kept.skips);
         self.player.set_speed(kept.speed);
         let place = [self.settings.yaw, self.settings.pitch];
-        if let Some((settings, keyframes, colour_open)) = kept.unsaved {
+        if let Some((settings, colour_open)) = kept.unsaved {
             self.settings = settings;
-            self.keyframes = keyframes;
             self.colour_open = colour_open;
             self.settings_dirty = true;
         }
@@ -2400,7 +2385,6 @@ impl Playback {
         };
         library
             .set_view_settings(id, Some(&kept_with_video(self.settings, self.format)))
-            .and_then(|_| library.set_keyframes(id, &self.keyframes))
             .inspect_err(|e| log::warn!("saving adjustments: {e}"))?;
         self.settings_dirty = false;
         self.saved_settings = self.settings;
@@ -3760,7 +3744,6 @@ mod tests {
         was.last_subtitles = Some(Pick::Stream(2));
         was.settings.exposure = 0.5;
         was.settings.yaw = 40.0;
-        was.keyframes.insert(3.0, was.settings);
         was.settings_dirty = true;
 
         let mut now = opened(Quality::Transcode("720".into()), Some("720"));
@@ -3768,10 +3751,7 @@ mod tests {
         assert_eq!(now.player.speed(), 1.5);
         assert_eq!(now.part.range(300.0), Some((12.0, 300.0)));
         assert_eq!(now.last_subtitles, Some(Pick::Stream(2)));
-        assert_eq!(
-            (now.settings, &now.keyframes),
-            (was.settings, &was.keyframes)
-        );
+        assert_eq!(now.settings, was.settings);
         assert!(now.settings_dirty, "still to be saved");
         assert_eq!(now.saved_settings.exposure, 0.0);
 

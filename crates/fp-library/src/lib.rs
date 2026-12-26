@@ -12,7 +12,7 @@
 //!   text plus filters and sorting), [`Library::continue_watching`],
 //!   [`Library::recently_added`], [`Library::get`].
 //! - User data: ratings, favourites, tags, markers, format overrides, view
-//!   settings, keyframes, playback progress and history, playlists.
+//!   settings, playback progress and history, playlists.
 //! - Following: a video whose file was renamed, moved or replaced keeps its
 //!   user data ([`Library::known_by`], [`Library::absorb`]).
 //! - [`MetadataWorker`]: a background thread that fills in duration, size,

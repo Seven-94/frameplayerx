@@ -476,7 +476,6 @@ adjust-sharpen = Netteté
 adjust-save = Enregistrer pour cette vidéo
 adjust-keep = Garder pour cette session
 adjust-reset = Réinitialiser
-adjust-keyframe = Image clé
 adjust-mask-needs-sbs = Seules les vidéos côte à côte peuvent porter un masque : choisissez un format côte à côte.
 adjust-mask-desc = Pour les vidéos avec un masque transparent intégré. Activé d’office pour les fichiers _alpha.
 adjust-mask = Utiliser le masque de la vidéo
@@ -572,10 +571,6 @@ lens-top-across = Haut, horizontal
 lens-top-up = Haut, vertical
 lens-bottom-across = Bas, horizontal
 lens-bottom-up = Bas, vertical
-adjust-clear-keyframes = { $count ->
-    [one] Effacer { $count } image clé
-   *[other] Effacer { $count } images clés
-}
 key-green-screen = Fond vert
 key-blue-screen = Fond bleu
 key-magenta = Magenta

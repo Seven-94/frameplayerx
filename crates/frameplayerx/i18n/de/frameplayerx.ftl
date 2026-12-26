@@ -476,7 +476,6 @@ adjust-sharpen = Schärfen
 adjust-save = Für dieses Video speichern
 adjust-keep = Für diese Sitzung behalten
 adjust-reset = Zurücksetzen
-adjust-keyframe = Schlüsselbild
 adjust-mask-needs-sbs = Nur Side-by-Side-Videos können eine Maske tragen: Stellen Sie ein Side-by-Side-Format ein.
 adjust-mask-desc = Für Videos mit eingebauter durchsichtiger Maske. Bei _alpha-Dateien von selbst an.
 adjust-mask = Die Maske des Videos verwenden
@@ -572,10 +571,6 @@ lens-top-across = Oben, waagerecht
 lens-top-up = Oben, senkrecht
 lens-bottom-across = Unten, waagerecht
 lens-bottom-up = Unten, senkrecht
-adjust-clear-keyframes = { $count ->
-    [one] { $count } Schlüsselbild löschen
-   *[other] { $count } Schlüsselbilder löschen
-}
 key-green-screen = Greenscreen
 key-blue-screen = Bluescreen
 key-magenta = Magenta

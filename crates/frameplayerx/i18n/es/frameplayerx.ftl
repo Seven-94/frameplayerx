@@ -479,7 +479,6 @@ adjust-sharpen = Nitidez
 adjust-save = Guardar para este vídeo
 adjust-keep = Mantener en esta sesión
 adjust-reset = Restablecer
-adjust-keyframe = Fotograma clave
 adjust-mask-needs-sbs = Solo los vídeos lado a lado pueden llevar máscara: elige un formato lado a lado.
 adjust-mask-desc = Para vídeos con una máscara transparente integrada. Activado por sí solo en archivos _alpha.
 adjust-mask = Usar la máscara del vídeo
@@ -575,11 +574,6 @@ lens-top-across = Arriba, horizontal
 lens-top-up = Arriba, vertical
 lens-bottom-across = Abajo, horizontal
 lens-bottom-up = Abajo, vertical
-adjust-clear-keyframes =
-    { $count ->
-        [one] Borrar { $count } fotograma clave
-       *[other] Borrar { $count } fotogramas clave
-    }
 key-green-screen = Pantalla verde
 key-blue-screen = Pantalla azul
 key-magenta = Magenta

@@ -638,8 +638,6 @@ adjust-sharpen = Sharpen
 adjust-save = Save for this video
 adjust-keep = Keep for this session
 adjust-reset = Reset
-# A tooltip: keeps this view at this moment of the video.
-adjust-keyframe = Keyframe
 adjust-mask-needs-sbs = Only side-by-side videos can carry a mask: set the format to a side-by-side one.
 adjust-mask-desc = For videos with a built-in see-through mask. On by itself for _alpha files.
 adjust-mask = Use the video's mask
@@ -779,10 +777,6 @@ lens-top-across = Top, across
 lens-top-up = Top, up
 lens-bottom-across = Bottom, across
 lens-bottom-up = Bottom, up
-adjust-clear-keyframes = { $count ->
-    [one] Clear { $count } keyframe
-   *[other] Clear { $count } keyframes
-}
 # Short: a chip.
 key-green-screen = Green screen
 # Short: a chip.
