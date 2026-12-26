@@ -68,6 +68,10 @@ pub enum Cmd {
     AddStar,
     ToggleSubtitles,
     NextAudio,
+    /// The audio and subtitles panel.
+    ToggleTracks,
+    /// -1 slower, +1 faster.
+    StepSpeed(i32),
     ResetImage,
     /// The next preset (see [`crate::settings::Settings::next_preset`]).
     NextPreset,
@@ -96,6 +100,7 @@ pub enum Cmd {
     ToggleUi,
     ToggleAdjust,
     TogglePassthrough,
+    ToggleFollow,
     /// Page the pointed-at list, or step the slider: -1 back, +1 forward.
     Page(i32),
 }
@@ -575,6 +580,7 @@ fn button_cmd(action: ButtonAction, playing: bool) -> Option<Cmd> {
         B::Back => Cmd::Back,
         B::Library => Cmd::Menu,
         B::Passthrough => Cmd::TogglePassthrough,
+        B::ScreenFollowsYou => Cmd::ToggleFollow,
         B::Recenter => Cmd::Recenter,
         _ if !playing => return None,
         B::PlayPause => Cmd::TogglePause,
@@ -586,6 +592,8 @@ fn button_cmd(action: ButtonAction, playing: bool) -> Option<Cmd> {
         B::FrameForward => Cmd::Frame(1),
         B::BackOneMinute => Cmd::Skip(-1),
         B::ForwardOneMinute => Cmd::Skip(1),
+        B::SpeedDown => Cmd::StepSpeed(-1),
+        B::SpeedUp => Cmd::StepSpeed(1),
         B::Mute => Cmd::ToggleMute,
         B::ResetPicture => Cmd::ResetImage,
         B::ShowHideControls => Cmd::ToggleUi,
@@ -596,6 +604,7 @@ fn button_cmd(action: ButtonAction, playing: bool) -> Option<Cmd> {
         B::AddStar => Cmd::AddStar,
         B::Subtitles => Cmd::ToggleSubtitles,
         B::NextAudio => Cmd::NextAudio,
+        B::TracksPanel => Cmd::ToggleTracks,
         B::NextPreset => Cmd::NextPreset,
     };
     Some(cmd)
@@ -700,6 +709,23 @@ mod tests {
         h[RIGHT].shoulder = false;
         h[RIGHT].trigger = 0.4;
         assert_eq!(triggers(&h, &b), [0.0, 0.4], "the trigger still works");
+    }
+
+    #[test]
+    fn a_button_can_do_what_a_key_can() {
+        let mut b = Bindings::default();
+        for (action, want, always) in [
+            (ButtonAction::SpeedDown, Cmd::StepSpeed(-1), false),
+            (ButtonAction::SpeedUp, Cmd::StepSpeed(1), false),
+            (ButtonAction::TracksPanel, Cmd::ToggleTracks, false),
+            (ButtonAction::ScreenFollowsYou, Cmd::ToggleFollow, true),
+        ] {
+            b.right.north = action;
+            let json = serde_json::to_string(&b).unwrap();
+            assert_eq!(serde_json::from_str::<Bindings>(&json).unwrap(), b);
+            assert_eq!(button_cmd(b.right.north, true), Some(want));
+            assert_eq!(button_cmd(action, false), always.then_some(want));
+        }
     }
 
     #[test]

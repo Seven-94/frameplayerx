@@ -1371,6 +1371,12 @@ action-short-previous-chapter = Prev. chapter
 action-short-subtitles = Subtitles
 # Very short: a label beside the controller picture.
 action-short-next-audio = Next audio
+# Very short: a label beside the controller picture. The panel of audio and subtitle tracks.
+action-short-tracks-panel = Audio/subtitles
+# Very short: a label beside the controller picture. Slower playback.
+action-short-speed-down = Slower
+# Very short: a label beside the controller picture. Faster playback.
+action-short-speed-up = Faster
 # Very short: one minute back.
 toast-minus-minute = −1 min
 # Very short: one minute ahead.
@@ -1384,6 +1390,8 @@ action-short-adjust = Adjust
 action-short-next-preset = Next preset
 # Very short: a label beside the controller picture.
 action-short-room = Room
+# Very short: a label beside the controller picture. Screen follows you.
+action-short-follow = Follow
 # What a thumbstick direction does.
 action-seek = Seek
 action-frames = Frame by frame

@@ -1057,8 +1057,10 @@ held. **Reset to defaults** puts everything back.
 For example, to zoom with the right thumbstick, set its **↑↓ Up / down** to
 Zoom. To click with a bumper, set it to **Click**.
 
-Two actions have no button at first: **Next audio track**, and **Add a star**,
-which rates the video one star higher with each press.
+Some actions have no button at first: **Slower playback** and **Faster
+playback**, **Next audio track**, **Audio and subtitles panel**, **Screen
+follows you**, and **Add a star**, which rates the video one star higher with
+each press.
 
 A few can't be changed: the trigger, moving things with the grip, both grips to
 recenter, and the thumbstick on menus and sliders.
