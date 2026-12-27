@@ -572,51 +572,6 @@ impl App {
         self.reopen_as(req);
     }
 
-    fn check_delete(&mut self, source_id: Option<String>, location: String) {
-        let opener = self.services.opener.clone();
-        self.jobs.spawn("delete-check", move || {
-            let allowed = match opener.ask_delete_allowed_in(source_id.as_deref(), &location) {
-                Ok(v) => Some(v),
-                Err(e) => {
-                    log::warn!("checking delete permission for {location}: {e}");
-                    None
-                }
-            };
-            Job::DeleteCheck {
-                source_id,
-                location,
-                allowed,
-            }
-        });
-    }
-
-    fn delete_file(&mut self, target: ui::DeleteTarget) {
-        if self.ui.deleting.is_some() {
-            return;
-        }
-        self.ui.deleting = Some(target.location.clone());
-        let keys = self.deleted_location_keys(target.source_id.as_deref(), &target.location);
-        let wait_playback = self
-            .playback
-            .as_ref()
-            .is_some_and(|p| keys.contains(&p.request.location));
-        if wait_playback {
-            self.close_playback();
-        }
-        let opener = self.services.opener.clone();
-        self.jobs.spawn("delete-file", move || {
-            if wait_playback {
-                let _ = playback::wait_closed(Duration::from_secs(5));
-            }
-            let result = opener.delete_in(target.source_id.as_deref(), &target.location);
-            Job::Deleted {
-                target,
-                playing: wait_playback,
-                result,
-            }
-        });
-    }
-
     /// Closes `p`, and shows on its row in the folder listed, which isn't
     /// listed again, how far it got, as its server or the watch history
     /// now has it: neither keeps a play with the history off or paused and
@@ -642,6 +597,18 @@ impl App {
             e.progress = Some((at / length).clamp(0.0, 1.0) as f32);
         }
         self.panels[MAIN].request_repaint();
+    }
+
+    /// Opens `address` in Steam's browser, which shows over the app: the
+    /// headset has no other browser to hand it to. A PC has its own.
+    pub(super) fn open_web_page(&mut self, address: &str) {
+        if !address.starts_with("https://") || address.chars().any(char::is_control) {
+            return;
+        }
+        let address = address.to_string();
+        self.jobs.spawn("open-web-page", move || {
+            Job::WebPageOpened(crate::platform::web_page::open(&address))
+        });
     }
 
     /// Closes the video, and drops one still opening.

@@ -1226,12 +1226,10 @@ impl App {
                 updates,
                 ..
             } = self;
-            let folder_play_all = folder_play_all.as_ref().and_then(|scan| {
-                state
-                    .folder_mut()
-                    .filter(|b| b.source == scan.source && b.location == scan.location)?;
-                scan.state.status()
-            });
+            let folder_play_all = folder_play_all
+                .as_ref()
+                .filter(|scan| state.folder_mut().is_some_and(|b| scan.is_of(b)))
+                .and_then(FolderPlayAll::status);
             let mut view = View {
                 state,
                 queue,

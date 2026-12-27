@@ -1,6 +1,7 @@
 //! Newer versions of FramePlayerX: looking for one, downloading and
-//! installing it.
+//! installing it, and What's New once it runs.
 
+use super::App;
 use crate::jobs::Jobs;
 use crate::ui::UpdateStatus;
 use std::sync::atomic::AtomicBool;
@@ -127,6 +128,38 @@ impl Updates {
     /// The newer version the check at start found, to be said once.
     pub(super) fn take_notice(&mut self) -> Option<String> {
         self.notice.take()
+    }
+}
+
+impl App {
+    /// On start: what's new since the version run before, if this one is
+    /// newer. `returning` is false on the first start, which has nothing
+    /// to compare with. Nothing to show records this version at once.
+    pub(crate) fn offer_whats_new(&mut self, returning: bool) {
+        let Ok(current) = fp_updater::Version::parse(THIS_VERSION) else {
+            return;
+        };
+        let seen = self.settings.seen_version.as_deref();
+        let seen = seen.and_then(|s| fp_updater::Version::parse(s).ok());
+        if seen
+            .as_ref()
+            .is_some_and(|s| current.cmp_precedence(s).is_le())
+        {
+            return;
+        }
+        self.ui.whats_new = returning
+            .then(|| crate::whats_new::since(seen.as_ref(), &current))
+            .flatten();
+        if self.ui.whats_new.is_none() {
+            self.settings.seen_version = Some(current.to_string());
+        }
+    }
+
+    /// What's New was read: the next start compares with this version.
+    pub(super) fn close_whats_new(&mut self) {
+        if let Some(w) = self.ui.whats_new.take() {
+            self.settings.seen_version = Some(w.to);
+        }
     }
 }
 

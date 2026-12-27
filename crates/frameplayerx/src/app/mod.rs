@@ -3,16 +3,24 @@
 
 mod actions;
 mod cast;
+mod catalogs;
+mod deleting;
 mod diagnostics;
 mod downloads;
 mod drives;
+mod feeds;
+mod folder_play_all;
 mod frame;
+mod haptics;
 mod input;
+mod locks;
 mod opening;
 mod perf_overlay;
 mod plex;
 mod profiles;
+mod quick_connect;
 pub(crate) mod remote;
+mod scans;
 mod seek_preview;
 mod sources;
 mod subtitle_search;
@@ -20,8 +28,11 @@ mod subtitles;
 mod tasks;
 mod typing;
 mod updates;
+mod worker;
 
 use drives::Drives;
+use feeds::Feeds;
+use folder_play_all::FolderPlayAll;
 use frame::{escape, key};
 use opening::Opening;
 use perf_overlay::PerfOverlay;
@@ -38,9 +49,7 @@ use crate::settings::{
     ADJUST_BESIDE_DEG, BAR_DOWN_DEG, PERF_DISTANCE, SCREEN_HEIGHT_MAX, SCREEN_WIDTH, Settings,
     UI_SCALES, straight_down,
 };
-use crate::ui::{
-    self, Action, Browse, QuickConnect, Screen, SourcePage, SourceView, UiState, View,
-};
+use crate::ui::{self, Action, Browse, Screen, SourcePage, SourceView, UiState, View};
 use crate::world::{
     Panel, Pointer, above_floor, anchor_facing, anchor_from_head, corner_scale, flat_screen_pose,
     follow, near_corner, on_screen, place, place_around, place_below, player_frame,
@@ -200,46 +209,6 @@ const SLOW_OPEN: Duration = Duration::from_millis(500);
 /// How often settings that couldn't be saved are tried again.
 const SETTINGS_RETRY: Duration = Duration::from_secs(10);
 
-struct FolderPlayAll {
-    source: String,
-    location: Option<String>,
-    /// The video opened from the folder, already playing, that what's found
-    /// becomes Up next around; without it, what's found plays from the top.
-    from: Option<String>,
-    state: FolderPlayAllState,
-    /// Locations of videos deleted since it started, left out of what it
-    /// found.
-    deleted: Vec<String>,
-}
-
-enum FolderPlayAllState {
-    Scanning(Arc<AtomicBool>),
-    /// Done, past a subfolder that couldn't be read.
-    Partial {
-        requests: Vec<OpenRequest>,
-        /// The video limit, when the walk also reached it.
-        limit: Option<usize>,
-    },
-}
-
-impl FolderPlayAllState {
-    fn matches_scan(&self, cancel: &Arc<AtomicBool>) -> bool {
-        matches!(self, Self::Scanning(active) if Arc::ptr_eq(active, cancel))
-    }
-
-    fn status(&self) -> Option<ui::folders::PlayAllStatus> {
-        match self {
-            Self::Scanning(cancel) if !cancel.load(std::sync::atomic::Ordering::Relaxed) => {
-                Some(ui::folders::PlayAllStatus::Scanning)
-            }
-            Self::Scanning(_) => None,
-            Self::Partial { requests, .. } => Some(ui::folders::PlayAllStatus::Partial {
-                count: requests.len(),
-            }),
-        }
-    }
-}
-
 pub struct App {
     pub settings: Settings,
     /// The settings last applied.
@@ -348,11 +317,7 @@ pub struct App {
     /// said once it can be read, not behind SteamVR's dashboard.
     already_open: bool,
     drives: Drives,
-    /// Feed scenes (source, URL) waiting for their details, and how many
-    /// are being fetched.
-    feed_queue: std::collections::VecDeque<(String, String)>,
-    feed_busy: usize,
-    feed_ratings: Arc<sources::FeedRatings>,
+    feeds: Feeds,
     /// The downloads' generation last shown.
     downloads_seen: u64,
     quit: bool,
@@ -592,10 +557,8 @@ impl App {
             updates: Updates::default(),
             already_open: false,
             drives: Drives::new(),
-            feed_queue: Default::default(),
             downloads_seen: 0,
-            feed_busy: 0,
-            feed_ratings: Arc::default(),
+            feeds: Feeds::default(),
             quit: false,
             restart: false,
             profile_change: None,

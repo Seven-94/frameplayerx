@@ -180,7 +180,7 @@ impl App {
                 self.show_browser = self
                     .folder_play_all
                     .as_ref()
-                    .is_some_and(|scan| scan.state.status().is_some());
+                    .is_some_and(|scan| scan.status().is_some());
                 if !self.opening.hidden {
                     self.ui_visible = true;
                 }
