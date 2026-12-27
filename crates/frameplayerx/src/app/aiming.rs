@@ -53,10 +53,10 @@ impl App {
     pub(super) fn aim(&mut self, input: &mut FrameInput, km_events: &mut Vec<KmEvent>) -> Aimed {
         let settings = &self.settings.keyboard_mouse;
         let hands_free = self.settings.hands_free;
-        let status = &self.ui.km_status;
+        let status = &self.ui.km.status;
         let head_ui =
             hands_free || (settings.point_with_head && (status.keys || status.gamepad.is_some()));
-        self.km.click = if self.ui.km_listening.is_some() {
+        self.km.click = if self.ui.km.listening.is_some() {
             Default::default()
         } else {
             let typing = self.keyboard_target().is_some();

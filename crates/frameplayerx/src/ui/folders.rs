@@ -3,14 +3,88 @@
 //! size, played one at a time or queued with the folder's playback options.
 
 use super::page;
+use super::sources::Back;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, Browse, ServerKey, View, icons};
+use super::{Action, View, icons};
 use crate::playback::OpenRequest;
 use crate::wording::{display_title, fmt_date, fmt_size, fmt_time, format_short};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 use fp_core::source::{Entry, EntryKind};
 use fp_sources::EntrySort;
+
+/// The key an SFTP server showed in place of the one trusted for it.
+pub struct ServerKey {
+    /// In OpenSSH form.
+    pub key: String,
+    pub fingerprint: String,
+}
+
+/// State of a folder listing.
+#[derive(Default)]
+pub struct Browse {
+    pub source: String,
+    pub location: Option<String>,
+    /// Parent locations, for the back button.
+    pub stack: Vec<Option<String>>,
+    /// The names of the folders entered from the top, one for each of
+    /// `stack`: the way here, on the page's header.
+    pub names: Vec<String>,
+    pub entries: Vec<Entry>,
+    pub loading: bool,
+    pub error: Option<String>,
+    /// Asked about in place of the error, when that is what it is.
+    pub new_key: Option<ServerKey>,
+    /// Words the names shown must contain.
+    pub filter: String,
+    /// Play all takes in the videos of every folder below this one.
+    pub include_subfolders: bool,
+    /// How far down each folder on the way here was scrolled, by location.
+    pub scrolled: std::collections::HashMap<Option<String>, f32>,
+    /// How far down this folder's list is scrolled.
+    pub offset: f32,
+    /// This folder's list has been shown since it was opened. Until then
+    /// it opens where it was left, for a folder gone back to, else at its
+    /// top.
+    pub placed: bool,
+}
+
+impl Browse {
+    /// Into folder `name` at `location`; what lists it.
+    pub fn enter(&mut self, name: &str, location: String) -> Action {
+        self.scrolled.insert(self.location.clone(), self.offset);
+        self.placed = false;
+        self.stack.push(self.location.replace(location.clone()));
+        self.names.push(name.to_string());
+        self.loading = true;
+        self.filter.clear();
+        Action::Browse {
+            source: self.source.clone(),
+            location: Some(location),
+        }
+    }
+
+    /// Up to the folder `depth` folders below the top (0, the top).
+    pub(super) fn up_to(&mut self, depth: usize) -> Back {
+        if depth >= self.stack.len() {
+            return Back::Done;
+        }
+        let location = self.stack[depth].clone();
+        self.stack.truncate(depth);
+        self.names.truncate(depth);
+        // Folders below it open at their top when entered again.
+        self.scrolled
+            .retain(|l, _| *l == location || self.stack.contains(l));
+        self.placed = false;
+        self.location = location.clone();
+        self.loading = true;
+        self.filter.clear();
+        Back::Parent(Box::new(Action::Browse {
+            source: self.source.clone(),
+            location,
+        }))
+    }
+}
 
 #[derive(Clone, Copy)]
 pub enum PlayAllStatus {
@@ -239,7 +313,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
         for e in &shown {
             let (open, more) = row(ui, v, e);
             if more {
-                v.state.picking = Some(super::Picking {
+                v.state.playlists.picking = Some(super::Picking {
                     reqs: queue(&[e]),
                     title: e.name.clone(),
                     from_row: true,

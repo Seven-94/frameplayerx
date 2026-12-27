@@ -111,7 +111,7 @@ impl App {
     /// Fetches waiting feed scenes' details, a few at a time.
     fn pump_feed(&mut self) {
         const WORKERS: usize = 6;
-        let current = match self.ui.source.as_ref() {
+        let current = match self.ui.sources.open.as_ref() {
             Some(SourceView {
                 source,
                 page: SourcePage::Feed(_),
@@ -172,7 +172,7 @@ impl App {
         if !full {
             self.feeds.fetching = self.feeds.fetching.saturating_sub(1);
         }
-        if let Some(f) = self.ui.feed_page(source) {
+        if let Some(f) = self.ui.sources.feed_page(source) {
             f.scene_loaded(url, result, full);
         }
         self.pump_feed();
@@ -180,7 +180,7 @@ impl App {
         // their tags next time too.
         if self.feeds.fetching == 0
             && self.feeds.waiting.is_empty()
-            && let Some(f) = self.ui.feed_page(source).filter(|f| f.unsaved > 0)
+            && let Some(f) = self.ui.sources.feed_page(source).filter(|f| f.unsaved > 0)
         {
             f.unsaved = 0;
             save_listing(&self.jobs, source, f.library());

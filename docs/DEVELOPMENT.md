@@ -443,6 +443,12 @@ only that file needs is private to it. A step that takes several parts is a
 method of `App`, in the file for what it is about. So new state goes in the part
 it belongs to, or in a new part, rather than beside them in `App`.
 
+The interface is the same: each page in `ui/` has its state, and the types that
+go with it, in its own file, with what only that page uses private to it.
+`UiState` in `ui/mod.rs` holds one of each, and does only what takes several
+pages, such as switching tabs. Buttons that ask again before they delete are a
+`Confirm` (`ui/confirm.rs`).
+
 Beside the folders, `wording.rs` has what the app calls things (times, formats,
 languages) and `errors.rs` what it says went wrong. `input/`,
 `playback/`, `services/` and `platform/` don't use `ui/`, apart from its colours

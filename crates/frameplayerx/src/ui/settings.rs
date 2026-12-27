@@ -6,11 +6,76 @@ use super::keyboard::latin_field;
 use super::keyboard_layouts::Layout;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, SettingsTab, UiState, View, icons};
+use super::{Action, UiState, View, icons};
 use crate::platform::audio_outputs::AudioOutput;
 use crate::settings::{AUTOMATIC, HapticDeviceConfig, SCREEN_HEIGHT_MAX, SoundSettings};
 use crate::wording::{fmt_size, fmt_time, language_name};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SettingsTab {
+    #[default]
+    General,
+    Profiles,
+    Playback,
+    VideoPosition,
+    /// How videos look until adjusted: picture, and 3D depth and alignment.
+    Picture,
+    /// Sound and subtitles.
+    Sound,
+    Passthrough,
+    Controller,
+    /// Keyboards, mice, trackpads and media remotes.
+    BluetoothUsb,
+    Haptics,
+    Remote,
+    Updates,
+    About,
+}
+
+/// The Settings page.
+#[derive(Default)]
+pub struct State {
+    pub tab: SettingsTab,
+    /// The lists shown: the interface's languages and the keyboards', in
+    /// General.
+    interface_languages_open: bool,
+    keyboards_open: bool,
+    /// And in Sound and subtitles.
+    pub subtitle_languages_open: bool,
+    audio_languages_open: bool,
+    pub audio_outputs_open: bool,
+    pub audio_outputs: crate::platform::audio_outputs::AudioOutputs,
+    /// Watch history was switched off while it held something: the warning
+    /// that it will all be deleted shows until it is confirmed or cancelled.
+    history_off_asked: bool,
+    /// A haptic device to add: its address, and which kind.
+    new_device: String,
+    new_device_kind: usize,
+    /// Facts for the About tab (runtime, GPU, decoder...).
+    pub about: Vec<(String, String)>,
+}
+
+/// Status of the update check, shown in settings.
+#[derive(Default, Clone, Debug)]
+pub enum UpdateStatus {
+    #[default]
+    Unknown,
+    Checking,
+    UpToDate,
+    Available {
+        version: String,
+        notes: String,
+    },
+    Downloading {
+        done: u64,
+        total: u64,
+    },
+    Installed {
+        version: String,
+    },
+    Failed(String),
+}
 
 /// Each page's icon and name. The Frame controller, which the icon font
 /// lacks, is `None`.
@@ -79,8 +144,8 @@ fn tabs() -> [(SettingsTab, Option<&'static str>, &'static str); 13] {
 pub fn settings(ui: &mut egui::Ui, v: &mut View) {
     let haptics_on = v.settings.haptics_enabled;
     // Haptics is listed only once turned on, in General.
-    if v.state.settings_tab == SettingsTab::Haptics && !haptics_on {
-        v.state.settings_tab = SettingsTab::General;
+    if v.state.settings_page.tab == SettingsTab::Haptics && !haptics_on {
+        v.state.settings_page.tab = SettingsTab::General;
     }
     ui.add_space(12.0);
     ui.horizontal_top(|ui| {
@@ -96,16 +161,16 @@ pub fn settings(ui: &mut egui::Ui, v: &mut View) {
                         if t == SettingsTab::Haptics && !haptics_on {
                             continue;
                         }
-                        if side_tab(ui, icon, label, v.state.settings_tab == t).clicked() {
-                            v.state.settings_tab = t;
-                            v.state.remap_open = None;
-                            v.state.km_listening = None;
+                        if side_tab(ui, icon, label, v.state.settings_page.tab == t).clicked() {
+                            v.state.settings_page.tab = t;
+                            v.state.controller.open = None;
+                            v.state.km.listening = None;
                         }
                     }
                 });
         });
         ui.vertical(|ui| {
-            let tab = v.state.settings_tab;
+            let tab = v.state.settings_page.tab;
             egui::ScrollArea::vertical()
                 .id_salt(("settings", tab))
                 .show_list(ui, |ui| {
@@ -113,7 +178,7 @@ pub fn settings(ui: &mut egui::Ui, v: &mut View) {
                     ui.spacing_mut().item_spacing.y = 10.0;
                     let title = tabs()
                         .iter()
-                        .find(|t| t.0 == v.state.settings_tab)
+                        .find(|t| t.0 == v.state.settings_page.tab)
                         .map(|t| t.2)
                         .unwrap_or("");
                     ui.label(
@@ -121,7 +186,7 @@ pub fn settings(ui: &mut egui::Ui, v: &mut View) {
                             .font(theme::font(Weight::Bold, 30.0))
                             .color(theme::TEXT),
                     );
-                    match v.state.settings_tab {
+                    match v.state.settings_page.tab {
                         SettingsTab::General => general(ui, v),
                         SettingsTab::Profiles => super::profiles::settings_page(ui, v),
                         SettingsTab::Playback => playback(ui, v),
@@ -265,7 +330,7 @@ fn controller(ui: &mut egui::Ui, v: &mut View) {
         .clicked()
         {
             v.settings.controls = defaults;
-            v.state.remap_open = None;
+            v.state.controller.open = None;
         }
     });
     heading(ui, tr!("settings-hands-free"));
@@ -354,7 +419,7 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
             r,
             tr!("settings-language"),
             &shown,
-            &mut v.state.interface_languages_open,
+            &mut v.state.settings_page.interface_languages_open,
             &mut s.language,
             tr!("settings-language-automatic-chip"),
             &crate::i18n::LANGUAGES,
@@ -369,7 +434,7 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
             r,
             tr!("settings-keyboard"),
             &shown,
-            &mut v.state.keyboards_open,
+            &mut v.state.settings_page.keyboards_open,
             &mut s.keyboard,
             tr!("settings-language-automatic-chip"),
             &usable,
@@ -544,14 +609,14 @@ fn watch_history(
     actions: &mut Vec<Action>,
 ) {
     heading(ui, tr!("nav-history"));
-    let mut on = s.watch_history && !state.history_off_asked;
+    let mut on = s.watch_history && !state.settings_page.history_off_asked;
     widgets::rows(ui, |r| {
         if r.switch(tr!("history-keep"), Some(tr!("history-keep-desc")), &mut on) {
             if on {
                 s.watch_history = true;
-                state.history_off_asked = false;
+                state.settings_page.history_off_asked = false;
             } else if services.library.has_history().unwrap_or(true) {
-                state.history_off_asked = true;
+                state.settings_page.history_off_asked = true;
             } else {
                 actions.push(Action::TurnOffHistory);
             }
@@ -559,7 +624,7 @@ fn watch_history(
         if !s.watch_history {
             server_on_home(r, s, state, services);
         }
-        if !state.history_off_asked {
+        if !state.settings_page.history_off_asked {
             return;
         }
         r.content(|ui| {
@@ -580,10 +645,10 @@ fn watch_history(
                 .clicked()
                 {
                     actions.push(Action::TurnOffHistory);
-                    state.history_off_asked = false;
+                    state.settings_page.history_off_asked = false;
                 }
                 if widgets::button(ui, None, tr!("common-cancel"), Kind::Secondary).clicked() {
-                    state.history_off_asked = false;
+                    state.settings_page.history_off_asked = false;
                 }
             });
             ui.add_space(4.0);
@@ -603,7 +668,7 @@ fn server_on_home(
         .source_configs
         .iter()
         .filter(|c| matches!(c.kind(), MediaBrowser | Plex))
-        .filter(|c| !crate::pin::locked(&s.source_pins, &state.unlocked_sources, c.id()))
+        .filter(|c| !crate::pin::locked(&s.source_pins, &state.sources.unlocked, c.id()))
         .collect();
     if servers.is_empty() {
         return;
@@ -872,8 +937,8 @@ fn picture(ui: &mut egui::Ui, v: &mut View) {
 fn sound(ui: &mut egui::Ui, v: &mut View) {
     let s = &mut *v.settings;
     heading(ui, tr!("settings-sound-heading"));
-    if v.state.audio_outputs_open {
-        v.state.audio_outputs.refresh();
+    if v.state.settings_page.audio_outputs_open {
+        v.state.settings_page.audio_outputs.refresh();
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(500));
     }
@@ -888,7 +953,7 @@ fn sound(ui: &mut egui::Ui, v: &mut View) {
             2,
         );
         super::player::sound_rows(r, &mut s.sound, SoundSettings::default().bass, true);
-        audio_language(r, s, &mut v.state.audio_languages_open);
+        audio_language(r, s, &mut v.state.settings_page.audio_languages_open);
         audio_device(r, s, v.state, v.actions);
         let mut delay = s.audio_delay_ms as f32;
         if r.slider(
@@ -903,7 +968,7 @@ fn sound(ui: &mut egui::Ui, v: &mut View) {
             s.audio_delay_ms = delay.round() as i32;
         }
     });
-    subtitles(ui, s, &mut v.state.languages_open);
+    subtitles(ui, s, &mut v.state.settings_page.subtitle_languages_open);
     super::subtitle_search::settings(ui, v);
 }
 
@@ -950,7 +1015,7 @@ fn audio_device(
             description: d.clone(),
         });
     let mut now = s.audio_output.clone().or(typed);
-    let found = state.audio_outputs.list();
+    let found = state.settings_page.audio_outputs.list();
     let mut outputs = found.clone().unwrap_or_default();
     let mut away = None;
     if let Some(now) = &mut now {
@@ -979,7 +1044,7 @@ fn audio_device(
         r,
         tr!("settings-audio-device"),
         now.as_ref().map_or(automatic, |o| &o.description),
-        &mut state.audio_outputs_open,
+        &mut state.settings_page.audio_outputs_open,
         &mut picked,
         automatic,
         &choices,
@@ -1173,28 +1238,28 @@ fn haptics(ui: &mut egui::Ui, v: &mut View) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 for (i, (k, _)) in device_kinds().iter().enumerate() {
-                    if widgets::chip(ui, k, v.state.new_device_kind == i).clicked() {
-                        v.state.new_device_kind = i;
+                    if widgets::chip(ui, k, v.state.settings_page.new_device_kind == i).clicked() {
+                        v.state.settings_page.new_device_kind = i;
                     }
                 }
             });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 const ADD_HEIGHT: f32 = 44.0;
-                let hint = device_kinds()[v.state.new_device_kind.min(2)].1;
+                let hint = device_kinds()[v.state.settings_page.new_device_kind.min(2)].1;
                 let add = tr!("settings-add-device");
                 let add_width = widgets::button_width_sized(ui, Some(icons::PLUS), add, ADD_HEIGHT);
                 let margin = egui::Margin::symmetric(12, 9);
                 let field_width = ui.available_width() - ui.spacing().item_spacing.x - add_width;
                 let field = ui.add(
-                    egui::TextEdit::singleline(&mut v.state.new_device)
+                    egui::TextEdit::singleline(&mut v.state.settings_page.new_device)
                         .margin(margin)
                         .hint_text(hint)
                         .font(theme::font(Weight::Regular, 17.0))
                         .desired_width(field_width - margin.sum().x),
                 );
                 latin_field(&field);
-                let text = v.state.new_device.trim().to_string();
+                let text = v.state.settings_page.new_device.trim().to_string();
                 if ui
                     .add_enabled_ui(!text.is_empty(), |ui| {
                         widgets::button_sized(
@@ -1208,7 +1273,7 @@ fn haptics(ui: &mut egui::Ui, v: &mut View) {
                     .inner
                     .clicked()
                 {
-                    let cfg = match v.state.new_device_kind {
+                    let cfg = match v.state.settings_page.new_device_kind {
                         0 => HapticDeviceConfig::Buttplug {
                             url: if text.contains("://") {
                                 text
@@ -1220,7 +1285,7 @@ fn haptics(ui: &mut egui::Ui, v: &mut View) {
                         _ => HapticDeviceConfig::Handy { key: text },
                     };
                     v.actions.push(Action::AddDevice(cfg));
-                    v.state.new_device.clear();
+                    v.state.settings_page.new_device.clear();
                 }
             });
         });
@@ -1634,7 +1699,7 @@ fn about(ui: &mut egui::Ui, v: &mut View) {
     note(ui, tr!("settings-about-report-note"));
     heading(ui, tr!("settings-about-headset"));
     widgets::rows_compact(ui, |r| {
-        for (k, val) in &v.state.about {
+        for (k, val) in &v.state.settings_page.about {
             r.info(about_text(k), about_text(val));
         }
         r.info(

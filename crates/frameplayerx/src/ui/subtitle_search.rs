@@ -1,6 +1,6 @@
 //! OpenSubtitles search, results and account forms.
 
-use super::{View, icons, page, sources, theme, widgets};
+use super::{View, fields, icons, page, theme, widgets};
 use crate::wording::language_name;
 use egui::RichText;
 use fp_sources::opensubtitles::{
@@ -533,8 +533,8 @@ fn account_form(ui: &mut egui::Ui, account: &mut Account, dispatch: &mut impl Fn
     if !account.signed_in || account.rejected {
         ui.label(tr!("subtitle-sign-in-note"));
         ui.add_enabled_ui(!account.busy, |ui| {
-            sources::text_field(ui, &mut account.username, tr!("subtitle-username"), false);
-            sources::text_field(ui, &mut account.password, tr!("source-password"), true);
+            fields::text_field(ui, &mut account.username, tr!("subtitle-username"), false);
+            fields::text_field(ui, &mut account.password, tr!("source-password"), true);
             let ready = !account.username.trim().is_empty() && !account.password.is_empty();
             if ui
                 .add_enabled_ui(ready, |ui| {

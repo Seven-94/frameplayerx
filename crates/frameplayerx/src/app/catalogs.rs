@@ -13,7 +13,7 @@ impl App {
         let Some(src) = self.services.opener.source(&source) else {
             return;
         };
-        let request_seq = self.ui.next_seq();
+        let request_seq = self.ui.sources.next_seq();
         let Some(seq) = self
             .ui
             .catalog_views(&source)
@@ -41,7 +41,7 @@ impl App {
         // After the server has heard that playback stopped.
         const HEARD: Duration = Duration::from_millis(800);
         if self.ui.screen == Screen::Home
-            && let Some(h) = &self.ui.home_server
+            && let Some(h) = &self.ui.home.server
             && let Some(p) = h.view.pages.first()
         {
             let (source, seq) = (h.source.clone(), p.seq);
@@ -52,7 +52,7 @@ impl App {
             source,
             page: SourcePage::Catalog(j),
             ..
-        }) = self.ui.source.as_mut()
+        }) = self.ui.sources.open.as_mut()
         else {
             return;
         };

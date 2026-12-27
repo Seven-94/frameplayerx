@@ -37,6 +37,10 @@ pub struct Keyboard {
     /// For the preview's pictures: keyboards that compose show on a system
     /// that can't.
     pub preview: bool,
+    /// Show keyboard was pressed while a keyboard with letter keys is
+    /// connected: this one shows anyway, until no text field is being typed
+    /// in.
+    pub anyway: bool,
     held: Option<Held>,
 }
 

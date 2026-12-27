@@ -93,7 +93,7 @@ impl App {
     fn save_settings(&mut self) {
         // "Who's watching?" is nobody's: what changes there lasts until a
         // profile opens.
-        if self.ui.who.is_some() {
+        if self.ui.profiles.who.is_some() {
             return;
         }
         match self.settings.save_open() {

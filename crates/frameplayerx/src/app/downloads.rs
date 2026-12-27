@@ -50,7 +50,7 @@ impl App {
         title: String,
         result: Result<(), String>,
     ) {
-        self.ui.download_asked.remove(&location);
+        self.ui.downloads.asked.remove(&location);
         let title = display_title(&title);
         match result {
             Ok(()) => self

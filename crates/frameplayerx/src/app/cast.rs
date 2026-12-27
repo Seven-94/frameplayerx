@@ -53,7 +53,7 @@ impl App {
         match event {
             CastEvent::Open(media) => self.play_cast(&media),
             CastEvent::Ask { media, address } => {
-                self.ui.cast_ask = Some(CastAsk {
+                self.ui.bar.cast_ask = Some(CastAsk {
                     title: request(&media).shown_title(),
                     media,
                     address: address.to_string(),
@@ -62,7 +62,7 @@ impl App {
                 self.repaint_cast_ask();
             }
             CastEvent::Withdrawn(id) => {
-                self.ui.cast_ask.take_if(|a| a.media.id == id);
+                self.ui.bar.cast_ask.take_if(|a| a.media.id == id);
                 self.repaint_cast_ask();
             }
             CastEvent::Control(command) => self.control_cast(command),
@@ -77,7 +77,7 @@ impl App {
 
     /// A casting app controls what it cast, not a video opened since.
     fn control_cast(&mut self, command: PlayerCommand) {
-        let opening = self.cast.opening && self.ui.opening.is_some();
+        let opening = self.cast.opening && self.ui.opening.title.is_some();
         let playing = self.playback.as_ref().is_some_and(|p| p.request.cast);
         match command {
             PlayerCommand::Seek { position } if opening => self.cast.seek = Some(position),
@@ -117,7 +117,7 @@ impl App {
 
     /// The answer to the question about a new device.
     pub(super) fn answer_cast(&mut self, answer: CastAnswer) {
-        let Some(ask) = self.ui.cast_ask.take() else {
+        let Some(ask) = self.ui.bar.cast_ask.take() else {
             return;
         };
         self.repaint_cast_ask();
@@ -144,7 +144,7 @@ impl App {
 
     /// Every frame.
     pub(super) fn publish_cast(&mut self) {
-        self.ui.cast_waits = self.cast.opening && self.opening.asked.elapsed() >= APP_WAITS;
+        self.ui.opening.cast_waits = self.cast.opening && self.opening.asked.elapsed() >= APP_WAITS;
         let casting = self
             .services
             .remote
@@ -152,11 +152,12 @@ impl App {
             .is_some_and(|r| r.cast_addr().is_some());
         if !casting {
             // Turned off while it asked.
-            self.ui.cast_ask = None;
+            self.ui.bar.cast_ask = None;
             return;
         }
         if self
             .ui
+            .bar
             .cast_ask
             .as_ref()
             .is_some_and(|a| a.since.elapsed() > ASK_FOR)
@@ -165,7 +166,7 @@ impl App {
         }
         let playback = self.playback.as_ref().filter(|p| p.request.cast);
         let state = match playback.map(|p| (p.player.state(), p.player.is_paused())) {
-            _ if self.cast.opening && self.ui.opening.is_some() => CastState::Opening,
+            _ if self.cast.opening && self.ui.opening.title.is_some() => CastState::Opening,
             None if self.cast.failed => CastState::Failed,
             None | Some((PlayerState::Ended, _)) => CastState::Closed,
             Some((PlayerState::Failed, _)) => CastState::Failed,
@@ -182,7 +183,7 @@ impl App {
             duration: playback.map_or(0.0, |p| p.player.duration()),
             seekable: playback.is_some_and(|p| p.player.can_seek()),
             // What it goes back to, as apps keep the two apart.
-            volume: f64::from(self.ui.unmute_volume.unwrap_or(volume)),
+            volume: f64::from(self.ui.bar.unmute_volume.unwrap_or(volume)),
             muted: volume <= 0.001,
         };
         if let Some(remote) = &self.services.remote {

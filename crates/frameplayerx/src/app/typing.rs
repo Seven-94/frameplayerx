@@ -47,7 +47,7 @@ impl App {
     /// a keyboard with letter keys is connected to type with and Show
     /// keyboard, in its place, wasn't pressed.
     pub(super) fn floating_keyboard_wanted(&self) -> bool {
-        self.keyboard_target().is_some() && (!self.ui.km_status.keyboard || self.ui.keyboard_anyway)
+        self.keyboard_target().is_some() && (!self.ui.km.status.keyboard || self.ui.keyboard.anyway)
     }
 
     /// The keyboard set, and the one that shows for the field typed in on
@@ -145,7 +145,7 @@ impl App {
         }
         panel.solid = solid;
         if show {
-            self.ui.keyboard_anyway = true;
+            self.ui.keyboard.anyway = true;
             self.panels[KEYBOARD].request_repaint();
         }
         for press in presses {

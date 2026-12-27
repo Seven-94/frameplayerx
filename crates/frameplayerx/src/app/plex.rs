@@ -6,10 +6,11 @@ use ui::plex::{LinkState, PlexHome};
 
 impl App {
     pub(super) fn plex_link_start(&mut self) {
-        let generation = self.ui.next_seq();
+        let generation = self.ui.sources.next_seq();
         let Some(f) = self
             .ui
-            .source_form
+            .sources
+            .form
             .as_mut()
             .filter(|f| f.kind == fp_sources::SourceKind::Plex && !f.plex.manual)
         else {
@@ -32,7 +33,7 @@ impl App {
     }
 
     pub(super) fn plex_link_poll(&mut self, generation: u64, pin: PlexPin) {
-        let current = self.ui.source_form.as_ref().is_some_and(|f| f.kind == fp_sources::SourceKind::Plex
+        let current = self.ui.sources.form.as_ref().is_some_and(|f| f.kind == fp_sources::SourceKind::Plex
             && !f.plex.manual
             && f.plex.generation == generation
             && matches!(&f.plex.state, LinkState::Waiting { pin: current, .. } if current.id == pin.id));
@@ -62,10 +63,11 @@ impl App {
     }
 
     pub(super) fn plex_connect(&mut self, config: fp_sources::PlexConfig) {
-        let generation = self.ui.next_seq();
+        let generation = self.ui.sources.next_seq();
         let Some(f) = self
             .ui
-            .source_form
+            .sources
+            .form
             .as_mut()
             .filter(|f| f.kind == fp_sources::SourceKind::Plex)
         else {
@@ -87,7 +89,8 @@ impl App {
 
     fn plex_form(&mut self, generation: u64) -> Option<&mut ui::SourceForm> {
         self.ui
-            .source_form
+            .sources
+            .form
             .as_mut()
             .filter(|f| f.kind == fp_sources::SourceKind::Plex && f.plex.generation == generation)
     }
@@ -145,7 +148,7 @@ impl App {
 
     /// Lists the servers of Plex Home member `user`, signed in as them.
     pub(super) fn plex_home_user(&mut self, user: usize, pin: String) {
-        let Some(f) = self.ui.source_form.as_mut() else {
+        let Some(f) = self.ui.sources.form.as_mut() else {
             return;
         };
         let generation = f.plex.generation;

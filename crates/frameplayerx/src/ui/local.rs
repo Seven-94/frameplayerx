@@ -93,7 +93,7 @@ pub fn library_page(
         None => cfg.address(),
     };
     let share = folder.is_none();
-    let scanning = v.state.scans.get(source).cloned();
+    let scanning = v.state.sources.scans.get(source).cloned();
     if l.folders
         && let Some(b) = l.folder.as_mut()
     {

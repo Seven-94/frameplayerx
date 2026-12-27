@@ -455,7 +455,7 @@ impl App {
 
     fn subtitle_panel_current(&self) -> bool {
         self.ui.subtitle_search.is_some()
-            && self.ui.tracks_open
+            && self.ui.tracks.open
             && self.ui_visible
             && !self.show_browser
             && self

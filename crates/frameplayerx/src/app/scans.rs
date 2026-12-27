@@ -23,7 +23,7 @@ impl App {
                 .toast(tr!("scan-insert-card", card = card, name = l.name.as_str()));
             return;
         }
-        if self.ui.scans.contains_key(source) {
+        if self.ui.sources.scans.contains_key(source) {
             self.ui.toast(tr!("scan-busy", name = cfg.name()));
             return;
         }
@@ -48,13 +48,14 @@ impl App {
                 fp_sources::SourceConfig::Library(l) => Some(l),
                 _ => None,
             })
-            .filter(|l| which(l) && !self.ui.scans.contains_key(&l.id))
+            .filter(|l| which(l) && !self.ui.sources.scans.contains_key(&l.id))
             .filter_map(|l| crate::services::libraries::scan_target(l).map(|t| (l.id.clone(), t)))
             .collect();
         for (source, (root, location_root)) in targets {
             let lib = self.services.library.clone();
             let tx = self.jobs.sender();
             self.ui
+                .sources
                 .scans
                 .insert(source.clone(), tr!("scan-starting").into());
             self.jobs.spawn("scan", move || {
@@ -100,19 +101,20 @@ impl App {
     /// for it: listing it wakes a server that sleeps, and tries a sign-in it
     /// refused once more.
     fn scan_share(&mut self, source: &str, force: bool, told: bool) {
-        if self.ui.scans.contains_key(source) {
+        if self.ui.sources.scans.contains_key(source) {
             return;
         }
         let Some(src) = self.services.opener.source(source) else {
             return;
         };
-        if let Some(l) = self.ui.library_page(source) {
+        if let Some(l) = self.ui.sources.library_page(source) {
             l.error = None;
             l.new_key = None;
         }
         let stop = Arc::new(AtomicBool::new(false));
         self.share_scans.insert(source.to_string(), stop.clone());
         self.ui
+            .sources
             .scans
             .insert(source.to_string(), tr!("scan-starting").into());
         let source = source.to_string();
@@ -149,7 +151,7 @@ impl App {
             return false;
         };
         stop.store(true, Ordering::Release);
-        self.ui.scans.remove(source);
+        self.ui.sources.scans.remove(source);
         true
     }
 
@@ -177,7 +179,7 @@ impl App {
         // The page says what went wrong for as long as it is open.
         let mut told = told;
         let result = result.map_err(|(error, new_key)| {
-            if let Some(l) = self.ui.library_page(source) {
+            if let Some(l) = self.ui.sources.library_page(source) {
                 l.error = Some(error.clone());
                 l.new_key = new_key;
                 told = false;
@@ -193,7 +195,7 @@ impl App {
         result: Result<fp_library::ScanReport, String>,
         told: bool,
     ) {
-        self.ui.scans.remove(source);
+        self.ui.sources.scans.remove(source);
         if self.source_config(source).is_none() {
             // Removed while it was scanned.
             let _ = self.services.library.forget_source(source);

@@ -67,7 +67,7 @@ impl App {
             &self.settings,
         );
         let mut facts = crate::crash::Facts {
-            about: self.ui.about.clone(),
+            about: self.ui.settings_page.about.clone(),
             sources: self
                 .services
                 .source_configs

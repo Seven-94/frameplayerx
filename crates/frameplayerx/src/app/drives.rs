@@ -99,6 +99,7 @@ impl App {
         self.ui.invalidate();
         if let Some(b) = self
             .ui
+            .sources
             .folder_mut()
             .filter(|b| b.source == REMOVABLE_SOURCE)
         {

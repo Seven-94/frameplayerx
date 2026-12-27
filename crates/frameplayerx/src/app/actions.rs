@@ -48,7 +48,7 @@ impl App {
             Action::ShowUpNext => {
                 self.ui.screen = Screen::UpNext;
                 self.ui.close_details_on(Screen::UpNext);
-                self.ui.picking = None;
+                self.ui.playlists.picking = None;
                 self.show_browser = true;
                 self.ui_visible = true;
             }
@@ -63,8 +63,8 @@ impl App {
             }
             Action::DeletePlaylist(id) => {
                 let r = self.services.library.delete_playlist(id);
-                if self.ui.playlist == Some(id) {
-                    self.ui.playlist = None;
+                if self.ui.playlists.open == Some(id) {
+                    self.ui.playlists.open = None;
                 }
                 self.library_changed("the change", |e| tr!("error-save-change", error = e), r);
             }
@@ -528,8 +528,8 @@ impl App {
                     0 => tr!("toast-playlist-made", name = name.as_str()),
                     n => tr!("toast-playlist-added", count = n, name = name.as_str()),
                 });
-                self.ui.picking = None;
-                self.ui.playlist_name.clear();
+                self.ui.playlists.picking = None;
+                self.ui.playlists.name.clear();
                 self.ui.invalidate();
             }
             Err(e) => self
@@ -584,6 +584,7 @@ impl App {
         p.close(&self.services.library);
         let Some(e) = self
             .ui
+            .sources
             .folder_mut()
             .filter(|_| kept)
             .and_then(|b| b.entries.iter_mut().find(|e| e.location == location))
@@ -618,7 +619,7 @@ impl App {
         if let Some(p) = self.playback.take() {
             self.close_video(p);
         }
-        if self.ui.opening.take().is_some() {
+        if self.ui.opening.title.take().is_some() {
             self.opening.drop_it();
             self.cast.stop_opening();
         }

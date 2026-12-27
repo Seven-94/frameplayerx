@@ -10,7 +10,7 @@ impl App {
         let Some(rx) = &self.services.worker_events else {
             return;
         };
-        let playing = self.playback.is_some() || self.ui.opening.is_some();
+        let playing = self.playback.is_some() || self.ui.opening.title.is_some();
         for ev in rx.try_iter() {
             use fp_library::WorkerEvent as E;
             let (done, total) = match ev {
@@ -58,7 +58,7 @@ impl App {
                 E::Started { .. } | E::Stopped => continue,
             };
             // Another message, such as a scan's, is read first.
-            let free = self.ui.current_toast().is_none() && self.ui.open_error.is_none();
+            let free = self.ui.current_toast().is_none() && self.ui.opening.error.is_none();
             if !self.worker_told && !playing && free && done < total {
                 self.worker_told = true;
                 self.ui.toast(if self.settings.make_thumbnails {
@@ -129,9 +129,9 @@ mod tests {
         assert_eq!(said(&mut app, made(3, 40)), None, "once");
 
         // A video opened meanwhile holds the worker off.
-        app.ui.opening = Some("Film".into());
+        app.ui.opening.title = Some("Film".into());
         said(&mut app, idle());
-        app.ui.opening = None;
+        app.ui.opening.title = None;
         assert_eq!(said(&mut app, made(1, 37)), None, "it goes on");
 
         said(&mut app, idle());

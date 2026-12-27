@@ -125,7 +125,7 @@ impl App {
             Cmd::Volume(d) => {
                 if let Some(p) = &self.playback {
                     let v = (p.player.volume() + d).clamp(0.0, 1.5);
-                    self.ui.unmute_volume = None;
+                    self.ui.bar.unmute_volume = None;
                     self.apply(Action::SetVolume(v));
                     let percent = format!("{:.0}", v * 100.0);
                     self.ui.toast(tr!("toast-volume", percent = percent));
@@ -157,8 +157,8 @@ impl App {
                 }
             }
             Cmd::ToggleAdjust => {
-                self.ui.adjust_open = !self.ui.adjust_open;
-                if self.ui.adjust_open {
+                self.ui.adjust.open = !self.ui.adjust.open;
+                if self.ui.adjust.open {
                     self.ui_visible = true;
                     self.show_browser = false;
                 }
@@ -192,8 +192,8 @@ impl App {
             Cmd::NextAudio => self.next_audio(),
             Cmd::ToggleTracks => {
                 if self.playback.is_some() {
-                    self.ui.tracks_open = !self.ui.tracks_open;
-                    if self.ui.tracks_open {
+                    self.ui.tracks.open = !self.ui.tracks.open;
+                    if self.ui.tracks.open {
                         self.ui_visible = true;
                         self.show_browser = false;
                     }
@@ -416,11 +416,11 @@ impl App {
         };
         let vol = p.player.volume();
         if vol <= 0.001 {
-            let v = self.ui.unmute_volume.take().unwrap_or(1.0);
+            let v = self.ui.bar.unmute_volume.take().unwrap_or(1.0);
             self.apply(Action::SetVolume(v));
             self.ui.toast(tr!("toast-sound-on"));
         } else {
-            self.ui.unmute_volume = Some(vol);
+            self.ui.bar.unmute_volume = Some(vol);
             self.apply(Action::SetVolume(0.0));
             self.ui.toast(tr!("toast-muted"));
         }
@@ -434,26 +434,26 @@ impl App {
             return;
         }
         let playing = self.playback.is_some();
-        if playing && self.ui.tracks_open && self.ui_visible && !self.show_browser {
+        if playing && self.ui.tracks.open && self.ui_visible && !self.show_browser {
             if self.ui.subtitle_search.is_some() {
                 self.back_from_subtitle_search();
             } else {
-                self.ui.tracks_open = false;
+                self.ui.tracks.open = false;
             }
-        } else if playing && self.ui.adjust_open && self.ui_visible && !self.show_browser {
-            self.ui.adjust_open = false;
+        } else if playing && self.ui.adjust.open && self.ui_visible && !self.show_browser {
+            self.ui.adjust.open = false;
         } else if (!playing || self.show_browser) && self.ui.details_here().is_some() {
-            self.ui.details = None;
-        } else if (!playing || self.show_browser) && self.ui.source_form.is_some() {
-            self.ui.source_form = None;
-        } else if (!playing || self.show_browser) && self.ui.pin_form.is_some() {
-            self.ui.pin_form = None;
+            self.ui.details.open = None;
+        } else if (!playing || self.show_browser) && self.ui.sources.form.is_some() {
+            self.ui.sources.form = None;
+        } else if (!playing || self.show_browser) && self.ui.sources.pin_form.is_some() {
+            self.ui.sources.pin_form = None;
         } else if (!playing || self.show_browser)
             && self.ui.screen == Screen::Sources
-            && self.ui.source.is_some()
+            && self.ui.sources.open.is_some()
         {
             // Up a folder, back a page, or out of the source.
-            if let Some(a) = self.ui.source_back() {
+            if let Some(a) = self.ui.sources.back() {
                 self.apply(a);
             }
         } else if playing && self.show_browser {
@@ -469,7 +469,7 @@ impl App {
         } else if self.ui.screen != Screen::Home {
             self.ui.screen = Screen::Home;
             self.ui.invalidate();
-            self.ui.refresh_home();
+            self.ui.home.refresh();
         }
         self.activity.note();
     }
@@ -563,16 +563,16 @@ impl App {
                 controls: self.ui_visible,
                 browser: self.show_browser,
             });
-            self.ui.scrub = Some(p.player.position());
+            self.ui.bar.scrub = Some(p.player.position());
             buzz.push((self.pointer.active, 0.15, 10));
         } else if self.gestures.scrub.as_ref().map(|s| s.open) != Some(self.opening.seq()) {
             // Another video began under it: that one plays on.
-            self.ui.scrub = None;
+            self.ui.bar.scrub = None;
             return;
         }
-        let at = self.ui.scrub.unwrap_or_else(|| p.player.position());
+        let at = self.ui.bar.scrub.unwrap_or_else(|| p.player.position());
         let moved = scrub_speed(push, duration) * dt as f64;
-        self.ui.scrub = Some((at + moved).clamp(0.0, duration));
+        self.ui.bar.scrub = Some((at + moved).clamp(0.0, duration));
         self.ui_visible = true;
         self.show_browser = false;
         self.panels[BAR].request_repaint();
@@ -584,7 +584,7 @@ impl App {
         let Some(s) = self.gestures.scrub.take() else {
             return;
         };
-        let at = self.ui.scrub.take();
+        let at = self.ui.bar.scrub.take();
         if s.open == self.opening.seq() && self.playback.is_some() {
             self.ui_visible = s.controls;
             self.show_browser = s.browser;

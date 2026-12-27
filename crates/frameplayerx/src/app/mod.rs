@@ -183,9 +183,7 @@ impl App {
             services,
             ui: UiState {
                 outdated,
-                who: (mode == Mode::Who).then(Default::default),
-                profiles: crate::profiles::list(),
-                profile: crate::profiles::current(),
+                profiles: ui::profiles::State::read((mode == Mode::Who).then(Default::default)),
                 ..UiState::default()
             },
             thumbs,
@@ -281,14 +279,14 @@ impl App {
     }
 
     pub fn set_about(&mut self, about: Vec<(String, String)>) {
-        self.ui.about = about;
+        self.ui.settings_page.about = about;
     }
 
     /// One line about the open video and the UI, for the preview harness.
     pub fn status_line(&self) -> String {
         let ui = format!(
             "ui_visible={} browser={} adjust={} tracks={}",
-            self.ui_visible, self.show_browser, self.ui.adjust_open, self.ui.tracks_open
+            self.ui_visible, self.show_browser, self.ui.adjust.open, self.ui.tracks.open
         );
         match &self.playback {
             Some(p) => format!(

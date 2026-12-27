@@ -954,7 +954,7 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
             next,
         }),
         Go::AddToPlaylist(item) => {
-            v.state.picking = Some(super::Picking {
+            v.state.playlists.picking = Some(super::Picking {
                 reqs: vec![OpenRequest::of_item(source, &item, false)],
                 title: item.name.clone(),
                 from_row: false,
@@ -982,7 +982,7 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
             version,
         }),
         Go::Details(item) => {
-            let seq = v.state.next_seq();
+            let seq = v.state.sources.next_seq();
             ask(
                 v,
                 seq,
@@ -999,7 +999,7 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
             );
         }
         Go::Search(text) => {
-            let seq = v.state.next_seq();
+            let seq = v.state.sources.next_seq();
             let text = text.trim().to_string();
             ask(v, seq, Load::Search(text.clone()));
             j.open(
@@ -1025,7 +1025,7 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
             });
             // Its listing loads as any folder's does, not as the catalog's.
             j.pages.push(Page {
-                seq: v.state.next_seq(),
+                seq: v.state.sources.next_seq(),
                 request_seq: None,
                 loading: false,
                 error: None,
@@ -1043,12 +1043,12 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
                 ask(v, seq, load);
                 return;
             }
-            let seq = v.state.next_seq();
+            let seq = v.state.sources.next_seq();
             ask(v, seq, load);
             j.open(seq, body);
         }
         Go::Tag(tag) => {
-            let seq = v.state.next_seq();
+            let seq = v.state.sources.next_seq();
             let query = CatalogQuery {
                 limit: PAGE,
                 ..CatalogQuery::tagged(&tag)
@@ -1459,10 +1459,10 @@ pub fn home_server(
         follow(v, source, view, go);
         return;
     }
-    v.state.leave_source();
-    let mut opened = match v.state.left_source(source).map(|sv| sv.page) {
+    v.state.sources.leave();
+    let mut opened = match v.state.sources.take_left(source).map(|sv| sv.page) {
         Some(super::SourcePage::Catalog(j)) => j,
-        _ => CatalogView::new(v.state.next_seq()),
+        _ => CatalogView::new(v.state.sources.next_seq()),
     };
     if let Some((seq, load)) = opened.reload() {
         v.actions.push(Action::Catalog {
@@ -2243,7 +2243,8 @@ fn details(
                     &OpenRequest::of_item(source, item, false),
                     &item.name,
                 );
-                if item.can_delete && super::delete_button(ui, v.state, &item.location) {
+                if item.can_delete && super::delete_file::delete_button(ui, v.state, &item.location)
+                {
                     go = Some(Go::Delete(item.clone()));
                 }
             });

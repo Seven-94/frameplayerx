@@ -102,7 +102,7 @@ impl App {
         self.update_visibility();
         let kb_target = self.keyboard_target();
         if kb_target.is_none() {
-            self.ui.keyboard_anyway = false;
+            self.ui.keyboard.anyway = false;
         }
         // With a keyboard connected, Show keyboard stands in its place.
         self.panels[KEYBOARD].visible = kb_target.is_some();
@@ -206,11 +206,11 @@ impl App {
         self.update_skip();
         self.give_up_slow_open();
         self.services
-            .set_worker_busy(self.playback.is_some() || self.ui.opening.is_some());
+            .set_worker_busy(self.playback.is_some() || self.ui.opening.title.is_some());
         self.sync_locks();
         self.check_drives();
         self.remote_events();
-        let was_skipping = self.ui.skipping_damaged;
+        let was_skipping = self.ui.bar.skipping_damaged;
         let mut bar_changed = false;
         if let Some(p) = &mut self.playback {
             p.save_progress(&self.services.library, false);
@@ -218,13 +218,13 @@ impl App {
             p.save_key(&self.services.library, false);
             let noticed = p.watch_decoding(self.settings.hardware_decoding);
             let (skipping, finished) = p.poll_damage_skip();
-            self.ui.skipping_damaged = skipping;
+            self.ui.bar.skipping_damaged = skipping;
             bar_changed = finished || noticed;
         } else {
-            self.ui.skipping_damaged = false;
+            self.ui.bar.skipping_damaged = false;
         }
         self.free_decoder_unasked();
-        if self.ui.skipping_damaged != was_skipping {
+        if self.ui.bar.skipping_damaged != was_skipping {
             self.panels[TOAST].request_repaint();
         }
         // The control bar's pill shows decoder notices and skipped stretches.
@@ -254,7 +254,7 @@ impl App {
         if let (Some(Offer::UpNext { left: Some(left) }), Some(i)) = (offer, next)
             && left <= 0.0
         {
-            self.ui.skip = None;
+            self.ui.bar.skip = None;
             self.play_queued(i);
             return;
         }
@@ -276,8 +276,8 @@ impl App {
             }
             skip => (skip, None),
         });
-        if skip != self.ui.skip {
-            self.ui.skip = skip;
+        if skip != self.ui.bar.skip {
+            self.ui.bar.skip = skip;
             self.panels[SKIP].request_repaint();
         }
     }
@@ -293,8 +293,8 @@ impl App {
         if playing
             && self.ui_visible
             && !paused
-            && !self.ui.adjust_open
-            && !self.ui.tracks_open
+            && !self.ui.adjust.open
+            && !self.ui.tracks.open
             && !self.show_browser
             && self.activity.idle_for().as_secs_f32() > self.settings.auto_hide_secs
         {
@@ -302,7 +302,8 @@ impl App {
         }
         // Woken while it opens (Menu, say), the library shows as for any
         // other open.
-        let opening_hidden = self.opening.hidden && !self.ui_visible && self.ui.opening.is_some();
+        let opening_hidden =
+            self.opening.hidden && !self.ui_visible && self.ui.opening.title.is_some();
         let browser = (!playing && !opening_hidden) || (self.ui_visible && self.show_browser);
         self.panels[MAIN].visible = browser;
         // Said where it can be acted on, on the library panel.
@@ -310,12 +311,12 @@ impl App {
             self.ui.toast(notice);
         }
         self.panels[BAR].visible = playing && self.ui_visible && !self.show_browser;
-        self.panels[ADJUST].visible = self.panels[BAR].visible && self.ui.adjust_open;
-        self.panels[TRACKS].visible = self.panels[BAR].visible && self.ui.tracks_open;
+        self.panels[ADJUST].visible = self.panels[BAR].visible && self.ui.adjust.open;
+        self.panels[TRACKS].visible = self.panels[BAR].visible && self.ui.tracks.open;
         // The picker opens on its lists, however it was closed.
-        if !self.ui.tracks_open {
-            self.ui.timing_open = None;
-            self.ui.subtitle_style_open = false;
+        if !self.ui.tracks.open {
+            self.ui.tracks.timing = None;
+            self.ui.tracks.style = false;
         }
         // The picker can take the bar's whole width.
         self.panels[CLOCK].visible = self.panels[BAR].visible && !self.panels[TRACKS].visible;
@@ -327,9 +328,9 @@ impl App {
             .is_some_and(|(_, t)| t.elapsed().as_secs_f32() < VIDEO_TOAST_SECS);
         let slow_open = opening_hidden && self.opening.asked.elapsed() >= SLOW_OPEN;
         self.panels[TOAST].visible =
-            (over_video && (live || self.ui.skipping_damaged)) || slow_open;
+            (over_video && (live || self.ui.bar.skipping_damaged)) || slow_open;
         self.panels[SKIP].visible =
-            over_video && (self.ui.skip.is_some() || self.ui.cast_ask.is_some());
+            over_video && (self.ui.bar.skip.is_some() || self.ui.bar.cast_ask.is_some());
         // Said and gone: it doesn't come back when the library opens.
         if over_video && !live {
             self.ui.toast = None;
@@ -384,7 +385,7 @@ impl App {
             } = self;
             let folder_play_all = folder_play_all
                 .as_ref()
-                .filter(|scan| state.folder_mut().is_some_and(|b| scan.is_of(b)))
+                .filter(|scan| state.sources.folder_mut().is_some_and(|b| scan.is_of(b)))
                 .and_then(FolderPlayAll::status);
             let mut view = View {
                 state,
@@ -429,7 +430,7 @@ impl App {
         for a in actions {
             self.apply(a);
         }
-        if !self.ui.tracks_open || !self.ui_visible || self.show_browser {
+        if !self.ui.tracks.open || !self.ui_visible || self.show_browser {
             self.close_subtitle_search();
         }
         self.sync_settings();
@@ -509,7 +510,7 @@ mod tests {
         let mut app = App::new(settings, Library::open_in_memory().expect("library"));
         app.ui_visible = false;
         app.opening.hidden = true;
-        app.ui.opening = Some("Next video".into());
+        app.ui.opening.title = Some("Next video".into());
         app.update_visibility();
         assert!(!app.panels[MAIN].visible);
         // Woken meanwhile.
@@ -518,7 +519,7 @@ mod tests {
         assert!(app.panels[MAIN].visible);
         // Failed: the library says why.
         app.ui_visible = false;
-        app.ui.opening = None;
+        app.ui.opening.title = None;
         app.update_visibility();
         assert!(app.panels[MAIN].visible);
     }
@@ -532,7 +533,7 @@ mod tests {
         let mut app = App::new(settings, Library::open_in_memory().expect("library"));
         app.ui_visible = false;
         app.opening.hidden = true;
-        app.ui.opening = Some("Next video".into());
+        app.ui.opening.title = Some("Next video".into());
         app.opening.asked = Instant::now();
         app.update_visibility();
         assert!(!app.panels[TOAST].visible, "a quick open shows nothing");

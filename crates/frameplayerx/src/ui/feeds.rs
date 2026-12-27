@@ -1112,7 +1112,7 @@ fn scene_grid(
 ) -> Picked {
     let haptics = v.settings.haptics_enabled;
     // A video open or opening has the network and the GPU to itself.
-    let clips = v.playback.is_none() && v.state.opening.is_none();
+    let clips = v.playback.is_none() && v.state.opening.title.is_none();
     let mut picked = Picked::default();
     page::scroll_from(ui, ("feed", source), window.take_offset(), |ui| {
         if list.is_empty() && !f.loading && f.error.is_none() {
@@ -1307,7 +1307,7 @@ fn details(
                         };
                         super::downloads::button(ui, parts, &queued, &scene.title);
                         if can_delete {
-                            delete = super::delete_button(ui, v.state, &scene.url);
+                            delete = super::delete_file::delete_button(ui, v.state, &scene.url);
                         }
                     });
                     // With several files, the Version chips below name them.

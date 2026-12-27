@@ -1,6 +1,7 @@
 //! Plex source setup: account linking, server choice and a tested manual token.
 
-use super::sources::{address_hint, name_field, name_hint, text_field};
+use super::fields::{name_field, text_field};
+use super::source_form::{address_hint, name_hint};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind};
 use super::{Action, SourceForm};
@@ -398,8 +399,8 @@ pub fn form(
         } else {
             link_rows(r, f, actions);
         }
-        super::sources::parallel_downloads_row(r, f);
-        super::sources::folders_library_row(r, f);
+        super::source_form::parallel_downloads_row(r, f);
+        super::source_form::folders_library_row(r, f);
         r.content(|ui| {
             widgets::section_label(ui, tr!("plex-connection-mode"));
             ui.add_enabled_ui(!matches!(f.plex.state, LinkState::Connecting), |ui| {
@@ -736,8 +737,7 @@ mod tests {
             ));
             saved.local_only = local_only;
             saved.allow_relay = allow_relay;
-            let mut form =
-                super::super::sources::edit_form(&fp_sources::SourceConfig::Plex(saved.clone()));
+            let mut form = super::super::edit_form(&fp_sources::SourceConfig::Plex(saved.clone()));
             assert_eq!(form.plex.connection, mode);
             assert_eq!(form.plex.selected.as_ref(), Some(&saved));
             assert!(form.plex.set_connection(mode).is_none());

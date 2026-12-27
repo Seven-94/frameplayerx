@@ -8,16 +8,16 @@ use fp_library::Library;
 impl App {
     /// Whether source `id` has a PIN and is not unlocked.
     pub(super) fn source_locked(&self, id: &str) -> bool {
-        crate::pin::locked(&self.settings.source_pins, &self.ui.unlocked_sources, id)
+        crate::pin::locked(&self.settings.source_pins, &self.ui.sources.unlocked, id)
     }
 
     /// Asks for the PIN of a locked source.
     pub(super) fn ask_pin(&mut self, source: &str) {
-        self.ui.source = None;
+        self.ui.sources.open = None;
         self.ui.screen = Screen::Sources;
         self.show_browser = true;
         self.ui_visible = true;
-        self.ui.pin_form = Some(ui::PinForm {
+        self.ui.sources.pin_form = Some(ui::PinForm {
             source: source.to_string(),
             name: self.source_name(source),
             ..Default::default()
@@ -37,7 +37,7 @@ impl App {
     /// What locked sources hide: their videos.
     fn locked_hidden(&self) -> fp_library::Hidden {
         fp_library::Hidden {
-            sources: crate::pin::locked_ids(&self.settings.source_pins, &self.ui.unlocked_sources),
+            sources: crate::pin::locked_ids(&self.settings.source_pins, &self.ui.sources.unlocked),
         }
     }
 
@@ -51,7 +51,7 @@ impl App {
         if hidden != self.services.library.hidden() {
             self.services.library.set_hidden(hidden);
             self.ui.invalidate();
-            self.ui.delete_checks.clear();
+            self.ui.delete_file.checks.clear();
             // Locking a source stops its video.
             if self
                 .playback
@@ -70,22 +70,22 @@ impl App {
             .get(&source)
             .is_some_and(|h| crate::pin::verify(h, pin));
         if right {
-            let downloads = self.ui.pin_form.take().is_some_and(|f| f.downloads);
-            self.ui.unlocked_sources.insert(source.clone());
+            let downloads = self.ui.sources.pin_form.take().is_some_and(|f| f.downloads);
+            self.ui.sources.unlocked.insert(source.clone());
             self.sync_locks();
             if downloads {
                 self.open_downloads_of(source);
             } else {
                 self.open_source(source);
             }
-        } else if let Some(f) = self.ui.pin_form.as_mut() {
+        } else if let Some(f) = self.ui.sources.pin_form.as_mut() {
             f.pin.clear();
             f.wrong = true;
         }
     }
 
     pub(super) fn lock_source(&mut self, id: &str) {
-        self.ui.unlocked_sources.remove(id);
+        self.ui.sources.unlocked.remove(id);
         self.close_source_view(id);
         if self
             .playback
@@ -106,27 +106,27 @@ impl App {
             self.ask_pin(source);
             return;
         }
-        self.ui.pin_form = None;
+        self.ui.sources.pin_form = None;
         let name = self.source_name(source);
         match pin {
             Some(pin) if crate::pin::valid(&pin) => {
                 self.settings
                     .source_pins
                     .insert(source.to_string(), crate::pin::hash(&pin));
-                self.ui.unlocked_sources.remove(source);
+                self.ui.sources.unlocked.remove(source);
                 self.close_source_view(source);
                 // Locked now: its details are not for showing.
                 let editing =
                     |f: &ui::SourceForm| f.editing.as_ref().is_some_and(|c| c.id() == source);
-                if self.ui.source_form.as_ref().is_some_and(editing) {
-                    self.ui.source_form = None;
+                if self.ui.sources.form.as_ref().is_some_and(editing) {
+                    self.ui.sources.form = None;
                 }
                 self.ui.toast(tr!("source-pin-set", name = name.as_str()));
             }
             Some(_) => {}
             None => {
                 self.settings.source_pins.remove(source);
-                self.ui.unlocked_sources.remove(source);
+                self.ui.sources.unlocked.remove(source);
                 self.ui
                     .toast(tr!("source-pin-removed", name = name.as_str()));
             }

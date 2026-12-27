@@ -23,7 +23,7 @@ impl App {
     /// typing never leaks into scripted runs).
     pub fn enable_evdev(&mut self) {
         let reader = EvdevReader::new();
-        self.ui.km_status = reader.status();
+        self.ui.km.status = reader.status();
         self.km.reader = Some(reader);
     }
 
@@ -39,8 +39,8 @@ impl App {
         if let Some(reader) = &mut self.km.reader {
             events = reader.poll(!unfocused);
             let status = reader.status();
-            if self.ui.km_status != status {
-                self.ui.km_status = status;
+            if self.ui.km.status != status {
+                self.ui.km.status = status;
                 self.panels[MAIN].request_repaint();
             }
         }
@@ -64,15 +64,15 @@ impl App {
     ) {
         let on_km_settings = self.panels[MAIN].visible
             && self.ui.screen == Screen::Settings
-            && self.ui.settings_tab == SettingsTab::BluetoothUsb;
+            && self.ui.settings_page.tab == SettingsTab::BluetoothUsb;
         if !on_km_settings {
-            self.ui.km_listening = None;
+            self.ui.km.listening = None;
         }
 
-        if let Some(target_action) = self.ui.km_listening {
+        if let Some(target_action) = self.ui.km.listening {
             self.km.controls.clear();
             if let Some(bind) = events.iter().find_map(KmEvent::pressed) {
-                self.ui.km_listening = None;
+                self.ui.km.listening = None;
                 // Esc cancels, as a keyboard user expects.
                 let cancel = bind == InputBind::key(KeyCode::Escape);
                 let moved = (!cancel)
@@ -81,7 +81,7 @@ impl App {
                 if let Some(prev) = moved {
                     self.ui.toast(tr!(
                         "toast-km-rebound",
-                        input = bind.label(self.ui.km_status.gamepad.unwrap_or_default()),
+                        input = bind.label(self.ui.km.status.gamepad.unwrap_or_default()),
                         action = prev.label()
                     ));
                 }
@@ -305,15 +305,15 @@ mod tests {
         });
         assert_eq!(app.keyboard_target(), Some(MAIN));
         assert!(app.floating_keyboard_wanted());
-        app.ui.km_status.keyboard = true;
+        app.ui.km.status.keyboard = true;
         assert!(
             !app.floating_keyboard_wanted(),
             "a connected keyboard hides the floating one"
         );
         // Show keyboard, in its place, brings it up anyway.
-        app.ui.keyboard_anyway = true;
+        app.ui.keyboard.anyway = true;
         assert!(app.floating_keyboard_wanted());
-        app.ui.keyboard_anyway = false;
+        app.ui.keyboard.anyway = false;
         assert!(!app.settings.follow);
 
         // Pressing `F` (normally Screen follows you) types "f" instead of
@@ -430,8 +430,8 @@ mod tests {
         let mut app = test_app();
         app.panels[MAIN].visible = true;
         app.ui.screen = Screen::Settings;
-        app.ui.settings_tab = SettingsTab::BluetoothUsb;
-        app.ui.km_listening = Some(KeyAction::Mute);
+        app.ui.settings_page.tab = SettingsTab::BluetoothUsb;
+        app.ui.km.listening = Some(KeyAction::Mute);
 
         let mut buzz = Vec::new();
         app.keyboard_and_mouse(
@@ -452,7 +452,7 @@ mod tests {
             &mut buzz,
         );
 
-        assert_eq!(app.ui.km_listening, None);
+        assert_eq!(app.ui.km.listening, None);
         assert_eq!(
             app.settings
                 .keyboard_mouse
@@ -467,8 +467,8 @@ mod tests {
         let mut app = test_app();
         app.panels[MAIN].visible = true;
         app.ui.screen = Screen::Settings;
-        app.ui.settings_tab = SettingsTab::BluetoothUsb;
-        app.ui.km_listening = Some(KeyAction::Mute);
+        app.ui.settings_page.tab = SettingsTab::BluetoothUsb;
+        app.ui.km.listening = Some(KeyAction::Mute);
         let before = app.settings.keyboard_mouse.clone();
 
         let mut buzz = Vec::new();
@@ -490,7 +490,7 @@ mod tests {
             &mut buzz,
         );
 
-        assert_eq!(app.ui.km_listening, None);
+        assert_eq!(app.ui.km.listening, None);
         assert_eq!(app.settings.keyboard_mouse, before, "nothing bound");
     }
 }

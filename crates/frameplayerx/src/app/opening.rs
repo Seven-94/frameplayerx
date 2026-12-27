@@ -97,7 +97,8 @@ impl App {
         // A second Next while the first video still opens keeps the controls
         // hidden too.
         let hidden = !self.ui_visible
-            && (self.playback.is_some() || (self.opening.hidden && self.ui.opening.is_some()));
+            && (self.playback.is_some()
+                || (self.opening.hidden && self.ui.opening.title.is_some()));
         // Close the current video first: it holds a hardware decoder session,
         // and with Steam holding others the new video could not get one, fell
         // back to software and stuttered ("Hardware decoder busy"). It
@@ -114,8 +115,8 @@ impl App {
         let opener = self.services.opener.clone();
         let settings = self.settings.clone();
         let reports = self.services.watch.clone();
-        self.ui.opening = Some(req.shown_title());
-        self.ui.open_error = None;
+        self.ui.opening.title = Some(req.shown_title());
+        self.ui.opening.error = None;
         self.services.set_worker_busy(true);
         self.jobs.spawn("open", move || {
             let opened = playback::open(req, &opener, &lib, &settings, &reports);
@@ -136,7 +137,7 @@ impl App {
             }
             return;
         }
-        self.ui.opening = None;
+        self.ui.opening.title = None;
         let then = std::mem::take(&mut self.opening.then);
         match r {
             // Its source was locked while it opened.
@@ -172,9 +173,9 @@ impl App {
                         p.keep(kept);
                     }
                 }
-                self.ui.open_error = None;
-                self.ui.adjust_open = false;
-                self.ui.tracks_open = then.tracks_open;
+                self.ui.opening.error = None;
+                self.ui.adjust.open = false;
+                self.ui.tracks.open = then.tracks_open;
                 // An earlier open or autoplay can complete during a scan.
                 // Keep the scan controls visible.
                 self.show_browser = self
@@ -197,7 +198,7 @@ impl App {
             Err(e) => {
                 log::warn!("open failed: {e}");
                 self.cast_opened(false);
-                self.ui.open_error = Some(e);
+                self.ui.opening.error = Some(e);
             }
         }
     }
@@ -205,10 +206,10 @@ impl App {
     /// Gives up on a video that has been opening for [`OPEN_TIMEOUT`]: says
     /// so, and closes it if it opens after all (its answer is stale then).
     pub(super) fn give_up_slow_open(&mut self) {
-        if self.ui.opening.is_none() || self.opening.asked.elapsed() < OPEN_TIMEOUT {
+        if self.ui.opening.title.is_none() || self.opening.asked.elapsed() < OPEN_TIMEOUT {
             return;
         }
-        let title = self.ui.opening.take().unwrap_or_default();
+        let title = self.ui.opening.title.take().unwrap_or_default();
         log::warn!(
             "gave up opening {} after {} s",
             if self.cast.opening {
@@ -222,7 +223,7 @@ impl App {
         self.cast.stop_opening();
         self.cast_opened(false);
         let seconds = OPEN_TIMEOUT.as_secs();
-        self.ui.open_error = Some(tr!(
+        self.ui.opening.error = Some(tr!(
             "open-timeout",
             title = title.as_str(),
             seconds = seconds
@@ -401,10 +402,10 @@ impl App {
     /// Ends Steam's browser helpers holding the hardware decoder off the
     /// frame loop, then reopens the video in hardware.
     pub(super) fn free_decoder(&mut self) {
-        if self.ui.freeing_decoder {
+        if self.ui.bar.freeing_decoder {
             return;
         }
-        self.ui.freeing_decoder = true;
+        self.ui.bar.freeing_decoder = true;
         self.decoder_freed_at = Some(Instant::now());
         self.repaint_all();
         self.jobs.spawn("free-decoder", || {
@@ -431,7 +432,7 @@ impl App {
     }
 
     pub(super) fn decoder_freed(&mut self, result: Result<usize, String>) {
-        self.ui.freeing_decoder = false;
+        self.ui.bar.freeing_decoder = false;
         self.repaint_all();
         match result {
             Ok(_) => {
@@ -444,7 +445,7 @@ impl App {
                         freed_decoder: true,
                         ..Then::default()
                     });
-                } else if self.ui.opening.is_none() {
+                } else if self.ui.opening.title.is_none() {
                     self.ui.toast(tr!("toast-decoder-freed"));
                 }
             }

@@ -50,7 +50,7 @@ pub fn buttons(ui: &mut egui::Ui, v: &mut View, req: &OpenRequest) {
     )
     .clicked()
     {
-        v.state.picking = Some(Picking {
+        v.state.playlists.picking = Some(Picking {
             reqs: vec![req.clone()],
             title: req.shown_title(),
             from_row: false,
@@ -152,7 +152,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             )
             .clicked()
         {
-            v.state.picking = Some(Picking {
+            v.state.playlists.picking = Some(Picking {
                 reqs: q.items.clone(),
                 title: tr!("player-up-next").into(),
                 from_row: false,
@@ -165,7 +165,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             v.actions.push(Action::ShowBrowser(false));
         } else {
             v.state.screen = super::Screen::Home;
-            v.state.refresh_home();
+            v.state.home.refresh();
         }
     }
     let Some((_, rows)) = v.state.up_next.take() else {

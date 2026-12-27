@@ -54,8 +54,13 @@ impl App {
         };
         self.cancel_folder_play_all();
         // Into the listing on screen, else a folder page of its own.
-        if !self.ui.folder_mut().is_some_and(|b| b.source == source) {
-            self.ui.source = Some(SourceView {
+        if !self
+            .ui
+            .sources
+            .folder_mut()
+            .is_some_and(|b| b.source == source)
+        {
+            self.ui.sources.open = Some(SourceView {
                 source: source.clone(),
                 name: src.name().to_string(),
                 page: SourcePage::Folders(Browse {
@@ -64,7 +69,7 @@ impl App {
                 }),
             });
         }
-        let Some(b) = self.ui.folder_mut() else {
+        let Some(b) = self.ui.sources.folder_mut() else {
             return;
         };
         b.location = location.clone();
@@ -139,6 +144,7 @@ impl App {
     ) {
         let Some(b) = self
             .ui
+            .sources
             .folder_mut()
             .filter(|b| b.source == source && b.location.as_deref() == location)
         else {
@@ -185,7 +191,7 @@ impl App {
         if library {
             self.scan_source(&source, false, false);
         }
-        let folder = self.ui.folder_mut().filter(|b| b.source == source);
+        let folder = self.ui.sources.folder_mut().filter(|b| b.source == source);
         if !library || folder.is_some() {
             let location = folder.and_then(|b| b.location.clone());
             self.browse(source, location);
@@ -195,15 +201,15 @@ impl App {
     /// Opens a source at its top in the browser its kind gets: the videos
     /// and folders of a library, on the headset or a share, a Jellyfin/Emby
     /// client, a feed's scenes, or folders. One with filters is as it was
-    /// left (see [`UiState::keep_source`]).
+    /// left (see [`ui::sources::State::keep`]).
     pub(super) fn open_source(&mut self, source: String) {
         self.ui.close_details_on(Screen::Sources);
-        self.ui.pin_form = None;
-        self.ui.source_form = None;
+        self.ui.sources.pin_form = None;
+        self.ui.sources.form = None;
         self.ui.screen = Screen::Sources;
-        self.ui.leave_source();
+        self.ui.sources.leave();
         if source == crate::services::LOCAL_HUB {
-            self.ui.source = Some(SourceView {
+            self.ui.sources.open = Some(SourceView {
                 source,
                 name: tr!("sources-local").into(),
                 page: SourcePage::Local(Default::default()),
@@ -211,7 +217,7 @@ impl App {
             return;
         }
         if source == crate::services::DOWNLOADS_HUB {
-            self.ui.source = Some(SourceView {
+            self.ui.sources.open = Some(SourceView {
                 source,
                 name: tr!("downloads").into(),
                 page: SourcePage::Downloads(Default::default()),
@@ -228,7 +234,7 @@ impl App {
             .source_config(&source)
             .filter(|c| crate::profiles::needs_sign_in(c))
         {
-            self.ui.source_form = Some(ui::sources::edit_form(cfg));
+            self.ui.sources.form = Some(ui::edit_form(cfg));
             self.ui.toast(tr!("profiles-sign-in", name = cfg.name()));
             return;
         }
@@ -242,7 +248,7 @@ impl App {
         };
         let name = self.source_name(&source);
         self.feeds.forget_waiting();
-        let left = self.ui.left_source(&source).map(|sv| sv.page);
+        let left = self.ui.sources.take_left(&source).map(|sv| sv.page);
         let view = |page| SourceView {
             source: source.clone(),
             name: name.clone(),
@@ -255,17 +261,17 @@ impl App {
                     _ => ui::local::LibraryView::new(&source),
                 };
                 l.grid.results = None;
-                self.ui.source = Some(view(SourcePage::Library(l)));
+                self.ui.sources.open = Some(view(SourcePage::Library(l)));
                 // New files show up without a restart.
                 self.scan_source(&source, false, false);
             }
             fp_sources::SourceKind::MediaBrowser | fp_sources::SourceKind::Plex => {
                 let mut j = match left {
                     Some(SourcePage::Catalog(j)) => j,
-                    _ => ui::catalog::CatalogView::new(self.ui.next_seq()),
+                    _ => ui::catalog::CatalogView::new(self.ui.sources.next_seq()),
                 };
                 let load = j.reload();
-                self.ui.source = Some(view(SourcePage::Catalog(j)));
+                self.ui.sources.open = Some(view(SourcePage::Catalog(j)));
                 if let Some((seq, load)) = load {
                     self.apply(Action::Catalog { source, seq, load });
                 }
@@ -276,11 +282,11 @@ impl App {
                     _ => ui::feeds::FeedView::new(kind),
                 };
                 f.loading = true;
-                self.ui.source = Some(view(SourcePage::Feed(f)));
+                self.ui.sources.open = Some(view(SourcePage::Feed(f)));
                 self.apply(Action::FeedLoad { source });
             }
             _ => {
-                self.ui.source = Some(view(SourcePage::Folders(Browse {
+                self.ui.sources.open = Some(view(SourcePage::Folders(Browse {
                     source: source.clone(),
                     ..Default::default()
                 })));
@@ -296,7 +302,7 @@ impl App {
         if let Some(SourceView {
             page: SourcePage::Downloads(d),
             ..
-        }) = self.ui.source.as_mut()
+        }) = self.ui.sources.open.as_mut()
         {
             d.source = Some((source, name));
         }
@@ -485,8 +491,8 @@ impl App {
         // Its browser and saved listing were made with the old details.
         self.close_source_view(&id);
         let _ = std::fs::remove_file(fp_sources::FeedLibrary::cache_path(&id));
-        self.ui.home = None;
-        self.ui.delete_checks.clear();
+        self.ui.home.rows = None;
+        self.ui.delete_file.checks.clear();
         saved
     }
 
@@ -501,7 +507,7 @@ impl App {
         if self.settings.home_server.as_deref() == Some(id) {
             self.settings.home_server = None;
         }
-        self.ui.unlocked_sources.remove(id);
+        self.ui.sources.unlocked.remove(id);
         self.stop_share_scan(id);
         self.close_source_view(id);
         let _ = std::fs::remove_file(fp_sources::FeedLibrary::cache_path(id));
@@ -521,7 +527,7 @@ impl App {
             });
         }
         self.ui.invalidate();
-        self.ui.delete_checks.clear();
+        self.ui.delete_file.checks.clear();
         let list = self
             .services
             .source_configs
@@ -537,15 +543,21 @@ impl App {
     /// Leaves source `id`'s browser if it is open, and drops its rows on Home
     /// and what is kept of it.
     pub(super) fn close_source_view(&mut self, id: &str) {
-        self.ui.home_server.take_if(|h| h.source == id);
-        if self.ui.source.as_ref().is_some_and(|s| s.source == id) {
-            self.ui.source = None;
+        self.ui.home.server.take_if(|h| h.source == id);
+        if self
+            .ui
+            .sources
+            .open
+            .as_ref()
+            .is_some_and(|s| s.source == id)
+        {
+            self.ui.sources.open = None;
         }
-        self.ui.left.remove(id);
+        self.ui.sources.left.remove(id);
     }
 
     pub(super) fn discover_dlna(&mut self) {
-        self.ui.dlna_searching = true;
+        self.ui.sources.dlna_searching = true;
         self.jobs.spawn("dlna", || {
             Job::Dlna(
                 fp_sources::discover(Duration::from_secs(3)).map_err(|e| crate::errors::source(&e)),

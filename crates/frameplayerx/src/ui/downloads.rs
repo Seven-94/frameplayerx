@@ -3,16 +3,40 @@
 //! with Unlock. A source opens on its downloads and how each is going. And
 //! the Download button on a video's page.
 
+use super::confirm::Confirm;
+use super::delete_file::{CHECK_RETRY, ServerCheck};
 use super::page;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, PinForm, ServerCheck, View, icons};
+use super::{Action, PinForm, View, icons};
 use crate::playback::OpenRequest;
 use crate::wording::{display_title, fmt_size};
 use egui::{Align, Layout, RichText, Sense, Vec2};
-use fp_library::{Download, DownloadCount, DownloadState, MediaRecord};
+use fp_library::{Download, DownloadCount, DownloadState, MediaId, MediaRecord};
 use fp_sources::{SourceConfig, SourceKind};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+/// Downloads, wherever they show.
+#[derive(Default)]
+pub struct State {
+    /// Whether videos may be downloaded, by source and location, as their
+    /// servers answered.
+    pub checks: HashMap<(String, String), ServerCheck>,
+    /// Videos whose Download was pressed, until their download is noted.
+    pub asked: HashSet<String>,
+    /// Cancelling or removing one.
+    removing: Confirm<MediaId>,
+    /// How many each source has, as read at a generation of the downloads
+    /// with these sources hidden.
+    counts: Option<(u64, fp_library::Hidden, HashMap<String, DownloadCount>)>,
+}
+
+impl State {
+    /// They are counted afresh when next drawn.
+    pub fn refresh(&mut self) {
+        self.counts = None;
+    }
+}
 
 /// The Downloads place: its list of sources, or one source's downloads.
 #[derive(Default)]
@@ -46,7 +70,7 @@ pub fn network(c: &SourceConfig) -> bool {
 pub(super) fn counts(v: &mut View) -> HashMap<String, DownloadCount> {
     let generation = v.services.downloads.generation();
     let hidden = v.services.library.hidden();
-    if let Some((g, h, c)) = &v.state.download_counts
+    if let Some((g, h, c)) = &v.state.downloads.counts
         && *g == generation
         && *h == hidden
     {
@@ -59,7 +83,7 @@ pub(super) fn counts(v: &mut View) -> HashMap<String, DownloadCount> {
         .unwrap_or_default()
         .into_iter()
         .collect();
-    v.state.download_counts = Some((generation, hidden, counts.clone()));
+    v.state.downloads.counts = Some((generation, hidden, counts.clone()));
     counts
 }
 
@@ -91,7 +115,7 @@ pub(super) fn total(counts: &HashMap<String, DownloadCount>) -> DownloadCount {
 }
 
 fn locked(v: &View, source: &str) -> bool {
-    crate::pin::locked(&v.settings.source_pins, &v.state.unlocked_sources, source)
+    crate::pin::locked(&v.settings.source_pins, &v.state.sources.unlocked, source)
 }
 
 /// Where new downloads go, and the room there.
@@ -221,7 +245,7 @@ fn source_row(
                         )
                         .clicked()
                         {
-                            v.state.pin_form = Some(PinForm {
+                            v.state.sources.pin_form = Some(PinForm {
                                 source: c.id().to_string(),
                                 name: c.name().to_string(),
                                 downloads: true,
@@ -462,12 +486,12 @@ fn allowed(p: &mut Parts, source_id: &str, location: &str) -> bool {
         return allowed;
     }
     let key = (source_id.to_string(), location.to_string());
-    match p.state.download_checks.get(&key) {
+    match p.state.downloads.checks.get(&key) {
         Some(ServerCheck::Answered(allowed)) => *allowed,
         Some(ServerCheck::Asking) => false,
-        Some(ServerCheck::Failed(at)) if at.elapsed() < super::CHECK_RETRY => false,
+        Some(ServerCheck::Failed(at)) if at.elapsed() < CHECK_RETRY => false,
         _ => {
-            p.state.download_checks.insert(key, ServerCheck::Asking);
+            p.state.downloads.checks.insert(key, ServerCheck::Asking);
             p.actions.push(Action::CheckDownload {
                 source_id: source_id.to_string(),
                 location: location.to_string(),
@@ -506,7 +530,7 @@ pub(super) fn button(ui: &mut egui::Ui, mut p: Parts, req: &OpenRequest, title: 
         .as_ref()
         .and_then(|r| library.download(r.id).ok().flatten());
     let Some(d) = download else {
-        if p.state.download_asked.contains(&req.location) {
+        if p.state.downloads.asked.contains(&req.location) {
             ui.add_enabled_ui(false, |ui| {
                 widgets::button(
                     ui,
@@ -535,7 +559,7 @@ pub(super) fn button(ui: &mut egui::Ui, mut p: Parts, req: &OpenRequest, title: 
             .tip(tr!("download-tip"))
             .clicked()
         {
-            p.state.download_asked.insert(req.location.clone());
+            p.state.downloads.asked.insert(req.location.clone());
             p.actions.push(Action::Download {
                 req: OpenRequest {
                     source_id: Some(source),
@@ -585,7 +609,7 @@ fn remove_button(ui: &mut egui::Ui, p: &mut Parts, d: &Download, idle: &str, ico
         tr!("download-cancel-confirm")
     };
     let draw = |ui: &mut egui::Ui, label: &str, kind| widgets::button(ui, Some(icon), label, kind);
-    let removing = &mut p.state.download_removing;
+    let removing = &mut p.state.downloads.removing;
     if removing.button(ui, d.media_id, idle, confirm, draw) {
         p.actions.push(Action::RemoveDownload(d.media_id));
     }

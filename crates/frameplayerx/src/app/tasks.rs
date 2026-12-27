@@ -184,12 +184,12 @@ impl App {
                 new_key,
             } => self.listed(&source, location.as_deref(), result, new_key),
             Job::ScanStatus { source, status } => {
-                if let Some(s) = self.ui.scans.get_mut(&source) {
+                if let Some(s) = self.ui.sources.scans.get_mut(&source) {
                     *s = status;
                 }
                 // Listing a share can take a while: what is found shows.
                 if self.share_scans.contains_key(&source)
-                    && let Some(l) = self.ui.library_page(&source)
+                    && let Some(l) = self.ui.sources.library_page(&source)
                 {
                     l.grid.results = None;
                 }
@@ -233,12 +233,12 @@ impl App {
                 result,
                 cached,
             } => {
-                if let Some(f) = self.ui.feed_page(&source) {
+                if let Some(f) = self.ui.sources.feed_page(&source) {
                     f.loaded(result, cached);
                 }
             }
             Job::FeedScan { source, scenes } => {
-                if let Some(f) = self.ui.feed_page(&source) {
+                if let Some(f) = self.ui.sources.feed_page(&source) {
                     f.scanned(scenes);
                 }
             }
@@ -257,7 +257,10 @@ impl App {
                     Some(allowed) => ui::ServerCheck::Answered(allowed),
                     None => ui::ServerCheck::Failed(Instant::now()),
                 };
-                self.ui.delete_checks.insert((source_id, location), check);
+                self.ui
+                    .delete_file
+                    .checks
+                    .insert((source_id, location), check);
                 self.panels[MAIN].request_repaint();
             }
             Job::Deleted {
@@ -274,7 +277,10 @@ impl App {
                     Some(allowed) => ui::ServerCheck::Answered(allowed),
                     None => ui::ServerCheck::Failed(Instant::now()),
                 };
-                self.ui.download_checks.insert((source_id, location), check);
+                self.ui
+                    .downloads
+                    .checks
+                    .insert((source_id, location), check);
                 self.panels[MAIN].request_repaint();
             }
             Job::DownloadAdded {
@@ -293,9 +299,9 @@ impl App {
                 result,
             } => self.subtitle_file_finished(seq, selection, search, location, result),
             Job::Dlna(r) => {
-                self.ui.dlna_searching = false;
+                self.ui.sources.dlna_searching = false;
                 match r {
-                    Ok(d) => self.ui.dlna_found = d,
+                    Ok(d) => self.ui.sources.dlna_found = d,
                     Err(e) => self
                         .ui
                         .toast(tr!("dlna-search-failed", error = e.to_string())),

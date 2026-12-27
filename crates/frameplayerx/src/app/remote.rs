@@ -42,7 +42,7 @@ impl App {
         for ev in self.services.remote_events() {
             match ev {
                 // Nothing plays before someone is picked.
-                fp_remote::RemoteEvent::Command(_) if self.ui.who.is_some() => {}
+                fp_remote::RemoteEvent::Command(_) if self.ui.profiles.who.is_some() => {}
                 fp_remote::RemoteEvent::Command(c) => self.player_command(c),
                 fp_remote::RemoteEvent::Cast(c) => self.cast_event(c),
                 fp_remote::RemoteEvent::Text(t) => {
@@ -55,7 +55,7 @@ impl App {
                         p.push(egui::Event::Text(t));
                     } else if self.settings.watch_history {
                         // A search of what was watched.
-                        self.ui.history.search = t;
+                        self.ui.history.grid.search = t;
                         self.ui.screen = Screen::History;
                         self.ui.close_details_on(Screen::History);
                         self.ui.invalidate();
@@ -94,7 +94,7 @@ impl App {
             C::Stop => Action::ClosePlayback,
             C::Recenter => Action::Recenter,
             C::SetVolume { volume } => {
-                self.ui.unmute_volume = None;
+                self.ui.bar.unmute_volume = None;
                 Action::SetVolume(volume as f32)
             }
             C::ToggleMute => {
@@ -182,7 +182,7 @@ impl App {
         let Some(p) = &self.playback else {
             self.published.picture = None;
             remote.publish_details(&RemoteDetails {
-                choosing_profile: self.ui.who.is_some(),
+                choosing_profile: self.ui.profiles.who.is_some(),
                 ..RemoteDetails::default()
             });
             return;
