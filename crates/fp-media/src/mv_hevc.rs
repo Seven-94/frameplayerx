@@ -16,7 +16,7 @@ pub(crate) mod syntax;
 mod tests;
 
 use crate::Result;
-use crate::decode::{Decoder, Frame, Packet, Skip};
+use crate::decode::{Decoder, Frame, Packet, Parameters, Skip};
 use crate::input::Input;
 use crate::mvc::{Bad, side_by_side};
 use fp_ffmpeg_sys as ff;
@@ -131,30 +131,6 @@ struct Tag {
     rpu: Option<std::sync::Arc<[u8]>>,
 }
 
-/// A copy of a stream's codec parameters.
-struct Params(*mut ff::AVCodecParameters);
-
-impl Params {
-    fn copy(par: *const ff::AVCodecParameters) -> Result<Params> {
-        // SAFETY: a fresh allocation the copy is made into, freed on failure.
-        unsafe {
-            let mut p = ff::avcodec_parameters_alloc();
-            if p.is_null() || ff::avcodec_parameters_copy(p, par) < 0 {
-                ff::avcodec_parameters_free(&mut p);
-                return Err(crate::Error::Unsupported("codec parameters copy".into()));
-            }
-            Ok(Params(p))
-        }
-    }
-}
-
-impl Drop for Params {
-    fn drop(&mut self) {
-        // SAFETY: ours, allocated by avcodec_parameters_alloc.
-        unsafe { ff::avcodec_parameters_free(&mut self.0) };
-    }
-}
-
 /// The rewrite into one plain HEVC stream ([`rewrite`]) and what pairs the
 /// views it decodes to.
 struct Merged {
@@ -174,7 +150,7 @@ struct Merged {
     /// decode again in software when the rewrite gives up.
     history: VecDeque<(i64, bool, Packet)>,
     /// The stream's codec parameters and time base, for that.
-    par: Params,
+    par: Parameters,
     time_base: ff::AVRational,
 }
 
@@ -240,7 +216,7 @@ impl MvHevcDecoder {
             [1, ..] if extradata.len() > 22 => usize::from(extradata[21] & 3) + 1,
             _ => 0,
         };
-        let par = Params::copy(par).map_err(|e| e.to_string())?;
+        let par = Parameters::copy(par).map_err(|e| e.to_string())?;
         Ok(MvHevcDecoder {
             merged: Some(Box::new(Merged {
                 rewriter,
@@ -394,7 +370,7 @@ impl MvHevcDecoder {
         let Some(m) = self.merged.take() else {
             return Ok(());
         };
-        self.inner = Decoder::open_mv_hevc_views(m.par.0, m.time_base, false)?;
+        self.inner = Decoder::open_mv_hevc_views(m.par.as_ptr(), m.time_base, false)?;
         self.software_why = Some(why);
         self.queue = m.history.into_iter().map(|(_, _, p)| p).collect();
         Ok(())
