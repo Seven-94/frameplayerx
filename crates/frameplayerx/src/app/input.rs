@@ -208,8 +208,11 @@ impl App {
             crate::input::mouse::KmCmd::Control(c) => self.run_cmd(c, input, buzz),
             crate::input::mouse::KmCmd::Scroll(points) => {
                 if let Some(i) = self.pointer.hovered() {
-                    let pointable =
-                        frame::pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips);
+                    let pointable = frame::pointable(
+                        &mut self.panels,
+                        &mut self.perf.panel,
+                        &mut self.scroll_strips,
+                    );
                     pointable[i].push(egui::Event::MouseWheel {
                         unit: egui::MouseWheelUnit::Point,
                         delta: egui::vec2(0.0, points),
@@ -561,8 +564,11 @@ impl App {
             }
             Cmd::Page(dir) => {
                 if let Some(i) = self.pointer.hovered() {
-                    let pointable =
-                        frame::pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips);
+                    let pointable = frame::pointable(
+                        &mut self.panels,
+                        &mut self.perf.panel,
+                        &mut self.scroll_strips,
+                    );
                     let p = &mut *pointable[i];
                     if ui::widgets::over_slider(&p.ctx) {
                         p.push(key(if dir > 0 {

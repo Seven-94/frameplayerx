@@ -7,17 +7,21 @@ mod diagnostics;
 mod downloads;
 mod frame;
 mod input;
+mod perf_overlay;
 mod plex;
 mod profiles;
 pub(crate) mod remote;
 mod seek_preview;
 mod sources;
 mod subtitle_search;
+mod subtitles;
 mod tasks;
 mod typing;
 
 use frame::{escape, key};
+use perf_overlay::PerfOverlay;
 pub use profiles::{Handover, ProfileChange, first_app, make_app, next_app};
+use subtitles::Subtitles;
 use tasks::Job;
 
 use crate::input::hands_free;
@@ -177,7 +181,6 @@ const SCROLL_STRIP_PTS: f32 = 120.0;
 /// The performance overlay's place when routing input: after the panels that
 /// take it, which the toast doesn't.
 const PERF: usize = TOAST;
-const PERF_WIDTH_M: f32 = 0.47;
 /// How far below where you face the browse panel sits, degrees: what is in
 /// front of you is a little below eye level (the panel's top bar, Quit
 /// among it, is then about level with your eyes). It stands upright there,
@@ -258,30 +261,12 @@ pub struct App {
     skip_thumbs: ui::thumbs::Thumbs,
     panels: [Panel; 9],
     seek_preview: Option<seek_preview::SeekPreview>,
-    subs: Panel,
     /// Beside each of [`SCROLLED`], in that order.
     scroll_strips: [Panel; 3],
-    /// The performance overlay, its sampler and readings while it shows, and
-    /// what it last showed.
-    perf: Panel,
-    perf_monitor: Option<crate::perf::Monitor>,
-    perf_readings: Option<crate::perf::Readings>,
-    perf_shown: ui::perf::Overlay,
+    perf: PerfOverlay,
+    subs: Subtitles,
     /// The panels' quad layers last frame, back to front.
     layer_order: Vec<u64>,
-    sub_key: String,
-    sub_textures: Vec<egui::TextureHandle>,
-    /// The subtitle panel holds a 3D video's pictures, an eye's on each half.
-    subs_split: bool,
-    /// Sets subtitle text in any script, once its fonts have loaded.
-    sub_shaper: Option<ui::subtitle_text::SubtitleText>,
-    sub_fonts: Jobs<ui::subtitle_text::SubtitleText>,
-    /// ASS or SSA subtitles drawn onto a flat picture.
-    styled: Option<playback::styled_subtitles::StyledSubtitles>,
-    /// The opened video and the track `styled` draws.
-    styled_for: Option<(u64, Arc<str>)>,
-    /// They are on the picture.
-    styled_shown: bool,
     pointer: Pointer,
     aim_steady: crate::input::stabilize::AimStabilizer,
     /// The headset's battery, beside the clocks, and when to read it next.
@@ -479,15 +464,6 @@ fn clock_panel() -> Panel {
     panel(px, pts[0] * 1.25 * BAR_M_PER_PX, ppp).growing()
 }
 
-/// Fine enough for the largest interface size, like the control bar.
-fn perf_panel() -> Panel {
-    let finest = *UI_SCALES.end();
-    let px = ui::perf::PANEL_PTS.map(|n| (n as f32 * finest).round() as u32);
-    let mut perf = panel(px, PERF_WIDTH_M, finest).growing();
-    perf.display_only = true;
-    perf
-}
-
 /// The strip of scroll keys beside `owner`: as tall as it, with points the
 /// same size, so each key sits level with its list. Wide enough for the
 /// largest interface size, unless the owner grows instead.
@@ -571,13 +547,7 @@ impl App {
         panels[TOAST].refresh = Some(Duration::from_millis(100));
         panels[CLOCK].refresh = Some(Duration::from_millis(1000));
         panels[MAIN].refresh = Some(Duration::from_millis(1000));
-        let subs = panel([1600, 320], 1.6, 1.0);
-        let perf = perf_panel();
         let scroll_strips = SCROLLED.map(|owner| scroll_strip_panel(&panels[owner]));
-        subs.ctx
-            .style_mut(|s| s.visuals.panel_fill = egui::Color32::TRANSPARENT);
-        let sub_fonts = Jobs::new();
-        sub_fonts.spawn("fp-fonts", ui::subtitle_text::SubtitleText::load);
         let subtitle_search = subtitle_search::Service::new();
         let mut app = App {
             saved: settings.clone(),
@@ -597,21 +567,10 @@ impl App {
             skip_thumbs,
             panels,
             seek_preview: None,
-            subs,
             scroll_strips,
-            perf,
-            perf_monitor: None,
-            perf_readings: None,
-            perf_shown: Default::default(),
+            perf: PerfOverlay::new(),
+            subs: Subtitles::new(),
             layer_order: Vec::new(),
-            sub_key: String::new(),
-            sub_textures: Vec::new(),
-            subs_split: false,
-            sub_shaper: None,
-            sub_fonts,
-            styled: None,
-            styled_for: None,
-            styled_shown: false,
             pointer: Pointer::default(),
             aim_steady: Default::default(),
             battery: crate::platform::battery::read(),
@@ -753,7 +712,7 @@ impl App {
         for p in self.panels.iter_mut().chain(&mut self.scroll_strips) {
             p.set_scale(scale);
         }
-        self.perf.set_scale(scale);
+        self.perf.panel.set_scale(scale);
         if let Some(preview) = self.seek_preview.as_mut() {
             preview.panel.set_scale(scale);
         }
@@ -826,8 +785,8 @@ impl App {
     /// The renderer's image of a visible panel, for preview screenshots.
     pub fn panel_id(&self, name: &str) -> Option<fp_render::PanelId> {
         let p = match name {
-            "subs" => &self.subs,
-            "perf" => &self.perf,
+            "subs" => &self.subs.panel,
+            "perf" => &self.perf.panel,
             "scroll" => &self.scroll_strips[0],
             "seek-preview" => &self.seek_preview.as_ref()?.panel,
             _ => &self.panels[Self::panel_index(name)?],
@@ -837,7 +796,7 @@ impl App {
 
     pub fn panel_point(&self, name: &str, x: f32, y: f32) -> Option<Vec3> {
         let p = match name {
-            "perf" => &self.perf,
+            "perf" => &self.perf.panel,
             "scroll" => &self.scroll_strips[0],
             _ => &self.panels[Self::panel_index(name)?],
         };

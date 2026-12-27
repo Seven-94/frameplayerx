@@ -207,7 +207,7 @@ impl App {
             .panels
             .iter_mut()
             .chain(&mut self.scroll_strips)
-            .chain([&mut self.subs, &mut self.perf]);
+            .chain([&mut self.subs.panel, &mut self.perf.panel]);
         for p in panels {
             if let Some(id) = p.id.take() {
                 renderer.destroy_panel(id);

@@ -3,11 +3,8 @@
 
 use super::*;
 use crate::playback::skips::Offer;
-use crate::playback::styled_subtitles::StyledSubtitles;
 use crate::wording::display_title;
-use fp_media::ass::Drawn;
 use fp_media::audio::surround;
-use fp_render::SubtitleOverlay;
 use fp_render::{CinemaParams, CinemaRoom};
 
 /// The cinema round a flat video: whether it showed last frame, and its
@@ -516,14 +513,19 @@ impl App {
         self.panels[KEYBOARD].visible = self.keyboard_target().is_some();
         // Where the compositor draws the rays, it draws the hands' dot too.
         let dot_apart = input.layers && self.pointer.rays_shown && self.pointer.hands_point();
-        for p in pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips) {
+        for p in pointable(
+            &mut self.panels,
+            &mut self.perf.panel,
+            &mut self.scroll_strips,
+        ) {
             p.set_dot_apart(dot_apart);
         }
         let opening = self.open_seq;
         let hover = self.paint_panels(renderer, &input, kb_target);
         self.paint_seek_preview(renderer, &input, hover.filter(|_| opening == self.open_seq));
         self.hold_head(head, head_hit, input.dt);
-        self.perf_overlay(renderer, &input);
+        self.perf
+            .update(self.playback.as_ref(), &self.settings, renderer, &input);
         let (frame, video, passthrough) = self.video(renderer, &input, anchor);
         let (quads, layers) = self.compose(&input, eye);
         FrameOutput {
@@ -803,69 +805,6 @@ impl App {
         }
     }
 
-    /// The performance overlay while Settings › General turns it on, with new
-    /// readings once a second. It paints what it last read, so painting for
-    /// any other reason can't change a number.
-    fn perf_overlay(&mut self, renderer: &mut Renderer, input: &FrameInput) {
-        if !self.settings.perf_overlay {
-            self.perf.visible = false;
-            self.perf_monitor = None;
-            self.perf_readings = None;
-            return;
-        }
-        let sample = self
-            .perf_monitor
-            .get_or_insert_with(crate::perf::Monitor::start)
-            .latest();
-        let readings = self.perf_readings.get_or_insert_with(Default::default);
-        readings.frame(input.frame_ms, input.display_hz);
-        let now = Instant::now();
-        if readings.note_due(now) {
-            let open = self
-                .playback
-                .as_ref()
-                .map(|p| (p, p.player.stats(), p.player.net()));
-            let note = open.as_ref().map(|(p, st, net)| crate::perf::VideoNote {
-                serial: st.serial,
-                playing: p.player.state() == PlayerState::Playing,
-                shown: st.frames_shown,
-                stutter: st.frames_dropped + st.stalls,
-                net: net.as_ref().map(|n| {
-                    (
-                        n.bytes.load(std::sync::atomic::Ordering::Relaxed),
-                        n.retries.load(std::sync::atomic::Ordering::Relaxed),
-                    )
-                }),
-            });
-            if readings.note(now, note) {
-                let hardware = self.settings.hardware_decoding;
-                self.perf_shown = ui::perf::Overlay {
-                    drawn: readings.drawn(),
-                    display_hz: input.display_hz,
-                    frame_ms: readings.frame_ms(),
-                    video: open.as_ref().and_then(|(p, st, net)| {
-                        perf_video(p, st, net.is_some(), readings, hardware)
-                    }),
-                    sample,
-                };
-                self.perf.request_repaint();
-            }
-        }
-        self.perf.visible = true;
-        if !self.perf.needs_paint() {
-            return;
-        }
-        let shown = &self.perf_shown;
-        let mut card = None;
-        let painted = self.perf.paint(renderer, input.time, |ctx| {
-            card = Some(ui::perf::overlay(ctx, shown));
-        });
-        if let Err(e) = painted {
-            log::error!("performance overlay: {e}");
-        }
-        self.perf.solid = card;
-    }
-
     /// Which panels show: the controls hide on their own while a video
     /// plays.
     fn update_visibility(&mut self) {
@@ -1027,13 +966,13 @@ impl App {
         let start = perf_start_yaw(
             self.panels[MAIN].size.x,
             self.panels[BAR].size.x,
-            self.perf.size.x,
+            self.perf.panel.size.x,
         );
         let [py, pp] = self.offsets.perf;
         let perf_k = self.nearer_or_further(PERF);
         let perf_d = PERF_DISTANCE * perf_k;
         let perf_lift = perf_up - straight_down(PERF_DISTANCE);
-        self.perf.pose = place_around(anchor, start + py, pp, perf_d, perf_lift * perf_k);
+        self.perf.panel.pose = place_around(anchor, start + py, pp, perf_d, perf_lift * perf_k);
 
         let (offsets, kb_on_bar) = (self.offsets, kb_target == Some(TRACKS));
         for (i, p) in self.panels.iter_mut().enumerate() {
@@ -1042,7 +981,9 @@ impl App {
         for (strip, &owner) in self.scroll_strips.iter_mut().zip(&SCROLLED) {
             strip.set_distance_factor(panel_distance_factor(&offsets, owner, kb_on_bar));
         }
-        self.perf.set_distance_factor(self.nearer_or_further(PERF));
+        self.perf
+            .panel
+            .set_distance_factor(self.nearer_or_further(PERF));
     }
 
     /// How many times its usual distance `panel` is, having been pushed back
@@ -1069,13 +1010,17 @@ impl App {
         self.pointer.screen_reach = [None; 2];
         let pressing = self.head_pointer.send_click(&mut pointable(
             &mut self.panels,
-            &mut self.perf,
+            &mut self.perf.panel,
             &mut self.scroll_strips,
         ));
         if let Some(head) = head {
             self.mouse.deactivate();
             let hit = self.pointer.route_head(
-                &mut pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips),
+                &mut pointable(
+                    &mut self.panels,
+                    &mut self.perf.panel,
+                    &mut self.scroll_strips,
+                ),
                 head,
                 !pressing,
             );
@@ -1094,7 +1039,11 @@ impl App {
             };
             let ray = self.mouse.ray(anchor, default_target);
             let routed = self.pointer.route_mouse(
-                &mut pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips),
+                &mut pointable(
+                    &mut self.panels,
+                    &mut self.perf.panel,
+                    &mut self.scroll_strips,
+                ),
                 ray,
                 mouse_frame.left_transition,
                 mouse_frame.alt_held,
@@ -1125,7 +1074,11 @@ impl App {
             return None;
         }
         let routed = self.pointer.route(
-            &mut pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips),
+            &mut pointable(
+                &mut self.panels,
+                &mut self.perf.panel,
+                &mut self.scroll_strips,
+            ),
             &input.hands,
             input.dt,
         );
@@ -1198,7 +1151,11 @@ impl App {
     /// or a press there keeps the controls up, as does the dot moving on them
     /// when nothing counts holds.
     fn hold_head(&mut self, head: Option<(Vec3, Quat)>, hit: Option<(usize, egui::Pos2)>, dt: f32) {
-        let panels = &mut pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips);
+        let panels = &mut pointable(
+            &mut self.panels,
+            &mut self.perf.panel,
+            &mut self.scroll_strips,
+        );
         let Some(head) = head else {
             self.head_pointer.reset(panels);
             return;
@@ -1513,10 +1470,10 @@ impl App {
                 p.player
                     .set_listener(listener(sound_room, on_walls, player, at, rot));
             }
-            self.subtitles(renderer, input.time, subtitles, &s);
+            self.subs
+                .show(p, self.open_seq, renderer, input.time, subtitles, &s);
         } else {
-            self.subs.visible = false;
-            self.hide_styled(renderer);
+            self.subs.hide(renderer);
         }
         if dims_room {
             video.background[3] = room_shade(self.settings.room_dim, self.background_lights);
@@ -1542,32 +1499,11 @@ impl App {
     /// as quads in the eyes or (when it can) layers of their own.
     fn compose(&mut self, input: &FrameInput, eye: Vec3) -> (Vec<QuadDraw>, Vec<LayerDraw>) {
         let mut quads = Vec::new();
-        // Subtitles fade in like the panels (a panel that never fades in is
-        // never drawn).
-        self.subs.update_fade(input.dt);
-        if self.subs.visible
-            && let Some(q) = self.subs.quad()
-        {
-            if self.subs_split {
-                // Each eye sees its half of the panel, as with a 3D video.
-                quads.push(QuadDraw {
-                    uv: [Vec2::ZERO, Vec2::new(0.5, 1.0)],
-                    eye: Some(0),
-                    ..q
-                });
-                quads.push(QuadDraw {
-                    uv: [Vec2::new(0.5, 0.0), Vec2::ONE],
-                    eye: Some(1),
-                    ..q
-                });
-            } else {
-                quads.push(q);
-            }
-        }
+        quads.extend(self.subs.quads(input.dt));
         for p in self
             .panels
             .iter_mut()
-            .chain([&mut self.perf])
+            .chain([&mut self.perf.panel])
             .chain(&mut self.scroll_strips)
         {
             p.update_fade(input.dt);
@@ -1588,7 +1524,7 @@ impl App {
             .iter()
             .enumerate()
             .map(|(i, p)| (i as u64, p))
-            .chain([(PERF_LAYER, &self.perf)])
+            .chain([(PERF_LAYER, &self.perf.panel)])
             .chain(strips)
             .filter(|(_, p)| p.shown())
             .collect();
@@ -1633,203 +1569,6 @@ impl App {
             .iter()
             .enumerate()
             .any(|(i, p)| i != TOAST && p.visible)
-    }
-
-    pub(super) fn subtitles(
-        &mut self,
-        renderer: &mut Renderer,
-        time: f64,
-        anchor: Mat4,
-        s: &fp_core::view::ViewSettings,
-    ) {
-        if self.sub_shaper.is_none() {
-            self.sub_shaper = self.sub_fonts.poll().pop();
-        }
-        let Some(p) = &self.playback else { return };
-        let cues = p.player.subtitles();
-        // ASS and SSA on a flat picture are drawn onto it where their file
-        // puts them, and the strip shows nothing of them.
-        if let Some(header) = p
-            .player
-            .ass_header()
-            .filter(|_| p.format.projection == Projection::Flat)
-        {
-            let t = p.player.subtitle_time();
-            let fonts = p.player.fonts();
-            let video = p
-                .player
-                .info()
-                .video_stream()
-                .map(|v| styled_video(v, p.format.stereo, fonts));
-            self.subs.visible = false;
-            self.draw_styled(renderer, header, video, &cues, t, s);
-            return;
-        }
-        self.hide_styled(renderer);
-        let Some(p) = &self.playback else { return };
-        let pictures = cues.iter().any(|c| !c.bitmaps.is_empty());
-        let video = p.player.info().video_stream();
-        let pixel_aspect = video.map_or(1.0, |v| v.pixel_aspect as f32);
-        let stereo = video
-            .filter(|_| pictures)
-            .and_then(|v| playback::subtitles::StereoSubs::of(v, &p.format, s));
-        self.subs_split = stereo.is_some();
-        let colour = s
-            .subtitle_colour
-            .unwrap_or(fp_core::view::SUBTITLE_COLOUR)
-            .map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
-        let key: String = cues
-            .iter()
-            .map(|c| format!("{}|{}|{};", c.start, c.text, c.bitmaps.len()))
-            .chain(stereo.map(|s| format!("{s:?}")))
-            .chain(std::iter::once(format!("{colour:?}")))
-            .collect();
-        self.subs.visible = !cues.is_empty();
-        let (d, size, y) = subtitle_placement(s);
-        self.subs.size = size;
-        self.subs.pose = place(anchor, 0.0, d, y, 0.0);
-        if key != self.sub_key && self.subs.visible {
-            self.sub_key = key;
-            let textures = &mut self.sub_textures;
-            let shaper = &mut self.sub_shaper;
-            if let Err(e) = self.subs.paint(renderer, time, |ctx| {
-                ui::player::subtitles(
-                    ctx,
-                    &cues,
-                    textures,
-                    shaper.as_mut(),
-                    stereo.as_ref(),
-                    pixel_aspect,
-                    egui::Color32::from_rgb(colour[0], colour[1], colour[2]),
-                );
-            }) {
-                log::error!("subtitles: {e}");
-            }
-        }
-    }
-}
-
-impl App {
-    /// Draws an ASS track onto the picture at `t` from `cues`, on its own
-    /// thread, and lays the newest drawing over it.
-    fn draw_styled(
-        &mut self,
-        renderer: &mut Renderer,
-        header: Arc<str>,
-        video: Option<StyledVideo>,
-        cues: &[fp_media::Cue],
-        t: f64,
-        s: &fp_core::view::ViewSettings,
-    ) {
-        let fps = video.as_ref().map_or(0.0, |v| v.fps);
-        let seq = self.open_seq;
-        let current = self
-            .styled_for
-            .as_ref()
-            .is_some_and(|(q, h)| *q == seq && Arc::ptr_eq(h, &header));
-        if !current {
-            self.hide_styled(renderer);
-            let Some(v) = video else {
-                return;
-            };
-            self.styled_for = Some((seq, header.clone()));
-            self.styled = Some(StyledSubtitles::start(
-                header, v.fonts, v.picture, v.storage,
-            ));
-        }
-        let Some(styled) = &mut self.styled else {
-            return;
-        };
-        // Once a frame of the video: drawing more often shows nothing new.
-        let t = if fps > 0.0 {
-            (t * fps).floor() / fps
-        } else {
-            t
-        };
-        let Some(drawn) = styled.draw(cues, t, s.subtitle_size, s.subtitle_height) else {
-            return;
-        };
-        let (fw, fh) = styled.frame();
-        let overlay = match &drawn {
-            Drawn::Unchanged => return,
-            Drawn::Nothing => None,
-            Drawn::Picture(p) => Some(SubtitleOverlay {
-                rgba: &p.rgba,
-                width: p.width,
-                height: p.height,
-                rect: [
-                    p.x as f32 / fw as f32,
-                    p.y as f32 / fh as f32,
-                    (p.x + p.width) as f32 / fw as f32,
-                    (p.y + p.height) as f32 / fh as f32,
-                ],
-            }),
-        };
-        self.styled_shown = overlay.is_some();
-        if let Err(e) = renderer.set_subtitle_overlay(overlay) {
-            log::error!("styled subtitles: {e}");
-        }
-    }
-
-    /// Takes styled subtitles off the picture and forgets their track.
-    pub(super) fn hide_styled(&mut self, renderer: &mut Renderer) {
-        self.styled = None;
-        self.styled_for = None;
-        if std::mem::take(&mut self.styled_shown)
-            && let Err(e) = renderer.set_subtitle_overlay(None)
-        {
-            log::error!("styled subtitles: {e}");
-        }
-    }
-}
-
-/// What styled subtitles are drawn for: a video's upright picture as
-/// shown and its size as stored, in pixels, its frame rate and the fonts it
-/// carries.
-struct StyledVideo {
-    picture: (u32, u32),
-    storage: (u32, u32),
-    fps: f64,
-    fonts: Arc<Vec<fp_media::ass::Font>>,
-}
-
-fn styled_video(
-    v: &fp_media::StreamInfo,
-    stereo: fp_core::format::StereoLayout,
-    fonts: Arc<Vec<fp_media::ass::Font>>,
-) -> StyledVideo {
-    let (picture, storage) = eye_picture(stereo, (v.width, v.height), v.pixel_aspect, v.rotation);
-    StyledVideo {
-        picture,
-        storage,
-        fps: v.fps,
-        fonts,
-    }
-}
-
-/// One eye's upright picture as shown and its size as stored, in pixels,
-/// for a frame of `size` in the `stereo` layout: subtitles are drawn for an
-/// eye's picture, not for a frame that holds both side by side or one above
-/// the other.
-fn eye_picture(
-    stereo: fp_core::format::StereoLayout,
-    size: (u32, u32),
-    pixel_aspect: f64,
-    rotation: u32,
-) -> ((u32, u32), (u32, u32)) {
-    let eyes = playback::subtitles::StereoSubs {
-        layout: stereo,
-        canvas: size,
-        swap_eyes: false,
-        in_2d: false,
-    };
-    let ((w, h), (sx, sy)) = eyes.half();
-    let wide = (f64::from(w) * f64::from(sx) * pixel_aspect.max(0.01)).round() as u32;
-    let tall = (f64::from(h) * f64::from(sy)).round() as u32;
-    if rotation % 180 == 90 {
-        ((tall, wide), (h, w))
-    } else {
-        ((wide, tall), (w, h))
     }
 }
 
@@ -1914,17 +1653,6 @@ fn skip_pose(bar: &Panel, above: Option<f32>, skip: &Panel) -> Mat4 {
     let x = right + room.right as f32 * k - skip.size.x / 2.0;
     let y = top + skip.size.y / 2.0;
     bar.pose * Mat4::from_translation(Vec3::new(x, y, 0.0))
-}
-
-/// The subtitles' depth, size and the height of their middle, in metres.
-/// Text sits on the panel's bottom edge, so that edge stays put as the size
-/// changes.
-fn subtitle_placement(s: &fp_core::view::ViewSettings) -> (f32, Vec2, f32) {
-    let d = s.subtitle_distance.clamp(0.5, 20.0);
-    let w = 0.9 * d * s.subtitle_size.clamp(0.25, 4.0);
-    let size = Vec2::new(w, w * 320.0 / 1600.0);
-    let bottom = d * s.subtitle_height.clamp(-80.0, 80.0).to_radians().tan();
-    (d, size, bottom + size.y / 2.0)
 }
 
 /// Centred above the control bar's body, and above the picker, `above` metres
@@ -2085,47 +1813,6 @@ fn back_to_front(last: &[u64], mut far: Vec<(u64, f32)>) -> Vec<u64> {
 fn perf_start_yaw(library: f32, bar: f32, perf: f32) -> f32 {
     let half = |width: f32, distance: f32| (width / 2.0 / distance).atan().to_degrees();
     half(library, LIBRARY_DISTANCE).max(half(bar, BAR_DISTANCE)) + 2.0 + half(perf, PERF_DISTANCE)
-}
-
-/// The overlay's rows for the open video; none without a picture.
-fn perf_video(
-    p: &Playback,
-    st: &fp_media::Stats,
-    on_network: bool,
-    readings: &crate::perf::Readings,
-    hardware_decoding: bool,
-) -> Option<ui::perf::Video> {
-    use ui::perf::VideoState;
-    let v = p.player.info().video_stream()?;
-    let (decoder, _) = ui::player::stream_info_labels(v, st, hardware_decoding);
-    let state = match p.player.state() {
-        PlayerState::Playing => VideoState::Playing(readings.video_fps()),
-        PlayerState::Paused => VideoState::Paused,
-        PlayerState::Buffering => VideoState::Buffering,
-        PlayerState::Ended | PlayerState::Failed => VideoState::Ended,
-    };
-    let mb_s = readings.mb_per_s();
-    Some(ui::perf::Video {
-        state,
-        film_fps: v.fps as f32,
-        dropped: st.frames_dropped,
-        stalls: st.stalls,
-        stuttered: readings.stuttered(),
-        decoder,
-        buffer: (st.read_ahead.0 as f32, st.read_ahead.1 as f32),
-        read_to_end: st.read_to_end,
-        network: on_network.then(|| ui::perf::Network {
-            mb_s,
-            idle: (st.read_enough || st.read_to_end) && mb_s.is_none_or(|m| m < 0.05),
-            retries: readings.retries(),
-            retried: readings.retried(),
-        }),
-        last_jump: st.last_jump.map(|j| ui::perf::LastJump {
-            skip: j.skip,
-            picture_s: j.picture.as_secs_f32(),
-            first_read_s: j.first_read.map(|d| d.as_secs_f32()),
-        }),
-    })
 }
 
 /// Where the head at `at`, turned `rot`, is among surround sound's
@@ -2436,37 +2123,6 @@ mod tests {
     }
 
     #[test]
-    fn styled_subtitles_are_drawn_for_one_eyes_picture() {
-        use fp_core::format::StereoLayout as S;
-        let at = |s, size| eye_picture(s, size, 1.0, 0);
-        assert_eq!(at(S::Mono, (1920, 1080)), ((1920, 1080), (1920, 1080)));
-        // Full side by side and top-bottom: half the frame each.
-        assert_eq!(
-            at(S::SideBySide, (3840, 1080)),
-            ((1920, 1080), (1920, 1080))
-        );
-        assert_eq!(at(S::TopBottom, (1920, 2160)), ((1920, 1080), (1920, 1080)));
-        // Half: each eye stored squeezed, shown at the frame's shape.
-        assert_eq!(
-            at(S::HalfSideBySide, (1920, 1080)),
-            ((1920, 1080), (960, 1080))
-        );
-        assert_eq!(
-            at(S::HalfTopBottom, (1920, 1080)),
-            ((1920, 1080), (1920, 540))
-        );
-        // Anamorphic and turned.
-        assert_eq!(
-            eye_picture(S::Mono, (720, 480), 1.5, 0),
-            ((1080, 480), (720, 480))
-        );
-        assert_eq!(
-            eye_picture(S::Mono, (1920, 1080), 1.0, 90),
-            ((1080, 1920), (1080, 1920))
-        );
-    }
-
-    #[test]
     fn your_room_dims_as_dark_as_it_looks() {
         assert_eq!(room_shade(0.0, 0.0), 0.0, "untouched at 0%");
         assert_eq!(room_shade(1.0, 0.0), 1.0, "black at 100%");
@@ -2492,36 +2148,6 @@ mod tests {
     }
 
     #[test]
-    fn subtitles_grow_up_from_their_bottom_and_keep_their_angles_at_any_depth() {
-        use fp_core::view::ViewSettings;
-        let s = ViewSettings::default();
-        let bottom = |(d, size, y): (f32, Vec2, f32)| ((y - size.y / 2.0) / d).atan().to_degrees();
-        let width = |(d, size, _): (f32, Vec2, f32)| size.x / d;
-        let usual = subtitle_placement(&s);
-        assert!((bottom(usual) - s.subtitle_height).abs() < 1e-3);
-
-        let big = subtitle_placement(&ViewSettings {
-            subtitle_size: 2.0,
-            ..s
-        });
-        assert!((width(big) - 2.0 * width(usual)).abs() < 1e-5);
-        assert!((bottom(big) - bottom(usual)).abs() < 1e-3);
-
-        let far = subtitle_placement(&ViewSettings {
-            subtitle_distance: 8.0,
-            ..s
-        });
-        assert!((width(far) - width(usual)).abs() < 1e-5);
-        assert!((bottom(far) - bottom(usual)).abs() < 1e-3);
-
-        let raised = subtitle_placement(&ViewSettings {
-            subtitle_height: 5.0,
-            ..s
-        });
-        assert!((bottom(raised) - 5.0).abs() < 1e-3);
-    }
-
-    #[test]
     fn a_toast_sits_above_the_bar_and_any_picker() {
         let mut bar = growing_panel(BAR_PX, BAR_PX[0] as f32 * BAR_M_PER_PX, 1.25);
         let mut toast = growing_panel([1100, 90], 1100.0 * BAR_M_PER_PX, 1.25);
@@ -2544,7 +2170,7 @@ mod tests {
         let library = floating_panel([1600, 1000], 1.8, 1.25);
         for scale in [0.8, 1.0, 1.5] {
             let mut bar = growing_panel(BAR_PX, BAR_PX[0] as f32 * BAR_M_PER_PX, 1.25);
-            let mut perf = perf_panel();
+            let mut perf = PerfOverlay::new().panel;
             bar.set_scale(scale);
             perf.set_scale(scale);
             let yaw = perf_start_yaw(library.size.x, bar.size.x, perf.size.x);

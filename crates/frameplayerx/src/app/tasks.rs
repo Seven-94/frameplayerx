@@ -1059,9 +1059,7 @@ impl App {
                     h.load(o.scripts);
                 }
                 self.playback = Some(o.playback);
-                if let Some(r) = &mut self.perf_readings {
-                    r.new_video();
-                }
+                self.perf.new_video();
                 if let Some(p) = &mut self.playback {
                     p.place_flat(self.offsets.main[0]);
                     if let Some((_, kept)) = reopened {
@@ -1085,7 +1083,7 @@ impl App {
                 }
                 self.cast_opened(true);
                 self.last_activity = Instant::now();
-                self.sub_key.clear();
+                self.subs.new_video();
                 self.ui.invalidate();
                 self.find_next_episode();
                 self.note_what_plays();
