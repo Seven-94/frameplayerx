@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "After Play all on a HereSphere API, every scene in Up next has its picture, not only the ones you had scrolled past.",
+  "de": "Nach „Alle abspielen“ bei einer HereSphere-API hat jetzt jede Szene in „Als Nächstes“ ihr Bild, nicht nur die, an denen Sie vorbeigescrollt sind.",
+  "es": "Tras Reproducir todo en una API de HereSphere, todas las escenas de A continuación tienen su imagen, no solo las que ya habías visto al desplazarte.",
+  "fr": "Après Tout lire sur une API HereSphere, chaque scène dans À suivre a son image, et plus seulement celles que vous aviez fait défiler.",
+  "pl": "Po użyciu Odtwórz wszystkie w API HereSphere każda scena na liście Następne ma swój obraz, a nie tylko te, które zostały przewinięte.",
+  "ja": "HereSphere API で「すべて再生」を使ったとき、スクロールして表示したシーンだけでなく、「次に再生」のすべてのシーンに画像が表示されるようになりました。",
+  "zh-CN": "在 HereSphere API 中使用“全部播放”后，“接下来播放”中的每个场景现在都有图片，而不只是你滚动浏览过的那些。",
+  "zh-TW": "在 HereSphere API 中使用「全部播放」後，「接下來播放」中的每個場景現在都有圖片，而不只是您捲動瀏覽過的那些。"
+}

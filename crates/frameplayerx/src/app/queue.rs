@@ -2,8 +2,9 @@
 
 use super::App;
 use crate::playback::{self, OpenRequest, Playback};
-use crate::ui::{QueueAction, Screen};
+use crate::ui::{self, QueueAction, Screen};
 use crate::wording::display_title;
+use fp_sources::SceneInfo;
 
 impl App {
     pub(super) fn queue_action(&mut self, a: QueueAction) {
@@ -42,6 +43,10 @@ impl App {
                 if let Some(i) = self.up_next_after_credits() {
                     self.play_queued(i);
                 }
+            }
+            QueueAction::Describe(mut scenes) => {
+                scenes.retain(|(_, url)| self.queue.ask(url));
+                self.fetch_queued_scenes(scenes);
             }
         }
     }
@@ -105,5 +110,23 @@ impl App {
         let (at, of) = (i + 1, self.queue.items.len());
         self.ui.toast(tr!("toast-queue-position", at = at, of = of));
         self.open_request(req);
+    }
+
+    /// Shows what a feed says of scene `url` in Up next; `None`: it couldn't
+    /// be asked.
+    pub(super) fn scene_described(&mut self, url: &str, info: Option<&SceneInfo>) {
+        let places = self.queue.described(url, info);
+        // The rows as they are, not all of them from the library again.
+        if let Some((version, rows)) = &mut self.ui.up_next
+            && *version == self.queue.version
+        {
+            for i in places {
+                rows[i] = ui::queue::row(
+                    &self.services.library,
+                    self.settings.default_format,
+                    &self.queue.items[i],
+                );
+            }
+        }
     }
 }

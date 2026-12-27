@@ -6,6 +6,9 @@ use super::widgets::{self, Kind};
 use super::{Action, Picking, View, icons};
 use crate::playback::OpenRequest;
 use crate::wording::{display_title, fmt_time, format_short};
+use fp_core::format::VideoFormat;
+use fp_library::Library;
+use fp_sources::SourceKind;
 
 /// Playing videos, and Up next.
 #[derive(Clone, Debug)]
@@ -37,6 +40,8 @@ pub enum QueueAction {
     Show,
     /// Plays what Up next offers in the last credits.
     PlayAfterCredits,
+    /// Asks feeds for the details of these scenes (source and URL).
+    Describe(Vec<(String, String)>),
 }
 
 /// A video in Up next as the page shows it.
@@ -44,6 +49,10 @@ pub struct Row {
     pub title: String,
     pub facts: String,
     pub thumb: Option<String>,
+    /// A feed's scene without a picture (its source and URL): the server is
+    /// asked for its details when the row first shows, as its listing has
+    /// none.
+    pub ask: Option<(String, String)>,
 }
 
 /// Play next, Add to queue and Add to playlist for `req`.
@@ -93,16 +102,18 @@ pub fn buttons(ui: &mut egui::Ui, v: &mut View, req: &OpenRequest) {
 
 /// How a queued video shows: as the library has it, else as its source
 /// listed it.
-fn row(v: &View, req: &OpenRequest) -> Row {
+pub fn row(library: &Library, default_format: VideoFormat, req: &OpenRequest) -> Row {
+    let e = req.entry.as_ref();
+    let listed = e.and_then(|e| e.thumbnail_url.clone());
     let location = fp_core::volume::stable(&req.location);
-    if let Ok(Some(r)) = v.services.library.get_by_location(&location) {
+    if let Ok(Some(r)) = library.get_by_location(&location) {
         return Row {
             title: display_title(&r.title),
-            facts: super::library::facts(&r, v.settings.default_format),
-            thumb: r.picture(),
+            facts: super::library::facts(&r, default_format),
+            thumb: r.picture().or(listed),
+            ask: None,
         };
     }
-    let e = req.entry.as_ref();
     let mut facts = Vec::new();
     if let Some(d) = e.and_then(|e| e.duration) {
         facts.push(fmt_time(d));
@@ -113,8 +124,16 @@ fn row(v: &View, req: &OpenRequest) -> Row {
     Row {
         title: display_title(&req.shown_title()),
         facts: facts.join("  ·  "),
-        thumb: e.and_then(|e| e.thumbnail_url.clone()),
+        thumb: listed,
+        ask: None,
     }
+}
+
+/// The scene `req` is of a feed that lists scenes without their pictures.
+fn scene_of(v: &View, req: &OpenRequest) -> Option<(String, String)> {
+    let source = req.source_id.as_ref()?;
+    let kind = v.services.source_config(source)?.kind();
+    (kind == SourceKind::HereSphere).then(|| (source.clone(), req.location.clone()))
 }
 
 /// The Up next page; Back returns to the video.
@@ -125,7 +144,17 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
         .as_ref()
         .is_none_or(|(ver, _)| *ver != q.version)
     {
-        let rows = q.items.iter().map(|r| row(v, r)).collect();
+        let rows = q
+            .items
+            .iter()
+            .map(|r| {
+                let mut row = row(&v.services.library, v.settings.default_format, r);
+                if row.thumb.is_none() {
+                    row.ask = scene_of(v, r);
+                }
+                row
+            })
+            .collect();
         v.state.up_next = Some((q.version, rows));
     }
     let n = q.items.len();
@@ -200,12 +229,13 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             v.state.home.refresh();
         }
     }
-    let Some((_, rows)) = v.state.up_next.take() else {
+    let Some((_, mut rows)) = v.state.up_next.take() else {
         return;
     };
+    let mut ask = Vec::new();
     page::scroll(ui, "up-next", |ui| {
         ui.add_space(4.0);
-        for (i, r) in rows.iter().enumerate() {
+        for (i, r) in rows.iter_mut().enumerate() {
             let facts = if i == q.pos && v.playback.is_some() {
                 format!("{}  ·  {}", tr!("queue-now-playing"), r.facts)
             } else {
@@ -220,6 +250,9 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
                 i == q.pos,
                 (i == 0, i + 1 == n),
             );
+            if resp.on_screen {
+                ask.extend(r.ask.take());
+            }
             if resp.open {
                 v.actions.push(QueueAction::Jump(i));
             } else if resp.up {
@@ -232,5 +265,8 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             ui.add_space(4.0);
         }
     });
+    if !ask.is_empty() {
+        v.actions.push(QueueAction::Describe(ask));
+    }
     v.state.up_next = Some((q.version, rows));
 }

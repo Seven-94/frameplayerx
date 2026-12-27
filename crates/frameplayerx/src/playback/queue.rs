@@ -4,6 +4,8 @@
 //! on.
 
 use crate::playback::OpenRequest;
+use fp_sources::SceneInfo;
+use std::collections::HashSet;
 
 #[derive(Default)]
 pub struct Queue {
@@ -18,6 +20,9 @@ pub struct Queue {
     /// Each episode followed so far and the series' next episode put after
     /// it, by location.
     episodes: Vec<(String, String)>,
+    /// Scenes, by URL, whose feed is being asked for their details, or was and
+    /// has no picture of them: not to be asked again.
+    asked: HashSet<String>,
 }
 
 impl Queue {
@@ -26,6 +31,7 @@ impl Queue {
         self.pos = pos.min(items.len().saturating_sub(1));
         self.follows_series = items.len() == 1;
         self.episodes.clear();
+        self.asked.clear();
         self.items = items;
         self.version += 1;
     }
@@ -172,6 +178,33 @@ impl Queue {
         }
     }
 
+    /// Whether scene `url`'s feed is to be asked for its details: it isn't
+    /// being asked already.
+    pub fn ask(&mut self, url: &str) -> bool {
+        self.asked.insert(url.to_string())
+    }
+
+    /// Takes scene `url`'s details, its picture among them, where it is
+    /// queued: gives those places. `None`: its feed couldn't be asked.
+    pub fn described(&mut self, url: &str, info: Option<&SceneInfo>) -> Vec<usize> {
+        if info.is_none_or(|i| i.thumbnail_url.is_some()) {
+            self.asked.remove(url);
+        }
+        let Some(info) = info else {
+            return Vec::new();
+        };
+        let mut places = Vec::new();
+        for (i, item) in self.items.iter_mut().enumerate() {
+            if item.location == url
+                && let Some(e) = &mut item.entry
+            {
+                info.apply_to(e);
+                places.push(i);
+            }
+        }
+        places
+    }
+
     /// Keeps only the one playing.
     pub fn clear_rest(&mut self) {
         if let Some(current) = self.items.get(self.pos).cloned() {
@@ -251,6 +284,43 @@ mod tests {
                     .to_string()
             })
             .collect()
+    }
+
+    #[test]
+    fn a_queued_scene_gets_the_picture_its_feed_has() {
+        let scene = |url: &str| {
+            let scene = fp_sources::FeedScene {
+                url: url.into(),
+                title: "Listed".into(),
+                ..Default::default()
+            };
+            OpenRequest::of_scene("vr", &scene, None)
+        };
+        let mut q = Queue::default();
+        q.set(vec![scene("a"), scene("b"), scene("a")], 0);
+        let version = q.version;
+        assert!(q.ask("a") && !q.ask("a"));
+        let info = SceneInfo {
+            title: "Described".into(),
+            thumbnail_url: Some("http://vr/a.jpg".into()),
+            ..Default::default()
+        };
+        assert_eq!(q.described("a", Some(&info)), [0, 2]);
+        let shown = |q: &Queue, i: usize| {
+            let e = q.items[i].entry.clone().unwrap();
+            (e.name, e.thumbnail_url)
+        };
+        let described = ("Described".to_string(), info.thumbnail_url.clone());
+        assert_eq!((shown(&q, 0), shown(&q, 2)), (described.clone(), described));
+        assert_eq!(shown(&q, 1), ("Listed".to_string(), None));
+        assert_eq!(q.version, version, "the order is the same");
+
+        // Its server didn't answer: it is asked again.
+        assert!(q.ask("b"));
+        assert!(q.described("b", None).is_empty() && q.ask("b"));
+        // The server has no picture of it: it isn't.
+        assert_eq!(q.described("b", Some(&SceneInfo::default())), [1]);
+        assert!(!q.ask("b"));
     }
 
     #[test]
