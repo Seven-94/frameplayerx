@@ -8,7 +8,6 @@ use crate::playback::OpenRequest;
 use crate::wording::{display_title, fmt_time, format_short};
 use fp_core::format::VideoFormat;
 use fp_library::Library;
-use fp_sources::SourceKind;
 
 /// Playing videos, and Up next.
 #[derive(Clone, Debug)]
@@ -133,7 +132,7 @@ pub fn row(library: &Library, default_format: VideoFormat, req: &OpenRequest) ->
 fn scene_of(v: &View, req: &OpenRequest) -> Option<(String, String)> {
     let source = req.source_id.as_ref()?;
     let kind = v.services.source_config(source)?.kind();
-    (kind == SourceKind::HereSphere).then(|| (source.clone(), req.location.clone()))
+    (kind.lists_bare_scenes()).then(|| (source.clone(), req.location.clone()))
 }
 
 /// The Up next page; Back returns to the video.

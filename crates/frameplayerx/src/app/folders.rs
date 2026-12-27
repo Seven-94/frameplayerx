@@ -70,15 +70,12 @@ impl App {
         let lib = self.services.library.clone();
         self.jobs.spawn("list", move || {
             let result = src.list(location.as_deref()).map(|mut e| {
-                // Browsing can teach feeds and DLNA the stable IDs behind
-                // legacy media URLs. Convert those rows before looking them up.
-                if matches!(
-                    src.kind(),
-                    fp_sources::SourceKind::Dlna
-                        | fp_sources::SourceKind::DeoVr
-                        | fp_sources::SourceKind::HereSphere
-                ) && let Err(error) = lib
-                    .rewrite_source_locations(&source, |location| src.canonical_location(location))
+                // Rows saved without the identities this listing taught the
+                // source get them before they are looked up.
+                if src.learns_locations()
+                    && let Err(error) = lib.rewrite_source_locations(&source, |location| {
+                        src.canonical_location(location)
+                    })
                 {
                     log::warn!("cannot update saved media locations for source {source}: {error}");
                 }

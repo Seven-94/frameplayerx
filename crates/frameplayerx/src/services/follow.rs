@@ -10,8 +10,8 @@ use fp_core::fingerprint::{key_size, movie_hash};
 use fp_core::source::{ByteSource, Entry, EntryKind};
 use fp_core::volume;
 use fp_library::{Earlier, Library, MediaId, MediaRecord};
+use fp_sources::Error;
 use fp_sources::catalog::{CatalogKind, CatalogQuery};
-use fp_sources::{Error, SourceKind};
 use std::cell::OnceCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -269,17 +269,7 @@ impl Now<'_> {
 
 /// Whether the video's source keeps it as a file in a folder.
 fn in_folders(opener: &Opener, source_id: &str, location: &str) -> bool {
-    on_headset(location)
-        || opener.source(source_id).is_some_and(|s| {
-            matches!(
-                s.kind(),
-                SourceKind::Http
-                    | SourceKind::WebDav
-                    | SourceKind::Smb
-                    | SourceKind::Sftp
-                    | SourceKind::Nfs
-            )
-        })
+    on_headset(location) || (opener.source(source_id)).is_some_and(|s| s.kind().keeps_files())
 }
 
 pub(crate) fn on_headset(location: &str) -> bool {
@@ -301,13 +291,7 @@ fn file_key(
         let source = opener
             .source(source_id)
             .ok_or_else(|| Error::Config("no such source".into()))?;
-        match source.kind() {
-            SourceKind::DeoVr | SourceKind::HereSphere => None,
-            SourceKind::Http | SourceKind::WebDav | SourceKind::MediaBrowser => {
-                source.open_original(&video(location), deadline)?
-            }
-            _ => Some(source.open(location)?),
-        }
+        source.open_to_recognize(&video(location), deadline)?
     };
     let Some(file) = file else {
         return Ok(None);
@@ -350,7 +334,7 @@ mod tests {
     use fp_core::sync::lock;
     use fp_sources::{
         Catalog, CatalogFacets, CatalogHome, CatalogItem, CatalogPage, LocalConfig, LocalSource,
-        Source,
+        Source, SourceKind,
     };
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
@@ -441,13 +425,6 @@ mod tests {
                 return Err(Error::Io(std::io::Error::other("refused")));
             }
             LocalSource::open_at(&item.file.to_string_lossy())
-        }
-        fn open_original(
-            &self,
-            video: &Entry,
-            _: Instant,
-        ) -> fp_sources::Result<Option<Arc<dyn ByteSource>>> {
-            self.open(&video.location).map(Some)
         }
         fn sidecars(&self, _: &Entry) -> fp_sources::Result<fp_sources::Sidecars> {
             Ok(Default::default())

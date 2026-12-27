@@ -517,7 +517,7 @@ fn a_version_location_streams_that_version() {
     );
     let config = mediabrowser_config(server.url(""), Some(Credentials::new("a", "b")));
     let src = build(&SourceConfig::MediaBrowser(config)).unwrap();
-    let mb = src.as_media_browser().unwrap();
+    let mb = src.as_catalog().unwrap();
     let plain = format!("mb:{}#item=beach", server.url(""));
 
     // The details name the version that plays: the tallest, else the one chosen.

@@ -4,11 +4,10 @@
 use crate::settings::DEFAULT_PLAY_ALL_LIMIT;
 use fp_core::source::{Entry, EntryKind};
 use fp_library::{Library, ScanReport};
-use fp_sources::{EntrySort, Source, SourceKind};
+use fp_sources::{EntrySort, Source};
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 use std::ops::ControlFlow;
-use std::path::PathBuf;
 
 /// Folders listed at most in one walk, so links on a server that this can't
 /// see through (SMB, WebDAV) can't keep it going.
@@ -36,81 +35,20 @@ pub struct ScanOptions<'a> {
     pub max_videos: Option<usize>,
 }
 
-#[derive(PartialEq, Eq, Hash)]
-enum Location {
-    Local(PathBuf),
-    Source(String),
-    /// Where a source says a folder really is.
-    Real(String),
-}
-
-impl Location {
-    /// A folder's: where it really is when the source can tell, as NFS and
-    /// SFTP listings follow links; `None` for a root that can't.
-    fn of_folder(source: &dyn Source, location: Option<&str>) -> Option<Self> {
-        if let Some(real) = source.folder_identity(location) {
-            return Some(Self::Real(real));
-        }
-        location.map(|l| Self::of(source, l))
-    }
-
-    fn of(source: &dyn Source, location: &str) -> Self {
-        // Local listings follow symlinks. Compare their filesystem targets
-        // to keep a link to an ancestor from starting the walk again.
-        if matches!(source.kind(), SourceKind::Local | SourceKind::Library)
-            && let Some(path) = fp_core::volume::resolve(location)
-            && let Ok(path) = std::fs::canonicalize(path.as_ref())
-        {
-            return Self::Local(path);
-        }
-        Self::Source(
-            source
-                .canonical_location(location)
-                .unwrap_or_else(|| location.to_owned()),
-        )
-    }
-}
-
-fn dav_path(key: &str) -> &str {
-    key.split_once('?')
-        .map_or(key, |(path, _)| path)
-        .trim_end_matches('/')
-}
-
-fn dav_folder_key(source: &dyn Source, folder: Option<&str>) -> fp_sources::Result<String> {
-    let Some(folder) = folder else {
-        return Ok(String::new());
-    };
+/// What tells a folder of a walk from the others: where it really is when the
+/// source can say, as some listings follow links; `None` for a root that can't.
+fn folder_key(source: &dyn Source, location: Option<&str>) -> Option<String> {
     source
-        .canonical_location(folder)
-        .as_deref()
-        .and_then(fp_sources::location::decode)
-        .map(|location| location.key)
-        .ok_or_else(|| fp_sources::Error::InvalidLocation {
-            location: fp_sources::urlutil::redact(folder),
-            reason: "folder is outside the WebDAV source".into(),
-        })
+        .folder_identity(location)
+        .or_else(|| source.canonical_location(location?))
+        .or_else(|| location.map(str::to_owned))
 }
 
-fn is_dav_child(source: &dyn Source, folder: &str, location: &str) -> bool {
-    let Some(location) = fp_sources::location::decode(location) else {
-        return false;
-    };
-    if location.source_id != source.id() || location.kind != "webdav" {
-        return false;
-    }
-    let path = dav_path(&location.key);
-    let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
-    if name.is_empty() {
-        return false;
-    }
-    let folder = dav_path(folder);
-    if parent == folder {
-        return true;
-    }
-    // A server may spell the same parent with different URL escapes.
-    let parent = fp_sources::urlutil::percent_decode(parent);
-    !parent.contains('\u{fffd}') && parent == fp_sources::urlutil::percent_decode(folder)
+/// What tells a video of a walk from the others.
+fn video_key(source: &dyn Source, location: &str) -> String {
+    source
+        .file_identity(location)
+        .unwrap_or_else(|| location.to_owned())
 }
 
 /// What a walk comes to.
@@ -139,13 +77,12 @@ fn walk(
     let stopped = || fp_sources::Error::from(std::io::Error::from(std::io::ErrorKind::Interrupted));
     let mut pending = VecDeque::from([root.map(str::to_owned)]);
     let mut folders = HashSet::new();
-    let webdav = source.kind() == SourceKind::WebDav;
     let mut first = true;
     while let Some(folder) = pending.pop_front() {
         if cancelled() {
             return Err(stopped());
         }
-        if let Some(key) = Location::of_folder(source, folder.as_deref())
+        if let Some(key) = folder_key(source, folder.as_deref())
             && !folders.insert(key)
         {
             if let Some(folder) = &folder
@@ -159,9 +96,6 @@ fn walk(
             let _ = visit(Step::TooMany)?;
             break;
         }
-        let dav_folder = webdav
-            .then(|| dav_folder_key(source, folder.as_deref()))
-            .transpose()?;
         let listed = root_entries
             .take()
             .map_or_else(|| source.list(folder.as_deref()), Ok);
@@ -176,11 +110,7 @@ fn walk(
             }
             (Err(e), _) => return Err(e),
         };
-        // Ordinary browsing shows the server's response. An automatic
-        // walk only follows URLs within this folder's Depth: 1 scope.
-        if let Some(folder) = &dav_folder {
-            entries.retain(|e| is_dav_child(source, folder, &e.location));
-        }
+        source.retain_children(folder.as_deref(), &mut entries)?;
         pending.extend(
             entries
                 .iter()
@@ -234,7 +164,7 @@ pub fn collect(
             }
             let name = entry.name.to_lowercase();
             if !words.iter().all(|w| name.contains(w.as_str()))
-                || !seen_videos.insert(Location::of(source, &entry.location))
+                || !seen_videos.insert(video_key(source, &entry.location))
             {
                 continue;
             }

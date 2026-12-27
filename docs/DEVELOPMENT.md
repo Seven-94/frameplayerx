@@ -790,6 +790,17 @@ kind has its own browser in `ui/` (`local.rs`, `folders.rs`, `catalog.rs`,
 adds no videos to the database: a video gets a row when it's opened, or when a
 share that is a library is scanned.
 
+The app asks a source what it can do, and doesn't compare kinds:
+
+- `SourceKind` says what a kind always is: how it's browsed, whether it's on
+  this device, whether it has files that can be moved.
+- The `Source` trait has a method, with a default, for each thing a source does
+  its own way, such as `report_offline` and `track_choice`. It's written in
+  that source's file.
+
+Only what is about the kind itself goes by kind: its icon, its name and the form
+it's added with.
+
 ### Saved locations
 
 A saved reference to a network video looks like this
@@ -859,7 +870,8 @@ Servers that keep watch state implement `Source::watch_session` and
 (`frameplayerx/src/playback/watch.rs`) turns playback into events: start, pause,
 resume, seek, speed, a tick every 10 s, and stop. One thread sends them in
 order, and quitting waits up to 3 s for it. A server's resume point
-(`Entry::resume`) wins over the database's.
+(`Entry::resume`) wins over the database's. A download watched while its server
+was out of reach is told to it later, with `Source::report_offline`.
 
 ### Reading ahead
 

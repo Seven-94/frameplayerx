@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui::{CatalogAction, FeedAction, SourceAction};
+use fp_sources::Browsing;
 
 impl App {
     pub(super) fn source_action(&mut self, a: SourceAction) {
@@ -118,7 +119,7 @@ impl App {
             name: name.clone(),
             page,
         };
-        match kind {
+        match kind.browsing() {
             _ if library => {
                 let mut l = match left {
                     Some(SourcePage::Library(l)) => l,
@@ -129,7 +130,7 @@ impl App {
                 // New files show up without a restart.
                 self.scan_source(&source, false, false);
             }
-            fp_sources::SourceKind::MediaBrowser | fp_sources::SourceKind::Plex => {
+            Browsing::Catalog => {
                 let mut j = match left {
                     Some(SourcePage::Catalog(j)) => j,
                     _ => ui::catalog::CatalogView::new(self.ui.sources.next_seq()),
@@ -140,7 +141,7 @@ impl App {
                     self.apply(CatalogAction::Load { source, seq, load });
                 }
             }
-            fp_sources::SourceKind::DeoVr | fp_sources::SourceKind::HereSphere => {
+            Browsing::Scenes => {
                 let mut f = match left {
                     Some(SourcePage::Feed(f)) => f,
                     _ => ui::feeds::FeedView::new(kind),
@@ -149,7 +150,7 @@ impl App {
                 self.ui.sources.open = Some(view(SourcePage::Feed(f)));
                 self.apply(FeedAction::Load { source });
             }
-            _ => {
+            Browsing::Folders => {
                 self.ui.sources.open = Some(view(SourcePage::Folders(Browse {
                     source: source.clone(),
                     ..Default::default()

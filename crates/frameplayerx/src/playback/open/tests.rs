@@ -8,7 +8,7 @@ use fp_core::format::{self, ContainerHints, VideoFormat};
 use fp_core::source::SubtitleFile;
 use fp_core::sync::lock;
 use fp_sources::urlutil::last_segment;
-use fp_sources::{Source, TranscodeTarget};
+use fp_sources::{Source, TrackChoice, TranscodeTarget};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -386,6 +386,13 @@ impl Source for Unplayable {
             fp_sources::SourceKind::MediaBrowser
         }
     }
+    fn track_choice(&self) -> TrackChoice {
+        if self.plex {
+            TrackChoice::ServerIds
+        } else {
+            TrackChoice::FileStreams
+        }
+    }
     fn describe(&self) -> String {
         String::new()
     }
@@ -398,7 +405,7 @@ impl Source for Unplayable {
             return open_test_clip();
         }
         if self.plex {
-            return Err(fp_sources::Error::Unsupported(
+            return Err(fp_sources::Error::NeedsTranscode(
                 "Plex requires conversion".into(),
             ));
         }
@@ -493,6 +500,9 @@ impl Source for OutOfReach {
     }
     fn kind(&self) -> fp_sources::SourceKind {
         fp_sources::SourceKind::MediaBrowser
+    }
+    fn track_choice(&self) -> TrackChoice {
+        TrackChoice::FileStreams
     }
     fn describe(&self) -> String {
         String::new()

@@ -66,7 +66,7 @@ pub use catalog::{
     CatalogVideoType, CatalogWidth, ExtraKind,
 };
 pub use config::{
-    CardRef, Credentials, DlnaConfig, FeedConfig, HttpConfig, LibraryConfig, LocalConfig,
+    Browsing, CardRef, Credentials, DlnaConfig, FeedConfig, HttpConfig, LibraryConfig, LocalConfig,
     MediaBrowserConfig, NfsConfig, PlexConfig, SftpConfig, SmbConfig, SourceConfig, SourceKind,
     default_config_path, load_configs, save_configs,
 };
@@ -87,7 +87,7 @@ pub use sftp::SftpSource;
 pub use sidecar::{ScriptFile, Sidecars, SubtitleFile, match_sidecars};
 pub use smb::SmbSource;
 pub use transcode::TranscodeTarget;
-pub use watch::{PlaybackTrack, WatchEvent, WatchKind, WatchSession};
+pub use watch::{PlaybackTrack, TrackChoice, WatchEvent, WatchKind, WatchSession};
 pub use webdav::WebDavSource;
 
 use fp_core::source::{ByteSource, Entry, EntryKind, is_video_name};
@@ -132,13 +132,35 @@ pub trait Source: Send + Sync {
         None
     }
 
+    /// What tells the file at `location` from the others in a walk through
+    /// folders, when one file can be listed at several places. Performs no
+    /// network I/O.
+    fn file_identity(&self, location: &str) -> Option<String> {
+        self.canonical_location(location)
+    }
+
+    /// Whether listing a folder teaches it the persistent identities
+    /// ([`Source::canonical_location`]) of locations saved without them.
+    fn learns_locations(&self) -> bool {
+        false
+    }
+
     /// Lists a folder. `None` lists the root of the source.
     fn list(&self, location: Option<&str>) -> Result<Vec<Entry>>;
+
+    /// Leaves in `entries`, the listing of the folder at `location`, only what
+    /// is right in that folder, for a server that can list more. Browsing
+    /// shows all it says; a walk through folders keeps to them.
+    fn retain_children(&self, _location: Option<&str>, _entries: &mut Vec<Entry>) -> Result<()> {
+        Ok(())
+    }
 
     /// Opens a file for random access.
     fn open(&self, location: &str) -> Result<Arc<dyn ByteSource>>;
 
     /// Opens media using the same session as its playback reports.
+    /// [`Error::NeedsTranscode`] when the server knows already that only a
+    /// transcode can play.
     fn open_playback(
         &self,
         location: &str,
@@ -162,6 +184,17 @@ pub trait Source: Send + Sync {
         _deadline: std::time::Instant,
     ) -> Result<Option<Arc<dyn ByteSource>>> {
         Ok(None)
+    }
+
+    /// Opens `video`'s file to know it again by its content, wherever it is
+    /// moved to; `None` when what this source sends may not be the file. The
+    /// deadline is as for [`Source::open_original`].
+    fn open_to_recognize(
+        &self,
+        video: &Entry,
+        _deadline: std::time::Instant,
+    ) -> Result<Option<Arc<dyn ByteSource>>> {
+        self.open(&video.location).map(Some)
     }
 
     /// A refreshed configuration to persist; taking it performs no network I/O.
@@ -257,6 +290,18 @@ pub trait Source: Send + Sync {
         Ok(())
     }
 
+    /// Tells the server of a play it couldn't hear of as it went: `video` was
+    /// left at `position` (seconds), `watched` to its end or not. One that
+    /// doesn't keep track has nothing to hear.
+    fn report_offline(&self, video: &Entry, position: f64, _watched: bool) -> Result<()> {
+        watch::report_start_and_stop(self, video, position)
+    }
+
+    /// How the server is told which tracks a transcode has.
+    fn track_choice(&self) -> TrackChoice {
+        TrackChoice::None
+    }
+
     /// What the server can transcode `video` to, tallest first: for when
     /// the file itself can't play, or not smoothly. Nothing is encoded
     /// until one is opened. May ask the server, so not on the frame loop.
@@ -286,11 +331,6 @@ pub trait Source: Send + Sync {
 
     /// This source as a DeoVR feed or HereSphere API, when it is one.
     fn as_scene_feed(&self) -> Option<&dyn SceneFeed> {
-        None
-    }
-
-    /// This source as a Jellyfin/Emby server, when it is one.
-    fn as_media_browser(&self) -> Option<&MediaBrowserSource> {
         None
     }
 

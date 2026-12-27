@@ -56,7 +56,9 @@ pub fn source(e: &fp_sources::Error) -> String {
             )
         }
         E::Protected => tr!("error-protected").to_string(),
-        E::Unsupported(what) => tr!("error-unsupported", what = what.as_str()),
+        E::Unsupported(what) | E::NeedsTranscode(what) => {
+            tr!("error-unsupported", what = what.as_str())
+        }
         E::Smb(message) => tr!("error-smb", error = message.as_str()),
         E::SmbUnavailable(message) => tr!("error-smb-unavailable", error = message.as_str()),
         E::Sftp(message) => tr!("error-sftp", error = message.as_str()),

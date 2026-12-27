@@ -267,12 +267,10 @@ impl App {
 
     /// Gives a scene's stars to its server, when that is one that takes them.
     pub(super) fn rate_feed(&mut self, source: &str, url: String, rating: u8) {
-        let Some(src) = self
-            .services
-            .opener
-            .source(source)
-            .filter(|s| s.kind() == fp_sources::SourceKind::HereSphere)
-        else {
+        let Some(src) = self.services.opener.source(source).filter(|s| {
+            s.as_scene_feed()
+                .is_some_and(fp_sources::SceneFeed::takes_ratings)
+        }) else {
             return;
         };
         let ratings = self.feeds.ratings.clone();

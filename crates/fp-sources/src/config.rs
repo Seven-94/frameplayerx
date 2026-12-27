@@ -76,7 +76,50 @@ pub enum SourceKind {
     Plex,
 }
 
+/// How a source is browsed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Browsing {
+    /// Folder by folder.
+    Folders,
+    /// A media server's films and shows ([`crate::Catalog`]).
+    Catalog,
+    /// A feed's scenes ([`crate::SceneFeed`]).
+    Scenes,
+}
+
 impl SourceKind {
+    pub fn browsing(self) -> Browsing {
+        match self {
+            SourceKind::Local
+            | SourceKind::Library
+            | SourceKind::Http
+            | SourceKind::WebDav
+            | SourceKind::Dlna
+            | SourceKind::Smb
+            | SourceKind::Sftp
+            | SourceKind::Nfs => Browsing::Folders,
+            SourceKind::MediaBrowser | SourceKind::Plex => Browsing::Catalog,
+            SourceKind::DeoVr | SourceKind::HereSphere => Browsing::Scenes,
+        }
+    }
+
+    /// On this device or a card in it, rather than on a network.
+    pub fn is_local(self) -> bool {
+        matches!(self, SourceKind::Local | SourceKind::Library)
+    }
+
+    /// Whether its videos are files in folders, which can be renamed and
+    /// moved, rather than what a server makes of them.
+    pub fn keeps_files(self) -> bool {
+        self.browsing() == Browsing::Folders && self != SourceKind::Dlna
+    }
+
+    /// Whether its listing has only the addresses of its scenes
+    /// ([`crate::FeedScene::bare`]); the rest is asked for scene by scene.
+    pub fn lists_bare_scenes(self) -> bool {
+        self == SourceKind::HereSphere
+    }
+
     /// Short label for the UI.
     pub fn label(&self) -> &'static str {
         match self {
@@ -773,6 +816,25 @@ mod tests {
                 library: false,
             }),
         ]
+    }
+
+    #[test]
+    fn a_source_is_browsed_as_its_kind_says() {
+        let mut configs = sample();
+        let feed = configs.iter().find_map(|c| match c {
+            SourceConfig::DeoVr(c) => Some(c.clone()),
+            _ => None,
+        });
+        configs.push(SourceConfig::HereSphere(feed.unwrap()));
+        for config in configs {
+            let source = crate::build(&config).unwrap();
+            let browsing = match (source.as_catalog(), source.as_scene_feed()) {
+                (Some(_), _) => Browsing::Catalog,
+                (_, Some(_)) => Browsing::Scenes,
+                _ => Browsing::Folders,
+            };
+            assert_eq!(config.kind().browsing(), browsing, "{:?}", config.kind());
+        }
     }
 
     #[test]

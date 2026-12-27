@@ -13,7 +13,7 @@ use crate::playback::OpenRequest;
 use crate::wording::{display_title, fmt_size};
 use egui::{Align, Layout, RichText, Sense, Vec2};
 use fp_library::{Download, DownloadCount, DownloadState, MediaId, MediaRecord};
-use fp_sources::{SourceConfig, SourceKind};
+use fp_sources::SourceConfig;
 use std::collections::{HashMap, HashSet};
 
 /// Starting and stopping downloads.
@@ -79,7 +79,7 @@ struct Row {
 
 /// Whether a source's videos can be downloaded: those on a network.
 pub fn network(c: &SourceConfig) -> bool {
-    !matches!(c.kind(), SourceKind::Local | SourceKind::Library)
+    !c.kind().is_local()
 }
 
 /// How many downloads each source not locked has.

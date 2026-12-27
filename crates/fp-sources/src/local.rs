@@ -115,6 +115,17 @@ impl Source for LocalSource {
         list_in(&volumes_for(folder), folder)
     }
 
+    /// Listings follow symbolic links.
+    fn folder_identity(&self, location: Option<&str>) -> Option<String> {
+        self.file_identity(location.unwrap_or(&self.root))
+    }
+
+    fn file_identity(&self, location: &str) -> Option<String> {
+        let path = volume::resolve(location)?;
+        let real = std::fs::canonicalize(path.as_ref()).ok()?;
+        real.into_os_string().into_string().ok()
+    }
+
     fn sidecars(&self, video: &Entry) -> Result<crate::Sidecars> {
         sidecars_in(&volumes_for(&video.location), video)
     }

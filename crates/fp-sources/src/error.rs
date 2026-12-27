@@ -68,6 +68,9 @@ pub enum Error {
     /// The operation is not possible with this source or server.
     #[error("not supported: {0}")]
     Unsupported(String),
+    /// The server doesn't send this video as it is, only transcoded.
+    #[error("not supported: {0}")]
+    NeedsTranscode(String),
     #[error("SMB error: {0}")]
     Smb(String),
     /// SMB support is not available in this build.
@@ -139,7 +142,9 @@ impl From<Error> for io::Error {
             Error::Auth(_) | Error::SignInRefused(_) => {
                 io::Error::new(io::ErrorKind::PermissionDenied, e.to_string())
             }
-            Error::Unsupported(_) => io::Error::new(io::ErrorKind::Unsupported, e.to_string()),
+            Error::Unsupported(_) | Error::NeedsTranscode(_) => {
+                io::Error::new(io::ErrorKind::Unsupported, e.to_string())
+            }
             Error::InvalidLocation { .. } => {
                 io::Error::new(io::ErrorKind::InvalidInput, e.to_string())
             }

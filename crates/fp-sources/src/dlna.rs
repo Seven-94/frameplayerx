@@ -972,6 +972,10 @@ impl Source for DlnaSource {
         Ok(entries)
     }
 
+    fn learns_locations(&self) -> bool {
+        true
+    }
+
     fn open(&self, location: &str) -> Result<Arc<dyn ByteSource>> {
         Ok(Arc::new(self.client.open(&self.resource_url(location)?)?))
     }

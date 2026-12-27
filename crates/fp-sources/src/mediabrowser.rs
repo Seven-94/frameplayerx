@@ -20,7 +20,7 @@ use crate::sidecar::Sidecars;
 use crate::sign_in::SignIn;
 use crate::transcode::{self, Streamed, TranscodeTarget};
 use crate::urlutil::{encode_form_value, redact};
-use crate::watch::{PlaybackTrack, WatchEvent, WatchKind, WatchSession};
+use crate::watch::{PlaybackTrack, TrackChoice, WatchEvent, WatchKind, WatchSession};
 use crate::{Source, Trickplay};
 use fp_core::format::{Projection, StereoLayout, VideoFormat, detect_from_name};
 use fp_core::source::{ByteSource, Entry, EntryKind, Segment, SegmentKind};
@@ -1851,8 +1851,8 @@ impl Source for MediaBrowserSource {
         self.transcode(location, id, start, Some(session))
     }
 
-    fn as_media_browser(&self) -> Option<&MediaBrowserSource> {
-        Some(self)
+    fn track_choice(&self) -> TrackChoice {
+        TrackChoice::FileStreams
     }
 
     fn as_catalog(&self) -> Option<&dyn crate::Catalog> {

@@ -693,11 +693,10 @@ fn server_on_home(
     state: &UiState,
     services: &crate::services::Services,
 ) {
-    use fp_sources::SourceKind::{MediaBrowser, Plex};
     let servers: Vec<_> = services
         .source_configs
         .iter()
-        .filter(|c| matches!(c.kind(), MediaBrowser | Plex))
+        .filter(|c| c.kind().browsing() == fp_sources::Browsing::Catalog)
         .filter(|c| !crate::pin::locked(&s.source_pins, &state.sources.unlocked, c.id()))
         .collect();
     if servers.is_empty() {

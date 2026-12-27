@@ -303,17 +303,7 @@ fn form_header(
 }
 
 fn supports_play_all_limit(kind: SourceKind) -> bool {
-    matches!(
-        kind,
-        SourceKind::Local
-            | SourceKind::Library
-            | SourceKind::Http
-            | SourceKind::WebDav
-            | SourceKind::Smb
-            | SourceKind::Sftp
-            | SourceKind::Nfs
-            | SourceKind::Dlna
-    )
+    kind.browsing() == fp_sources::Browsing::Folders
 }
 
 fn form_play_all_limit(form: &SourceForm) -> Result<Option<usize>, String> {
