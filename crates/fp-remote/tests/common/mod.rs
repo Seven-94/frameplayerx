@@ -29,7 +29,7 @@ pub fn playing(location: &str, position: f64) -> PlaybackStatus {
         position,
         speed: 1.0,
         playing: true,
-        sampled_at_ms: fp_core::playback::now_ms(),
+        sampled_at_ms: fp_core::time::now_ms(),
     }
 }
 

@@ -10,9 +10,8 @@ use fp_core::unread::Unread;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fmt;
-use std::io::Write;
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 /// User name and password for a network source.
@@ -652,40 +651,8 @@ pub fn save_configs(path: &Path, configs: &[SourceConfig]) -> Result<()> {
     let mut json =
         serde_json::to_vec_pretty(&json!({"version": 1, "sources": sources})).map_err(unsaved)?;
     json.push(b'\n');
-    write_private(path, &json)?;
+    fp_core::files::write_private(path, &json)?;
     Ok(())
-}
-
-/// Writes `data` to `path` readable only by the user (mode 0600, a newly
-/// created folder 0700), atomically (temporary file + rename).
-pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        let mut builder = std::fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        builder.mode(0o700);
-        builder.create(dir)?;
-    }
-    let mut tmp_name = path.as_os_str().to_owned();
-    tmp_name.push(".tmp");
-    let tmp = PathBuf::from(tmp_name);
-    let result = (|| -> std::io::Result<()> {
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        options.mode(0o600);
-        let mut file = options.open(&tmp)?;
-        // `mode` only applies on creation; tighten a leftover temp file too.
-        #[cfg(unix)]
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        file.write_all(data)?;
-        file.sync_all()?;
-        std::fs::rename(&tmp, path)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
 }
 
 /// The sources in a sources file: the versioned object's, or a bare array.

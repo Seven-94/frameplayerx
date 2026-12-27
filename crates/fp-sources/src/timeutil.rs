@@ -1,8 +1,6 @@
 //! Date parsing for HTTP headers, WebDAV properties and directory listings,
 //! without pulling in a calendar crate. Every result is Unix seconds (UTC).
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 /// Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant's
 /// `days_from_civil`).
 pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
@@ -179,14 +177,6 @@ pub fn filetime_to_unix(ticks: u64) -> Option<i64> {
         return None;
     }
     Some((ticks / 10_000_000) as i64 - 11_644_473_600)
-}
-
-/// Converts a `SystemTime` to Unix seconds (negative before 1970).
-pub fn system_time_to_unix(t: SystemTime) -> i64 {
-    match t.duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs() as i64,
-        Err(e) => -(e.duration().as_secs() as i64),
-    }
 }
 
 /// Parses a duration: plain seconds (`"95.5"`) or clock form

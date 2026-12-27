@@ -482,14 +482,6 @@ pub(crate) fn media_from_row(row: &Row<'_>) -> rusqlite::Result<MediaRecord> {
     })
 }
 
-/// Current time in Unix seconds.
-pub(crate) fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

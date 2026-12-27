@@ -1029,7 +1029,7 @@ impl App {
             // Once, so remotes and haptics stop following the closed video.
             if self.last_status.take().is_some() {
                 let idle = PlaybackStatus {
-                    sampled_at_ms: fp_core::playback::now_ms(),
+                    sampled_at_ms: fp_core::time::now_ms(),
                     ..Default::default()
                 };
                 if let Some(h) = self.services.haptics() {

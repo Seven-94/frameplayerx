@@ -6,7 +6,9 @@
 //! image's version) is never checked again; any other is checked once a day
 //! with a conditional request and replaced when it changed.
 
+use fp_core::files::write_atomic;
 use fp_core::sync::lock;
+use fp_core::time::unix_now;
 use fp_sources::http::HttpClient;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -58,14 +60,14 @@ struct Meta {
     etag: Option<String>,
     last_modified: Option<String>,
     /// Unix seconds of the last download or check.
-    checked: u64,
+    checked: i64,
     /// The server said it never changes.
     immutable: bool,
 }
 
 impl Meta {
     fn due(&self) -> bool {
-        !self.immutable && unix_now().saturating_sub(self.checked) >= RECHECK.as_secs()
+        !self.immutable && unix_now().saturating_sub(self.checked) >= RECHECK.as_secs() as i64
     }
 }
 
@@ -364,19 +366,6 @@ fn mb(n: u32) -> u64 {
     u64::from(n) << 20
 }
 
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
-fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, path)
-}
-
 /// The cache key of `url` and the address it stands for, without
 /// credentials (they stay out of the folder).
 fn key(url: &str) -> (String, String) {
@@ -508,7 +497,7 @@ mod tests {
     fn age(cache: &ImageCache, url: &str) {
         let k = key(url).0;
         let mut m = cache.read_meta(&k).unwrap();
-        m.checked -= RECHECK.as_secs() + 60;
+        m.checked -= RECHECK.as_secs() as i64 + 60;
         cache.write_meta(&k, &m).unwrap();
     }
 

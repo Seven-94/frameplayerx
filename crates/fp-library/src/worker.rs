@@ -233,14 +233,6 @@ pub struct WorkerStats {
     pub failed: usize,
 }
 
-/// Writes `data` to `path` through a temporary file, so readers never see a
-/// half-written JPEG.
-fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
-    let tmp = path.with_extension("jpg.tmp");
-    std::fs::write(&tmp, data).map_err(|e| Error::io(&tmp, e))?;
-    std::fs::rename(&tmp, path).map_err(|e| Error::io(path, e))
-}
-
 fn thumbnail_path(dir: &Path, id: MediaId) -> PathBuf {
     dir.join(format!("{id}.jpg"))
 }
@@ -261,7 +253,8 @@ fn write_frame(
     let (w, h) = (width.max(1), height.max(1));
     let crop = ThumbnailCrop::for_format(&rec.effective_format().format);
     let img = prober.thumbnail(&rec.location, at, w, h, crop)?;
-    write_atomic(&path, &img.fit_within(w, h)?.to_jpeg(options.jpeg_quality)?)?;
+    let jpeg = img.fit_within(w, h)?.to_jpeg(options.jpeg_quality)?;
+    fp_core::files::write_atomic(&path, &jpeg).map_err(|e| Error::io(&path, e))?;
     Ok(path)
 }
 

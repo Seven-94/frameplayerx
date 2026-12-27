@@ -2102,9 +2102,7 @@ fn subtitle_preview(app: &mut App, state: &str) -> Result<(), Error> {
             if state == "allowance" {
                 search.error = Some(SubtitleError::AllowanceExhausted);
                 app.ui.subtitle_account.quota.remaining = Some(0);
-                let reset = fp_sources::timeutil::system_time_to_unix(std::time::SystemTime::now())
-                    + 5 * 3600
-                    + 20 * 60;
+                let reset = fp_core::time::unix_now() + 5 * 3600 + 20 * 60;
                 let (year, month, day) = fp_sources::timeutil::civil_from_days(reset / 86_400);
                 let secs = reset % 86_400;
                 app.ui.subtitle_account.quota.reset_time_utc = Some(format!(

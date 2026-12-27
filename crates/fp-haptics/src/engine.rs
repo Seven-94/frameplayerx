@@ -55,13 +55,13 @@ pub trait Clock: Send + Sync {
     fn now_ms(&self) -> u64;
 }
 
-/// The system clock ([`fp_core::playback::now_ms`]).
+/// The system clock ([`fp_core::time::now_ms`]).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now_ms(&self) -> u64 {
-        fp_core::playback::now_ms()
+        fp_core::time::now_ms()
     }
 }
 
@@ -1147,7 +1147,7 @@ pub(crate) mod tests {
             playing: true,
             speed: 1.0,
             position: 1.0,
-            sampled_at_ms: fp_core::playback::now_ms(),
+            sampled_at_ms: fp_core::time::now_ms(),
             ..Default::default()
         });
         assert!(wait_for(|| lock(&log)
@@ -1161,7 +1161,7 @@ pub(crate) mod tests {
         engine.set_status(PlaybackStatus {
             playing: false,
             position: 2.0,
-            sampled_at_ms: fp_core::playback::now_ms(),
+            sampled_at_ms: fp_core::time::now_ms(),
             ..Default::default()
         });
         assert!(wait_for(|| lock(&log).last() == Some(&Event::Stop)));

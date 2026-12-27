@@ -1641,7 +1641,7 @@ fn is_one_of(dir: &std::path::Path, others: &[std::path::PathBuf]) -> bool {
 fn rate_limited(until: Option<u64>) -> String {
     let time = until
         .and_then(|t| i64::try_from(t).ok())
-        .filter(|&t| t > crate::platform::clock::unix_now())
+        .filter(|&t| t > fp_core::time::unix_now())
         .map(crate::platform::clock::time_at)
         .filter(|time| !time.is_empty());
     match time {
@@ -1712,7 +1712,7 @@ mod tests {
 
     #[test]
     fn a_rate_limit_says_when_it_ends_by_the_headsets_clock() {
-        let soon = crate::platform::clock::unix_now() + 600;
+        let soon = fp_core::time::unix_now() + 600;
         let text = rate_limited(Some(soon as u64));
         assert!(
             text.contains(&crate::platform::clock::time_at(soon)),

@@ -5,7 +5,6 @@ use crate::config::Credentials;
 use crate::error::{Error, Result};
 use base64::Engine;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
-use std::cmp::Ordering;
 
 pub use fp_core::xml::html_unescape;
 
@@ -329,46 +328,6 @@ pub fn with_http_scheme(address: &str) -> String {
     }
 }
 
-/// Case-insensitive comparison that orders embedded numbers by value
-/// (`ep2` before `ep10`).
-pub fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let mut ai = a.chars().peekable();
-    let mut bi = b.chars().peekable();
-    loop {
-        match (ai.peek().copied(), bi.peek().copied()) {
-            (None, None) => return a.cmp(b),
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
-                let mut na = String::new();
-                while let Some(c) = ai.peek().copied().filter(char::is_ascii_digit) {
-                    na.push(c);
-                    ai.next();
-                }
-                let mut nb = String::new();
-                while let Some(c) = bi.peek().copied().filter(char::is_ascii_digit) {
-                    nb.push(c);
-                    bi.next();
-                }
-                let ta = na.trim_start_matches('0');
-                let tb = nb.trim_start_matches('0');
-                let ord = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb));
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-            }
-            (Some(x), Some(y)) => {
-                let ord = x.to_lowercase().cmp(y.to_lowercase());
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-                ai.next();
-                bi.next();
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -553,13 +512,6 @@ mod tests {
         assert_eq!(webdav_to_http("dav://日本/x"), "http://日本/x");
         assert!(is_http_url("HTTPS://x"));
         assert!(!is_http_url("smb://x"));
-    }
-
-    #[test]
-    fn natural_order() {
-        let mut v = vec!["ep10.mp4", "Ep2.mp4", "ep1.mp4", "a.mp4", "ep02b.mp4"];
-        v.sort_by(|a, b| natural_cmp(a, b));
-        assert_eq!(v, ["a.mp4", "ep1.mp4", "Ep2.mp4", "ep02b.mp4", "ep10.mp4"]);
     }
 
     #[test]

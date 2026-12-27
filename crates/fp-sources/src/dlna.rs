@@ -25,6 +25,7 @@ use fp_core::source::{
     ByteSource, Entry, EntryKind, is_script_name, is_subtitle_name, is_video_name,
 };
 use fp_core::sync::lock;
+use fp_core::text::natural_cmp;
 use fp_core::xml::{self, Element};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -291,7 +292,10 @@ pub fn discover(timeout: Duration) -> Result<Vec<DlnaDevice>> {
             .filter_map(|h| h.join().ok().flatten())
             .collect()
     });
-    devices.sort_by(|a, b| crate::urlutil::natural_cmp(&a.friendly_name, &b.friendly_name));
+    devices.sort_by(|a, b| {
+        natural_cmp(&a.friendly_name, &b.friendly_name)
+            .then_with(|| a.friendly_name.cmp(&b.friendly_name))
+    });
     Ok(devices)
 }
 

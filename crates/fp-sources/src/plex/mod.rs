@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use url::Url;
 
 use auth::{PlexAuthClient, PlexConnection, PlexCredentials};
@@ -176,7 +176,7 @@ impl PlexSource {
         let Some(auth) = &before.auth else {
             return Ok(());
         };
-        let now = unix_now();
+        let now = auth::now();
         if !force
             && auth
                 .expires_at
@@ -793,11 +793,6 @@ impl fmt::Debug for PlexSource {
     }
 }
 
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
 fn container(value: &Value) -> &Value {
     get(value, "MediaContainer").unwrap_or(value)
 }

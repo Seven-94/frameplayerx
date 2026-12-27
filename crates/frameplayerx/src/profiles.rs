@@ -127,7 +127,7 @@ impl Profile {
         self.unread.put_back(&mut now);
         let mut json = serde_json::to_vec_pretty(&now).map_err(std::io::Error::other)?;
         json.push(b'\n');
-        fp_sources::write_private(&file(config, self.id.as_deref()), &json)
+        fp_core::files::write_private(&file(config, self.id.as_deref()), &json)
     }
 }
 
@@ -178,10 +178,7 @@ pub fn write_picture(folder: &Path, image: &[u8]) -> std::io::Result<Option<Stri
             PICTURE_PX,
             image::imageops::FilterType::Triangle,
         );
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis());
-    let file = format!("picture-{stamp}.png");
+    let file = format!("picture-{}.png", fp_core::time::now_ms());
     std::fs::create_dir_all(folder)?;
     img.save_with_format(folder.join(&file), image::ImageFormat::Png)
         .map_err(std::io::Error::other)?;
@@ -259,14 +256,11 @@ fn create_in(config: &Path, name: &str, colour: u8) -> std::io::Result<Profile> 
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes)
         .map_err(|_| std::io::Error::other("no randomness for a profile's name"))?;
     let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    let created = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
     let p = Profile {
         id: Some(id),
         name: name.trim().chars().take(NAME_MAX).collect(),
         colour: colour % COLOURS,
-        created,
+        created: fp_core::time::unix_now() as u64,
         ..Profile::default()
     };
     p.save_in(config)?;

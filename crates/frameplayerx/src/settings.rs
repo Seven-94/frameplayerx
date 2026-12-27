@@ -957,7 +957,6 @@ impl Settings {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension("json.tmp");
         let json = if self.unread.is_empty() {
             serde_json::to_string_pretty(self)
         } else {
@@ -967,8 +966,7 @@ impl Settings {
             })
         }
         .map_err(std::io::Error::other)?;
-        std::fs::write(&tmp, json)?;
-        std::fs::rename(&tmp, path)
+        fp_core::files::write_atomic(path, json.as_bytes())
     }
 }
 

@@ -105,13 +105,6 @@ pub(crate) fn session_id() -> String {
     format!("{nanos:016x}{:08x}{n:08x}", std::process::id())
 }
 
-/// Unix time in milliseconds.
-pub(crate) fn now_ms() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

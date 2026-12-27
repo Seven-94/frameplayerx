@@ -2,20 +2,12 @@
 //! on a 12- or 24-hour clock as Settings › General has it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 static TWENTY_FOUR_HOUR: AtomicBool = AtomicBool::new(false);
 
 /// Shows the time on a 24-hour clock, else on a 12-hour one.
 pub fn set_24_hour(on: bool) {
     TWENTY_FOUR_HOUR.store(on, Ordering::Relaxed);
-}
-
-/// Seconds since the Unix epoch, now.
-pub fn unix_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// The time of day `unix` seconds after the epoch ("22:05", "10:05 PM").

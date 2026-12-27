@@ -772,7 +772,7 @@ impl Catalog for PlexSource {
             .collect();
         // PMS random pagination is not stable. Snapshot by a stable sort,
         // then assign each id a local seeded key exactly once.
-        let seed = fp_core::playback::now_ms() as u64;
+        let seed = fp_core::time::now_ms();
         ids.sort_by_cached_key(|id| fp_core::shuffle::key(seed, id));
         Ok(ids)
     }

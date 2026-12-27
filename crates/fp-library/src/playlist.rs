@@ -1,11 +1,12 @@
 //! Playlists: ordered lists of videos from any source. What locked sources
 //! hide ([`Library::set_hidden`]) is left out of them as everywhere else.
 
+use fp_core::time::unix_now;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::error::{Error, Result};
 use crate::library::{Hidden, Library, ensure_media, get_many};
-use crate::record::{MediaId, MediaRecord, PlaylistId, now};
+use crate::record::{MediaId, MediaRecord, PlaylistId};
 
 /// A playlist summary.
 #[derive(Clone, Debug, PartialEq)]
@@ -113,7 +114,7 @@ impl Library {
         self.with(|c| {
             c.execute(
                 "INSERT INTO playlists (name, created_at) VALUES (?1, ?2)",
-                params![name, now()],
+                params![name, unix_now()],
             )?;
             Ok(PlaylistId(c.last_insert_rowid()))
         })

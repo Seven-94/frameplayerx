@@ -771,7 +771,7 @@ pub fn clock_panel(ctx: &egui::Context, v: &mut View) {
     let Some(pb) = v.playback.as_deref() else {
         return;
     };
-    let now = crate::platform::clock::unix_now();
+    let now = fp_core::time::unix_now();
     let position = v.state.scrub.unwrap_or_else(|| pb.player.position());
     let text = match seconds_to_end(
         pb.player.duration(),
