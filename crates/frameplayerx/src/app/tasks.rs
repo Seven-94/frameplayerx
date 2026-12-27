@@ -1,6 +1,7 @@
 //! Background work's results, handed to what asked for them.
 
 use super::*;
+use crate::ui::QueueAction;
 
 pub(super) type PlexLink = Option<(
     fp_sources::plex::auth::PlexCredentials,
@@ -220,7 +221,9 @@ impl App {
                 }
             }
             Job::PlayAll(result) => match result {
-                Ok((reqs, from)) if !reqs.is_empty() => self.apply(Action::PlayAll(reqs, from)),
+                Ok((reqs, from)) if !reqs.is_empty() => {
+                    self.apply(QueueAction::PlayAll(reqs, from));
+                }
                 Ok(_) => self.ui.toast(tr!("toast-nothing-to-play")),
                 Err(e) => self.ui.toast(e),
             },

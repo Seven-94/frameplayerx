@@ -6,6 +6,7 @@ use super::placement::Room;
 use super::*;
 use crate::Error;
 use crate::profiles::{self, Profile};
+use crate::ui::{ProfileAction, QueueAction};
 use ui::profiles::{PictureChoice, ProfileForm};
 
 /// What the main loop is asked to open next.
@@ -116,6 +117,16 @@ pub fn next_app(
 }
 
 impl App {
+    pub(super) fn profile_action(&mut self, a: ProfileAction) {
+        match a {
+            ProfileAction::Open { index, pin } => self.open_profile(index, pin),
+            ProfileAction::Switch => self.switch_profile(),
+            ProfileAction::Save(f) => self.save_profile(*f),
+            ProfileAction::Delete { id, pin } => self.delete_profile(&id, &pin),
+            ProfileAction::AccountPictures => self.account_pictures(),
+        }
+    }
+
     /// "Who's watching?" alone: no profile is open, and no source or
     /// library either. `handover` is from the app before, if any.
     pub fn who_is_watching(
@@ -448,7 +459,7 @@ impl App {
         if self.ui.profiles.who.is_some() {
             self.waiting.open = Some(req);
         } else {
-            self.apply(Action::Open(req));
+            self.apply(QueueAction::Play(req));
         }
     }
 
@@ -484,18 +495,18 @@ mod tests {
         bea.pin = Some(crate::pin::hash(&pin));
         app.ui.profiles.all = vec![Profile::default(), bea];
         app.ui.profiles.who = Some(Default::default());
-        app.apply(Action::OpenProfile {
+        app.apply(ProfileAction::Open {
             index: 1,
             pin: wrong,
         });
         assert!(app.take_profile_change().is_none());
         assert!(app.ui.profiles.who.as_ref().is_some_and(|w| w.wrong));
-        app.apply(Action::OpenProfile { index: 1, pin });
+        app.apply(ProfileAction::Open { index: 1, pin });
         assert!(matches!(
             app.take_profile_change(),
             Some(ProfileChange::Open(p)) if p.id.as_deref() == Some("a1b2c3d4")
         ));
-        app.apply(Action::OpenProfile {
+        app.apply(ProfileAction::Open {
             index: 0,
             pin: String::new(),
         });
@@ -503,7 +514,7 @@ mod tests {
             app.take_profile_change(),
             Some(ProfileChange::Open(p)) if p.is_first()
         ));
-        app.apply(Action::SwitchProfile);
+        app.apply(ProfileAction::Switch);
         assert!(matches!(
             app.take_profile_change(),
             Some(ProfileChange::Who)
@@ -526,7 +537,7 @@ mod tests {
             unlock: wrong.clone(),
             ..ProfileForm::default()
         });
-        app.apply(Action::DeleteProfile {
+        app.apply(ProfileAction::Delete {
             id: "a1b2c3d4".into(),
             pin: wrong,
         });

@@ -3,7 +3,7 @@
 
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea};
-use super::{Action, View, icons, page};
+use super::{Action, Actions, View, icons, page};
 use egui::RichText;
 
 pub fn page(ui: &mut egui::Ui, v: &mut View) {
@@ -37,7 +37,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
     }
 }
 
-fn close_button(ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+fn close_button(ui: &mut egui::Ui, actions: &mut Actions) {
     if widgets::button(
         ui,
         Some(icons::CHECK),

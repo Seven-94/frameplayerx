@@ -535,7 +535,7 @@ impl Sim {
             // The playing video's adjustments as a preset, as New preset
             // saves them, under the rest of the line: `save-preset Night`.
             Some("save-preset") => {
-                self.app.apply(crate::ui::Action::SavePreset);
+                self.app.apply(crate::ui::AdjustAction::SavePreset);
                 let name = line.trim().strip_prefix("save-preset").unwrap_or("").trim();
                 if let Some(p) = self
                     .app
@@ -617,23 +617,23 @@ impl Sim {
                 self.run_frames(3)?;
             }
             Some("close") => {
-                self.app.apply(crate::ui::Action::ClosePlayback);
+                self.app.apply(crate::ui::PlayerAction::Close);
                 self.run_frames(3)?;
             }
             // The library's videos as Play all plays them, from the first.
             Some("open-list") => {
                 let list = self.library_requests();
-                self.app.apply(crate::ui::Action::PlayAll(list, 0));
+                self.app.apply(crate::ui::QueueAction::PlayAll(list, 0));
                 self.run_frames(3)?;
             }
             Some("autoplay") => {
-                self.app.apply(crate::ui::Action::ToggleAutoplay);
+                self.app.apply(crate::ui::QueueAction::ToggleAutoplay);
                 self.run_frames(3)?;
             }
             Some("loop") => {
-                let action = match parts.get(1).copied() {
-                    Some("video") => crate::ui::Action::ToggleLoopVideo,
-                    Some("playlist") => crate::ui::Action::ToggleLoopPlaylist,
+                let action: crate::ui::Action = match parts.get(1).copied() {
+                    Some("video") => crate::ui::PlayerAction::ToggleLoop.into(),
+                    Some("playlist") => crate::ui::QueueAction::ToggleLoop.into(),
                     _ => return Err("loop needs video or playlist".into()),
                 };
                 self.app.apply(action);
@@ -670,7 +670,8 @@ impl Sim {
                 let p = self.app.playback.as_ref().ok_or("no video open")?;
                 let mut format = p.format;
                 format.projection = fp_core::format::Projection::Flat;
-                self.app.apply(crate::ui::Action::SetFormat(Some(format)));
+                self.app
+                    .apply(crate::ui::AdjustAction::SetFormat(Some(format)));
                 self.run_frames(3)?;
             }
             Some("hide-controls") => {
@@ -706,7 +707,7 @@ impl Sim {
                         Quality::Transcode(t.ok_or(format!("no transcode {name}"))?.id.clone())
                     }
                 };
-                self.app.apply(crate::ui::Action::SelectQuality(quality));
+                self.app.apply(crate::ui::TrackAction::Quality(quality));
                 self.run_frames(3)?;
             }
             // Passthrough videos are fully unlocked.
@@ -821,7 +822,7 @@ impl Sim {
             // `diagnostics shown WORDS` opens the report too, and saves it
             // as diagnostics.txt.
             Some("diagnostics") => {
-                self.app.apply(crate::ui::Action::OpenDiagnostics);
+                self.app.apply(crate::ui::ReportAction::OpenDiagnostics);
                 let shown = parts.get(1) == Some(&"shown");
                 let words = parts[if shown { 2 } else { 1 }.min(parts.len())..].join(" ");
                 for _ in 0..600 {
@@ -929,7 +930,7 @@ impl Sim {
                 self.run_frames(3)?;
             }
             Some("bookmark") => {
-                self.app.apply(crate::ui::Action::AddBookmark);
+                self.app.apply(crate::ui::PlayerAction::AddBookmark);
                 self.app.repaint_all();
                 self.run_frames(2)?;
             }
@@ -940,7 +941,7 @@ impl Sim {
                     Some("end") => crate::ui::PartMark::End,
                     _ => crate::ui::PartMark::Clear,
                 };
-                self.app.apply(crate::ui::Action::LoopPart(mark));
+                self.app.apply(crate::ui::PlayerAction::LoopPart(mark));
                 self.app.repaint_all();
                 self.run_frames(2)?;
             }
@@ -1222,8 +1223,8 @@ impl Sim {
                 let source = parts.get(1).ok_or("download needs a source")?.to_string();
                 let location = parts.get(2).ok_or("download needs a location")?.to_string();
                 let name = fp_sources::urlutil::last_segment(&location);
-                self.app.apply(crate::ui::Action::Download {
-                    req: crate::playback::OpenRequest {
+                self.app.apply(crate::ui::DownloadAction::Start {
+                    req: Box::new(crate::playback::OpenRequest {
                         entry: Some(fp_core::source::Entry::new(
                             name.clone(),
                             location.clone(),
@@ -1232,7 +1233,7 @@ impl Sim {
                         location,
                         source_id: Some(source),
                         ..Default::default()
-                    },
+                    }),
                     title: name,
                 });
                 self.run_frames(3)?;
@@ -1267,14 +1268,14 @@ impl Sim {
                 }
                 let video = found.ok_or("no video found")?;
                 println!("downloading {} ({:?} bytes)", video.name, video.size);
-                self.app.apply(crate::ui::Action::Download {
-                    req: crate::playback::OpenRequest {
+                self.app.apply(crate::ui::DownloadAction::Start {
+                    req: Box::new(crate::playback::OpenRequest {
                         location: video.location.clone(),
                         source_id: Some(source),
                         title: Some(video.name.clone()),
                         entry: Some(video.clone()),
                         ..Default::default()
-                    },
+                    }),
                     title: video.name,
                 });
                 self.run_frames(3)?;
@@ -1383,7 +1384,7 @@ impl Sim {
                     .get(1)
                     .ok_or("open-source needs a source")?
                     .to_string();
-                self.app.apply(crate::ui::Action::OpenSource(source));
+                self.app.apply(crate::ui::SourceAction::Open(source));
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -1472,7 +1473,7 @@ impl Sim {
             Some("playlist") => {
                 let name = parts.get(1).ok_or("playlist needs a name")?.to_string();
                 let reqs = self.library_requests();
-                self.app.apply(crate::ui::Action::AddToPlaylist {
+                self.app.apply(crate::ui::PlaylistAction::AddVideos {
                     playlist: None,
                     name,
                     reqs,
@@ -1492,13 +1493,13 @@ impl Sim {
             Some("queue-all") => {
                 for req in self.library_requests() {
                     self.app
-                        .apply(crate::ui::Action::Queue { req, next: false });
+                        .apply(crate::ui::QueueAction::Add { req, next: false });
                 }
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
             Some("shuffle") => {
-                self.app.apply(crate::ui::Action::QueueShuffle);
+                self.app.apply(crate::ui::QueueAction::Shuffle);
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -1516,7 +1517,7 @@ impl Sim {
             }
             // Up next, as the control bar's button shows it: `up-next`.
             Some("up-next") => {
-                self.app.apply(crate::ui::Action::ShowUpNext);
+                self.app.apply(crate::ui::QueueAction::Show);
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -1574,7 +1575,7 @@ impl Sim {
             Some("lock") => {
                 let source = parts.get(1).ok_or("lock needs a source")?.to_string();
                 let pin = parts.get(2).ok_or("lock needs a PIN")?.to_string();
-                self.app.apply(crate::ui::Action::SetSourcePin {
+                self.app.apply(crate::ui::SourceAction::SetPin {
                     source,
                     pin: Some(pin),
                 });
@@ -1587,7 +1588,7 @@ impl Sim {
                     .get(1)
                     .ok_or("remove-source needs a source")?
                     .to_string();
-                self.app.apply(crate::ui::Action::RemoveSource(source));
+                self.app.apply(crate::ui::SourceAction::Remove(source));
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -1596,7 +1597,7 @@ impl Sim {
                 let source = parts.get(1).ok_or("unlock needs a source")?.to_string();
                 let pin = parts.get(2).ok_or("unlock needs a PIN")?.to_string();
                 self.app
-                    .apply(crate::ui::Action::UnlockSource { source, pin });
+                    .apply(crate::ui::SourceAction::Unlock { source, pin });
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -1719,7 +1720,7 @@ impl Sim {
             // `Sam` if it has no name.
             Some("add-profile") => {
                 let name = parts.get(1).ok_or("add-profile needs a name")?;
-                self.app.apply(crate::ui::Action::SaveProfile(Box::new(
+                self.app.apply(crate::ui::ProfileAction::Save(Box::new(
                     crate::ui::profiles::ProfileForm {
                         name: name.to_string(),
                         first_name: "Sam".into(),

@@ -5,16 +5,32 @@
 
 use super::confirm::Confirm;
 use super::delete_file::{CHECK_RETRY, ServerCheck};
-use super::page;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, PinForm, View, icons};
+use super::{Actions, page};
+use super::{PinForm, View, icons};
 use crate::playback::OpenRequest;
 use crate::wording::{display_title, fmt_size};
 use egui::{Align, Layout, RichText, Sense, Vec2};
 use fp_library::{Download, DownloadCount, DownloadState, MediaId, MediaRecord};
 use fp_sources::{SourceConfig, SourceKind};
 use std::collections::{HashMap, HashSet};
+
+/// Starting and stopping downloads.
+#[derive(Clone, Debug)]
+pub enum DownloadAction {
+    /// Asks a video's server whether it may be downloaded.
+    Check { source_id: String, location: String },
+    /// Downloads a video to where Settings › General › Download to says.
+    Start {
+        req: Box<OpenRequest>,
+        title: String,
+    },
+    /// Stops a download, or deletes a finished one; the video stays.
+    Remove(MediaId),
+    /// Tries a failed download again.
+    Retry(MediaId),
+}
 
 /// Downloads, wherever they show.
 #[derive(Default)]
@@ -448,7 +464,7 @@ fn download_row(ui: &mut egui::Ui, v: &mut View, row: &Row) {
                             )
                             .clicked()
                         {
-                            v.actions.push(Action::RetryDownload(d.media_id));
+                            v.actions.push(DownloadAction::Retry(d.media_id));
                         }
                         if d.state == DownloadState::Done
                             && here
@@ -473,7 +489,7 @@ fn download_row(ui: &mut egui::Ui, v: &mut View, row: &Row) {
 pub(super) struct Parts<'a> {
     pub state: &'a mut super::UiState,
     pub services: &'a crate::services::Services,
-    pub actions: &'a mut Vec<Action>,
+    pub actions: &'a mut Actions,
 }
 
 /// Whether the video at `location` of `source_id` may be downloaded,
@@ -492,7 +508,7 @@ fn allowed(p: &mut Parts, source_id: &str, location: &str) -> bool {
         Some(ServerCheck::Failed(at)) if at.elapsed() < CHECK_RETRY => false,
         _ => {
             p.state.downloads.checks.insert(key, ServerCheck::Asking);
-            p.actions.push(Action::CheckDownload {
+            p.actions.push(DownloadAction::Check {
                 source_id: source_id.to_string(),
                 location: location.to_string(),
             });
@@ -560,11 +576,11 @@ pub(super) fn button(ui: &mut egui::Ui, mut p: Parts, req: &OpenRequest, title: 
             .clicked()
         {
             p.state.downloads.asked.insert(req.location.clone());
-            p.actions.push(Action::Download {
-                req: OpenRequest {
+            p.actions.push(DownloadAction::Start {
+                req: Box::new(OpenRequest {
                     source_id: Some(source),
                     ..req.clone()
-                },
+                }),
                 title: title.to_string(),
             });
         }
@@ -584,7 +600,7 @@ pub(super) fn button(ui: &mut egui::Ui, mut p: Parts, req: &OpenRequest, title: 
             ))
             .clicked()
             {
-                p.actions.push(Action::RetryDownload(d.media_id));
+                p.actions.push(DownloadAction::Retry(d.media_id));
             }
         }
         DownloadState::Waiting => {
@@ -611,7 +627,7 @@ fn remove_button(ui: &mut egui::Ui, p: &mut Parts, d: &Download, idle: &str, ico
     let draw = |ui: &mut egui::Ui, label: &str, kind| widgets::button(ui, Some(icon), label, kind);
     let removing = &mut p.state.downloads.removing;
     if removing.button(ui, d.media_id, idle, confirm, draw) {
-        p.actions.push(Action::RemoveDownload(d.media_id));
+        p.actions.push(DownloadAction::Remove(d.media_id));
     }
 }
 

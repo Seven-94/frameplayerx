@@ -5,7 +5,7 @@ use super::confirm::Confirm;
 use super::page::{self, Card};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, Screen, View, catalog, icons};
+use super::{Action, CatalogAction, DeleteAction, QueueAction, Screen, View, catalog, icons};
 use crate::playback::OpenRequest;
 use crate::wording::{
     display_title, evidence_label, fmt_date, fmt_size, fmt_time, format_label, format_short,
@@ -13,6 +13,18 @@ use crate::wording::{
 use egui::{Align, Align2, Color32, Layout, RichText, Sense, Vec2};
 use fp_core::format::{DetectedFormat, Evidence, VideoFormat};
 use fp_library::{MediaId, MediaRecord, ProjectionKind, Query, Sort, StereoFilter};
+
+/// Changes to the library's videos and the watch history.
+#[derive(Clone, Debug)]
+pub enum LibraryAction {
+    SetFavorite(MediaId, bool),
+    SetRating(MediaId, u8),
+    SetFormat(MediaId, Option<VideoFormat>),
+    RemoveFromHistory(MediaId),
+    ClearHistory,
+    /// Stops keeping a watch history, deleting what it holds.
+    TurnOffHistory,
+}
 
 /// Home's page.
 #[derive(Default)]
@@ -493,8 +505,8 @@ fn status_toast(ctx: &egui::Context, v: &mut View) {
     });
 }
 
-pub(crate) fn open_record(r: &MediaRecord) -> Action {
-    Action::Open(OpenRequest::of_record(r))
+pub(crate) fn open_record(r: &MediaRecord) -> QueueAction {
+    QueueAction::Play(OpenRequest::of_record(r))
 }
 
 /// Every video of `g`'s search and filters, in its order, for Play all.
@@ -685,7 +697,7 @@ fn home_server(ui: &mut egui::Ui, v: &mut View) {
     if std::mem::take(&mut h.stale)
         && let Some(p) = h.view.pages.first()
     {
-        v.actions.push(Action::Catalog {
+        v.actions.push(CatalogAction::Load {
             source: h.source.clone(),
             seq: p.seq,
             load: crate::services::catalog::Load::Front { retry: false },
@@ -924,7 +936,7 @@ fn history(ui: &mut egui::Ui, v: &mut View) {
                     },
                 )
             {
-                v.actions.push(Action::ClearHistory);
+                v.actions.push(LibraryAction::ClearHistory);
             }
             let paused = v.settings.history_paused;
             let (icon, label) = if paused {
@@ -1076,11 +1088,11 @@ fn details(ui: &mut egui::Ui, v: &mut View, id: MediaId) {
                         )
                         .clicked()
                     {
-                        v.actions.push(Action::RemoveFromHistory(r.id));
+                        v.actions.push(LibraryAction::RemoveFromHistory(r.id));
                         v.state.details.open = None;
                     }
                     if can_delete && super::delete_file::delete_button(ui, v.state, &r.location) {
-                        v.actions.push(Action::DeleteFile(super::DeleteTarget {
+                        v.actions.push(DeleteAction::Delete(super::DeleteTarget {
                             title: r.title.clone(),
                             location: r.location.clone(),
                             source_id: src.map(str::to_owned),
@@ -1111,12 +1123,12 @@ fn details(ui: &mut egui::Ui, v: &mut View, id: MediaId) {
                     detected.format = v.settings.default_format;
                 }
                 if super::player::automatic_row(ui, Some(r.user_format.is_none()), &detected) {
-                    v.actions.push(Action::SetUserFormat(r.id, None));
+                    v.actions.push(LibraryAction::SetFormat(r.id, None));
                 }
                 let current = r.user_format.unwrap_or(detected.format);
                 let fisheye = v.settings.fisheye_start;
                 if let Some(f) = super::player::format_list(ui, &current, true, fisheye) {
-                    v.actions.push(Action::SetUserFormat(r.id, Some(f)));
+                    v.actions.push(LibraryAction::SetFormat(r.id, Some(f)));
                 }
             },
             "",
@@ -1177,10 +1189,10 @@ fn details_side(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) {
                 Kind::Secondary,
             )
             .clicked()
-            && let Action::Open(mut req) = open_record(r)
+            && let QueueAction::Play(mut req) = open_record(r)
         {
             req.start_at = Some(0.0);
-            v.actions.push(Action::Open(req));
+            v.actions.push(QueueAction::Play(req));
         }
         let heart = if r.favorite {
             tr!("feed-favorite")
@@ -1188,7 +1200,8 @@ fn details_side(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) {
             tr!("feed-add-favorite")
         };
         if widgets::chip_icon(ui, Some(icons::HEART), heart, r.favorite).clicked() {
-            v.actions.push(Action::SetFavorite(r.id, !r.favorite));
+            v.actions
+                .push(LibraryAction::SetFavorite(r.id, !r.favorite));
         }
     });
     ui.add_space(4.0);
@@ -1198,7 +1211,7 @@ fn details_side(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) {
     });
     ui.add_space(4.0);
     if let Some(stars) = widgets::stars(ui, f32::from(r.rating)) {
-        v.actions.push(Action::SetRating(r.id, stars));
+        v.actions.push(LibraryAction::SetRating(r.id, stars));
     }
     if !r.tags.is_empty() {
         ui.label(RichText::new(r.tags.join("  ·  ")).color(theme::TEXT_2));

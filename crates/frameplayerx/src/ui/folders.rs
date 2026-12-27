@@ -2,16 +2,43 @@
 //! DLNA, local folders): searched within the folder, sorted by name, date or
 //! size, played one at a time or queued with the folder's playback options.
 
-use super::page;
 use super::sources::Back;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
 use super::{Action, View, icons};
+use super::{QueueAction, page};
 use crate::playback::OpenRequest;
 use crate::wording::{display_title, fmt_date, fmt_size, fmt_time, format_short};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 use fp_core::source::{Entry, EntryKind};
 use fp_sources::EntrySort;
+
+/// What a page of folders asks for.
+#[derive(Clone, Debug)]
+pub enum FolderAction {
+    /// Lists a folder of a source.
+    Browse {
+        source: String,
+        location: Option<String>,
+    },
+    /// Lists the current folder and its subfolders before starting playback;
+    /// with `from`, plays that video at once and makes what's found Up next
+    /// around it.
+    PlayAll {
+        source: String,
+        location: Option<String>,
+        sort: EntrySort,
+        filter: String,
+        from: Option<Box<OpenRequest>>,
+    },
+    CancelPlayAll,
+    PlayFound,
+    /// Trusts this key for an SFTP source in place of the one it had.
+    TrustKey {
+        source: String,
+        key: String,
+    },
+}
 
 /// The key an SFTP server showed in place of the one trusted for it.
 pub struct ServerKey {
@@ -51,14 +78,14 @@ pub struct Browse {
 
 impl Browse {
     /// Into folder `name` at `location`; what lists it.
-    pub fn enter(&mut self, name: &str, location: String) -> Action {
+    pub fn enter(&mut self, name: &str, location: String) -> FolderAction {
         self.scrolled.insert(self.location.clone(), self.offset);
         self.placed = false;
         self.stack.push(self.location.replace(location.clone()));
         self.names.push(name.to_string());
         self.loading = true;
         self.filter.clear();
-        Action::Browse {
+        FolderAction::Browse {
             source: self.source.clone(),
             location: Some(location),
         }
@@ -79,7 +106,7 @@ impl Browse {
         self.location = location.clone();
         self.loading = true;
         self.filter.clear();
-        Back::Parent(Box::new(Action::Browse {
+        Back::Parent(Box::new(FolderAction::Browse {
             source: self.source.clone(),
             location,
         }))
@@ -131,7 +158,7 @@ pub(super) fn new_key_card(ui: &mut egui::Ui, v: &mut View, source: &str, new: &
                         )
                         .clicked()
                         {
-                            v.actions.push(Action::TrustKey {
+                            v.actions.push(FolderAction::TrustKey {
                                 source: source.to_string(),
                                 key: new.key.clone(),
                             });
@@ -223,7 +250,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
             fp_sources::sort_entries_by(&mut b.entries, sort);
         }
         if v.folder_play_all.is_some() && (filter_changed || sort_changed) {
-            v.actions.push(Action::CancelFolderPlayAll);
+            v.actions.push(FolderAction::CancelPlayAll);
         }
         let by_name = v.settings.browse_sort == EntrySort::Name;
         page::count_label(
@@ -256,12 +283,12 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
             .collect()
     };
     let sort = v.settings.browse_sort;
-    let below = |from: Option<OpenRequest>| Action::FolderPlayAll {
+    let below = |from: Option<OpenRequest>| FolderAction::PlayAll {
         source: b.source.clone(),
         location: b.location.clone(),
         sort,
         filter: b.filter.clone(),
-        from,
+        from: from.map(Box::new),
     };
     // What opening `e` does, worked out only for the row opened.
     let play = |e: &Entry| -> Option<Action> {
@@ -271,16 +298,16 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
             .position(|x| x.location == e.location)
             .filter(|_| queue_all);
         Some(match at {
-            None => Action::Open(req),
-            Some(_) if b.include_subfolders && has_subfolders => below(Some(req)),
-            Some(at) => Action::PlayAll(queue(&videos), at),
+            None => QueueAction::Play(req).into(),
+            Some(_) if b.include_subfolders && has_subfolders => below(Some(req)).into(),
+            Some(at) => QueueAction::PlayAll(queue(&videos), at).into(),
         })
     };
     if play_all {
         v.actions.push(below(None));
     }
     if refresh {
-        v.actions.push(Action::Browse {
+        v.actions.push(FolderAction::Browse {
             source: b.source.clone(),
             location: b.location.clone(),
         });
@@ -351,7 +378,7 @@ fn play_all_status(ui: &mut egui::Ui, v: &mut View, status: PlayAllStatus) {
                     if widgets::button_sized(ui, Some(icons::PLAY), &label, Kind::Secondary, 40.0)
                         .clicked()
                     {
-                        v.actions.push(Action::PlayFoundFolderVideos);
+                        v.actions.push(FolderAction::PlayFound);
                     }
                     tr!("common-cancel")
                 } else {
@@ -361,7 +388,7 @@ fn play_all_status(ui: &mut egui::Ui, v: &mut View, status: PlayAllStatus) {
             }
         };
         if widgets::button_sized(ui, None, dismiss, Kind::Ghost, 40.0).clicked() {
-            v.actions.push(Action::CancelFolderPlayAll);
+            v.actions.push(FolderAction::CancelPlayAll);
         }
     });
 }

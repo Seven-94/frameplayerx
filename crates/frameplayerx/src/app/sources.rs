@@ -1,22 +1,41 @@
-//! Browsing sources and their folders, and adding, changing and removing them.
+//! Opening sources, and adding, changing and removing them.
 
 use super::*;
-
-/// The key an SFTP server shows in place of the one trusted for it, if that
-/// is what is wrong.
-pub(super) fn new_key(e: &fp_sources::Error) -> Option<ui::ServerKey> {
-    match e {
-        fp_sources::Error::HostKeyChanged {
-            key, fingerprint, ..
-        } => Some(ui::ServerKey {
-            key: key.clone(),
-            fingerprint: fingerprint.clone(),
-        }),
-        _ => None,
-    }
-}
+use crate::ui::{CatalogAction, FeedAction, SourceAction};
 
 impl App {
+    pub(super) fn source_action(&mut self, a: SourceAction) {
+        match a {
+            SourceAction::Open(source) => self.open_source(source),
+            SourceAction::Add(cfg, play_all_limit) => self.add_source(cfg, play_all_limit),
+            SourceAction::Update(cfg, play_all_limit) => self.update_source(cfg, play_all_limit),
+            SourceAction::Remove(id) => self.remove_source(&id),
+            SourceAction::Unlock { source, pin } => self.unlock_source(source, &pin),
+            SourceAction::Lock(id) => self.lock_source(&id),
+            SourceAction::SetPin { source, pin } => self.set_source_pin(&source, pin),
+            SourceAction::Rescan { source, force } => self.rescan(&source, force),
+            SourceAction::RetryFailed(source) => {
+                let n = self
+                    .services
+                    .library
+                    .retry_failed_probes(Some(&source))
+                    .unwrap_or(0);
+                self.services.wake_worker();
+                self.ui.toast(tr!("toast-retrying", count = n));
+            }
+            SourceAction::DiscoverDlna => self.discover_dlna(),
+            SourceAction::QuickConnectInitiate {
+                address,
+                insecure_tls,
+            } => self.quick_connect_initiate(address, insecure_tls),
+            SourceAction::QuickConnectPoll {
+                address,
+                secret,
+                insecure_tls,
+            } => self.quick_connect_poll(address, secret, insecure_tls),
+        }
+    }
+
     /// The media library.
     pub(crate) fn library(&self) -> &Library {
         &self.services.library
@@ -41,161 +60,6 @@ impl App {
             .source_config(id)
             .map(|c| c.name().to_string())
             .unwrap_or_else(|| id.to_string())
-    }
-
-    pub fn browse(&mut self, source: String, location: Option<String>) {
-        if self.source_locked(&source) {
-            self.ask_pin(&source);
-            return;
-        }
-        let Some(src) = self.services.opener.source(&source) else {
-            self.ui.toast(tr!("source-not-available"));
-            return;
-        };
-        self.cancel_folder_play_all();
-        // Into the listing on screen, else a folder page of its own.
-        if !self
-            .ui
-            .sources
-            .folder_mut()
-            .is_some_and(|b| b.source == source)
-        {
-            self.ui.sources.open = Some(SourceView {
-                source: source.clone(),
-                name: src.name().to_string(),
-                page: SourcePage::Folders(Browse {
-                    source: source.clone(),
-                    ..Default::default()
-                }),
-            });
-        }
-        let Some(b) = self.ui.sources.folder_mut() else {
-            return;
-        };
-        b.location = location.clone();
-        b.loading = true;
-        b.error = None;
-        b.new_key = None;
-        let lib = self.services.library.clone();
-        self.jobs.spawn("list", move || {
-            let result = src.list(location.as_deref()).map(|mut e| {
-                // Browsing can teach feeds and DLNA the stable IDs behind
-                // legacy media URLs. Convert those rows before looking them up.
-                if matches!(
-                    src.kind(),
-                    fp_sources::SourceKind::Dlna
-                        | fp_sources::SourceKind::DeoVr
-                        | fp_sources::SourceKind::HereSphere
-                ) && let Err(error) = lib
-                    .rewrite_source_locations(&source, |location| src.canonical_location(location))
-                {
-                    log::warn!("cannot update saved media locations for source {source}: {error}");
-                }
-                // The library's pictures for these videos: where one was
-                // left off, or a thumbnail made for one the server has none
-                // for.
-                for entry in e
-                    .iter_mut()
-                    .filter(|e| e.kind == fp_core::source::EntryKind::Video)
-                {
-                    let Ok(Some(r)) = lib.get_by_location(&entry.location) else {
-                        continue;
-                    };
-                    if (r.partly_watched() || entry.thumbnail_url.is_none())
-                        && let Some(p) = r.picture()
-                    {
-                        entry.thumbnail_url = Some(p);
-                    }
-                    // How far this headset got, where the source keeps none.
-                    if entry.progress.is_none() {
-                        entry.progress = r.progress().map(|p| p as f32);
-                        entry.played = r.play_count > 0;
-                    }
-                }
-                e
-            });
-            let new_key = result.as_ref().err().and_then(new_key);
-            let result = result.map_err(|e| {
-                let removable = source == crate::services::REMOVABLE_SOURCE;
-                match e {
-                    fp_sources::Error::NotInserted => tr!("source-not-inserted").to_string(),
-                    _ if removable && crate::platform::drives::removable_mounts().is_empty() => {
-                        tr!("source-no-drives").to_string()
-                    }
-                    e => crate::errors::source(&e),
-                }
-            });
-            Job::Listed {
-                source,
-                location,
-                result,
-                new_key,
-            }
-        });
-    }
-
-    /// A folder listing, for the folder on screen if it is still that one.
-    pub(super) fn listed(
-        &mut self,
-        source: &str,
-        location: Option<&str>,
-        result: Result<Vec<fp_core::source::Entry>, String>,
-        new_key: Option<ui::ServerKey>,
-    ) {
-        let Some(b) = self
-            .ui
-            .sources
-            .folder_mut()
-            .filter(|b| b.source == source && b.location.as_deref() == location)
-        else {
-            return;
-        };
-        b.loading = false;
-        b.new_key = new_key;
-        match result {
-            Ok(mut e) => {
-                fp_sources::sort_entries_by(&mut e, self.settings.browse_sort);
-                b.entries = e;
-                b.error = None;
-            }
-            Err(e) => b.error = Some(e),
-        }
-    }
-
-    /// Trusts `key` for SFTP source `source` in place of the one it had, and
-    /// asks again for what is on screen.
-    pub(super) fn trust_key(&mut self, source: String, key: String) {
-        if self.source_locked(&source) {
-            self.ask_pin(&source);
-            return;
-        }
-        let mut list = self.services.source_configs.clone();
-        let Some(fp_sources::SourceConfig::Sftp(c)) = list.iter_mut().find(|c| c.id() == source)
-        else {
-            return;
-        };
-        c.host_key = Some(key);
-        let name = c.name.clone();
-        log::info!("trusting another key for {source}");
-        let change = self.services.set_sources(list);
-        if let Some(e) = change.save_error {
-            self.ui.toast(tr!(
-                "source-changed-unsaved",
-                name = name.as_str(),
-                error = e
-            ));
-        }
-        let library = self
-            .source_config(&source)
-            .is_some_and(fp_sources::SourceConfig::is_library);
-        if library {
-            self.scan_source(&source, false, false);
-        }
-        let folder = self.ui.sources.folder_mut().filter(|b| b.source == source);
-        if !library || folder.is_some() {
-            let location = folder.and_then(|b| b.location.clone());
-            self.browse(source, location);
-        }
     }
 
     /// Opens a source at its top in the browser its kind gets: the videos
@@ -273,7 +137,7 @@ impl App {
                 let load = j.reload();
                 self.ui.sources.open = Some(view(SourcePage::Catalog(j)));
                 if let Some((seq, load)) = load {
-                    self.apply(Action::Catalog { source, seq, load });
+                    self.apply(CatalogAction::Load { source, seq, load });
                 }
             }
             fp_sources::SourceKind::DeoVr | fp_sources::SourceKind::HereSphere => {
@@ -283,7 +147,7 @@ impl App {
                 };
                 f.loading = true;
                 self.ui.sources.open = Some(view(SourcePage::Feed(f)));
-                self.apply(Action::FeedLoad { source });
+                self.apply(FeedAction::Load { source });
             }
             _ => {
                 self.ui.sources.open = Some(view(SourcePage::Folders(Browse {

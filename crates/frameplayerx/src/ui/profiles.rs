@@ -5,10 +5,28 @@ use super::confirm::Confirm;
 use super::theme::{self, Weight};
 use super::thumbs::Thumbs;
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, View, icons};
+use super::{View, icons};
 use crate::profiles::Profile;
 use egui::{Align, Color32, Layout, RichText, Sense, Vec2};
 use std::collections::BTreeSet;
+
+/// What the profiles' pages ask for.
+#[derive(Clone, Debug)]
+pub enum ProfileAction {
+    /// Opens profile `index` of [`State::all`] with its PIN, if it
+    /// has one.
+    Open { index: usize, pin: String },
+    /// Closes the open profile for "Who's watching?".
+    Switch,
+    /// Adds the profile of the form, or saves the changes to one.
+    Save(Box<ProfileForm>),
+    /// Deletes a profile, by id, with all it has: with its PIN, where that
+    /// is asked for ([`crate::profiles::asks_pin`]).
+    Delete { id: String, pin: String },
+    /// Fetches the pictures of the open profile's media server accounts, to
+    /// choose from ([`State::account_pictures`]).
+    AccountPictures,
+}
 
 /// The profiles, "Who's watching?" and Settings › Profiles.
 #[derive(Default)]
@@ -23,7 +41,7 @@ pub struct State {
     /// Deleting one, by id.
     deleting: Confirm<String>,
     /// The pictures of the open profile's media server accounts, as they
-    /// came ([`Action::AccountPictures`]).
+    /// came ([`ProfileAction::AccountPictures`]).
     pub account_pictures: Vec<AccountPicture>,
 }
 
@@ -303,7 +321,7 @@ fn who_page(ui: &mut egui::Ui, v: &mut View, who: &mut Who) {
                                 who.pin.clear();
                                 who.wrong = false;
                             } else {
-                                v.actions.push(Action::OpenProfile {
+                                v.actions.push(ProfileAction::Open {
                                     index: i,
                                     pin: String::new(),
                                 });
@@ -346,7 +364,7 @@ fn who_page(ui: &mut egui::Ui, v: &mut View, who: &mut Who) {
                         .inner
                         .clicked();
                     if (open || (entered && ok)) && ok {
-                        v.actions.push(Action::OpenProfile {
+                        v.actions.push(ProfileAction::Open {
                             index: i,
                             pin: who.pin.clone(),
                         });
@@ -403,7 +421,7 @@ pub fn nav_button(ui: &mut egui::Ui, v: &mut View) -> bool {
         .tip(tr!("profiles-switch"))
         .clicked()
     {
-        v.actions.push(Action::SwitchProfile);
+        v.actions.push(ProfileAction::Switch);
     }
     true
 }
@@ -483,7 +501,7 @@ pub fn settings_page(ui: &mut egui::Ui, v: &mut View) {
                                 tr!("profiles-delete-confirm"),
                                 draw,
                             ) {
-                                v.actions.push(Action::DeleteProfile {
+                                v.actions.push(ProfileAction::Delete {
                                     id,
                                     pin: String::new(),
                                 });
@@ -502,7 +520,7 @@ pub fn settings_page(ui: &mut egui::Ui, v: &mut View) {
                         {
                             let unlocked = !crate::profiles::asks_pin(&v.state.profiles.open, p);
                             if p.id == v.state.profiles.open.id {
-                                v.actions.push(Action::AccountPictures);
+                                v.actions.push(ProfileAction::AccountPictures);
                             }
                             v.state.profiles.form = Some(ProfileForm {
                                 editing: Some(i),
@@ -587,7 +605,7 @@ fn form(ui: &mut egui::Ui, v: &mut View) {
                 .clicked();
             if ok && (pressed || entered) {
                 if f.deleting {
-                    v.actions.push(Action::DeleteProfile {
+                    v.actions.push(ProfileAction::Delete {
                         id: p.id.clone().unwrap_or_default(),
                         pin: f.unlock.clone(),
                     });
@@ -827,7 +845,7 @@ fn form(ui: &mut egui::Ui, v: &mut View) {
             .inner
             .clicked()
         {
-            v.actions.push(Action::SaveProfile(Box::new(f.clone())));
+            v.actions.push(ProfileAction::Save(Box::new(f.clone())));
             close = true;
         }
         if widgets::button(ui, None, tr!("common-cancel"), Kind::Ghost).clicked() {

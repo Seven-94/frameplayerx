@@ -4,9 +4,19 @@
 
 use super::{App, Job};
 use crate::playback::Playback;
-use crate::ui;
+use crate::ui::{self, ReportAction};
 
 impl App {
+    pub(super) fn report_action(&mut self, a: ReportAction) {
+        match a {
+            ReportAction::SendCrash => self.send_crash_report(),
+            ReportAction::DismissCrash => self.ui.crash = None,
+            ReportAction::OpenDiagnostics => self.open_diagnostics(),
+            ReportAction::SendDiagnostics => self.send_diagnostics(),
+            ReportAction::CloseDiagnostics => self.ui.diagnostics = None,
+        }
+    }
+
     /// Offers a crash report when the last run crashed. Reading its log
     /// and hiding every name in it takes a moment with a big library.
     pub(super) fn check_last_run(&mut self) {

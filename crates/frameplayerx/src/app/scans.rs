@@ -1,6 +1,6 @@
 //! Scanning the libraries, on folders and on shares.
 
-use super::sources::new_key;
+use super::folders::new_key;
 use super::{App, Job};
 use crate::services::folder_playback::{ScanError, scan_share};
 use crate::ui;

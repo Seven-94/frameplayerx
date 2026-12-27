@@ -449,6 +449,11 @@ go with it, in its own file, with what only that page uses private to it.
 pages, such as switching tabs. Buttons that ask again before they delete are a
 `Confirm` (`ui/confirm.rs`).
 
+What a page asks `App` to do is an enum beside its state, such as
+`PlaylistAction`. `Action` (`ui/actions.rs`) holds one of each, and what is about
+the whole app. The file in `app/` for the same thing carries it out:
+`playlist_action`, in `app/playlists.rs`.
+
 Beside the folders, `wording.rs` has what the app calls things (times, formats,
 languages) and `errors.rs` what it says went wrong. `input/`,
 `playback/`, `services/` and `platform/` don't use `ui/`, apart from its colours

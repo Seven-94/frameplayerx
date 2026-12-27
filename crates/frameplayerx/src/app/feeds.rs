@@ -3,7 +3,7 @@
 
 use super::{App, Job};
 use crate::jobs::Jobs;
-use crate::ui::{SourcePage, SourceView};
+use crate::ui::{FeedAction, SourcePage, SourceView};
 use fp_sources::FeedLibrary;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -48,6 +48,46 @@ impl Ratings {
 }
 
 impl App {
+    pub(super) fn feed_action(&mut self, a: FeedAction) {
+        match a {
+            FeedAction::Load { source } => self.load_feed(source),
+            FeedAction::Fill {
+                source,
+                urls,
+                front,
+            } => self.queue_feed_scenes(&source, urls, front),
+            FeedAction::LoadScene { source, url } => self.load_feed_scene(source, url),
+            FeedAction::SetFavorite { source, url, on } => {
+                self.mark_feed_favorite(&source, url, on);
+            }
+            FeedAction::SetRating {
+                source,
+                url,
+                rating,
+            } => {
+                if let Ok(Some(r)) = self.services.library.get_by_location(&url) {
+                    self.save_rating(r.id, rating);
+                }
+                self.rate_feed(&source, url, rating);
+            }
+            FeedAction::SetVersion {
+                source,
+                url,
+                version,
+            } => {
+                if let Some(feed) = self
+                    .services
+                    .opener
+                    .source(&source)
+                    .as_deref()
+                    .and_then(|s| s.as_scene_feed())
+                {
+                    feed.set_version(&url, version.as_deref());
+                }
+            }
+        }
+    }
+
     /// Lists a feed's scenes: the last listing at once, then the server's,
     /// then (HereSphere) its scan.
     pub(super) fn load_feed(&mut self, source: String) {

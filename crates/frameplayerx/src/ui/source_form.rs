@@ -7,7 +7,7 @@ use super::source_pin::pin_rows;
 use super::sources::{kind_icon, kind_label};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, Tip};
-use super::{Action, View, icons, plex};
+use super::{Actions, SourceAction, View, icons, plex};
 use egui::{Align, Layout, RichText, Vec2};
 use fp_sources::{Credentials, SourceConfig, SourceKind, urlutil};
 
@@ -184,7 +184,7 @@ pub(super) fn add_form(ui: &mut egui::Ui, v: &mut View) {
     let editing = f.editing.clone();
     let (cancel, remove) = form_header(ui, f, editing.as_ref());
     if remove && let Some(old) = &editing {
-        v.actions.push(Action::RemoveSource(old.id().to_string()));
+        v.actions.push(SourceAction::Remove(old.id().to_string()));
         v.state.sources.form = None;
         return;
     }
@@ -213,8 +213,8 @@ pub(super) fn add_form(ui: &mut egui::Ui, v: &mut View) {
     }
     if let Some((cfg, limit)) = save {
         v.actions.push(match editing {
-            Some(_) => Action::UpdateSource(cfg, limit),
-            None => Action::AddSource(cfg, limit),
+            Some(_) => SourceAction::Update(cfg, limit),
+            None => SourceAction::Add(cfg, limit),
         });
         v.state.sources.form = None;
     } else if cancel {
@@ -380,7 +380,7 @@ fn library_form(
     f: &mut SourceForm,
     id: String,
     configs: &[SourceConfig],
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) -> Option<SourceConfig> {
     let mut save = None;
     widgets::rows(ui, |r| {
@@ -448,7 +448,7 @@ fn library_form(
 }
 
 /// The upkeep of library `id`'s videos.
-fn videos_rows(ui: &mut egui::Ui, id: &str, actions: &mut Vec<Action>) {
+fn videos_rows(ui: &mut egui::Ui, id: &str, actions: &mut Actions) {
     ui.add_space(20.0);
     widgets::section_label(ui, tr!("source-videos"));
     ui.add_space(4.0);
@@ -460,7 +460,7 @@ fn videos_rows(ui: &mut egui::Ui, id: &str, actions: &mut Vec<Action>) {
                 if widgets::button_sized(ui, None, tr!("source-rebuild"), Kind::Secondary, 44.0)
                     .clicked()
                 {
-                    actions.push(Action::Rescan {
+                    actions.push(SourceAction::Rescan {
                         source: id.to_string(),
                         force: true,
                     });
@@ -470,7 +470,7 @@ fn videos_rows(ui: &mut egui::Ui, id: &str, actions: &mut Vec<Action>) {
         r.row(tr!("source-retry-unreadable"), None, |ui| {
             if widgets::button_sized(ui, None, tr!("source-retry"), Kind::Secondary, 44.0).clicked()
             {
-                actions.push(Action::RetryFailed(id.to_string()));
+                actions.push(SourceAction::RetryFailed(id.to_string()));
             }
         });
     });
@@ -515,7 +515,7 @@ fn dlna_edit_form(ui: &mut egui::Ui, f: &mut SourceForm, id: String) -> Option<S
 fn dlna_search(
     ui: &mut egui::Ui,
     f: &mut SourceForm,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
     found: &[fp_sources::DlnaDevice],
     searching: bool,
     id: &str,
@@ -534,7 +534,7 @@ fn dlna_search(
             .inner
             .clicked()
         {
-            actions.push(Action::DiscoverDlna);
+            actions.push(SourceAction::DiscoverDlna);
         }
         if searching {
             ui.spinner();
@@ -595,7 +595,7 @@ fn server_form(
     f: &mut SourceForm,
     id: String,
     editing: Option<&SourceConfig>,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) -> Option<SourceConfig> {
     let mut save = None;
     let local = f.kind == SourceKind::Local;
@@ -732,13 +732,13 @@ fn default_id(user: bool) -> String {
 
 /// While a pairing code shows, asks the server every few seconds whether
 /// it was approved.
-fn poll_quick_connect(ui: &egui::Ui, f: &mut SourceForm, actions: &mut Vec<Action>) {
+fn poll_quick_connect(ui: &egui::Ui, f: &mut SourceForm, actions: &mut Actions) {
     if let QuickConnect::Waiting { secret, polled, .. } = &mut f.quick_connect {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(500));
         if polled.elapsed() >= std::time::Duration::from_secs(2) {
             *polled = std::time::Instant::now();
-            actions.push(Action::QuickConnectPoll {
+            actions.push(SourceAction::QuickConnectPoll {
                 address: f.address.clone(),
                 secret: secret.clone(),
                 insecure_tls: f.insecure_tls,
@@ -748,7 +748,7 @@ fn poll_quick_connect(ui: &egui::Ui, f: &mut SourceForm, actions: &mut Vec<Actio
 }
 
 /// Signing in with Quick Connect: get a code, wait for it, or done.
-fn quick_connect_rows(r: &mut widgets::Rows, f: &mut SourceForm, actions: &mut Vec<Action>) {
+fn quick_connect_rows(r: &mut widgets::Rows, f: &mut SourceForm, actions: &mut Actions) {
     let state = f.quick_connect.clone();
     if let QuickConnect::Authorized { .. } = state {
         r.row(
@@ -817,7 +817,7 @@ fn quick_connect_rows(r: &mut widgets::Rows, f: &mut SourceForm, actions: &mut V
                 .clicked()
             {
                 f.quick_connect = QuickConnect::Requesting;
-                actions.push(Action::QuickConnectInitiate {
+                actions.push(SourceAction::QuickConnectInitiate {
                     address: f.address.clone(),
                     insecure_tls: f.insecure_tls,
                 });

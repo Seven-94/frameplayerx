@@ -3,7 +3,9 @@
 use super::confirm::Confirm;
 use super::theme::Weight;
 use super::widgets::{Kind, ListArea, Tip};
-use super::{Action, View, depth, icons, premium, theme, widgets};
+use super::{
+    Action, Actions, QueueAction, RemoteAction, View, depth, icons, premium, theme, widgets,
+};
 use crate::playback::skips::Offer;
 use crate::playback::subtitles::Pick;
 use crate::playback::{MAX_DELAY_MS, Quality, Timing, TrackKind};
@@ -16,6 +18,74 @@ use fp_core::format::{Projection, StereoLayout, VideoFormat};
 use fp_core::view::{BackgroundEnvironment, Dialogue, SUBTITLE_COLOUR, TV_GAMMA, ViewSettings};
 use fp_media::PlayerState;
 use fp_render::CinemaRoom;
+
+/// What the control bar asks of the video playing.
+#[derive(Clone, Debug)]
+pub enum PlayerAction {
+    TogglePause,
+    Seek(f64),
+    SeekRelative(f64),
+    /// Pauses on the next frame, or the one before.
+    StepFrame(bool),
+    SetSpeed(f64),
+    SetVolume(f32),
+    /// The video playing starts again when it ends.
+    ToggleLoop,
+    /// Marks the part of the video that repeats, where it plays now.
+    LoopPart(PartMark),
+    AddBookmark,
+    /// Removes the viewer's bookmark at this index in the playback's markers.
+    RemoveBookmark(usize),
+    /// Hides Skip intro, Skip credits or Up next until its part is over.
+    HideSkip,
+    /// Opens the video playing again from where it is, to try the hardware
+    /// decoder once more after it failed to start.
+    RetryHardwareDecoder,
+    /// Ends Steam's browser helpers holding the hardware decoder and reopens
+    /// the video.
+    FreeDecoder,
+    Close,
+}
+
+/// What the adjust panel asks of the video playing.
+#[derive(Clone, Debug)]
+pub enum AdjustAction {
+    /// Override the format of the playing video (`None` = detected).
+    SetFormat(Option<VideoFormat>),
+    /// Gives the playing video these adjustments, to be saved with Save.
+    Set(Box<ViewSettings>),
+    /// The Passthrough tab changed this video's chroma key: saved at once.
+    /// `picked`: its colour, by hand.
+    SaveKey {
+        picked: bool,
+    },
+    Save,
+    Reset,
+    /// Saves the playing video's adjustments as a new preset.
+    SavePreset,
+    /// Sets this preset's adjustments on the playing video.
+    ApplyPreset(usize),
+}
+
+/// Which of the video's tracks play.
+#[derive(Clone, Debug)]
+pub enum TrackAction {
+    /// Plays this video stream of the file from where it is, and keeps it as
+    /// this video's pick.
+    Video(usize),
+    /// Plays this audio stream, and keeps it as this video's pick.
+    Audio(usize),
+    SourceAudio(String),
+    /// Shows these subtitles, and keeps them as this video's pick.
+    Subtitles(Pick),
+    SourceSubtitles(Option<String>),
+    /// Moves the playing audio or the subtitles showing by this many
+    /// milliseconds (later when positive), or back without a step.
+    Timing(TrackKind, Option<i32>),
+    /// Plays the file as it is, or transcoded by the server, from where it
+    /// is.
+    Quality(Quality),
+}
 
 /// The adjust panel.
 #[derive(Default)]
@@ -64,7 +134,7 @@ pub struct Bar {
     pub cast_ask: Option<CastAsk>,
 }
 
-/// See [`Action::LoopPart`].
+/// See [`PlayerAction::LoopPart`].
 #[derive(Clone, Copy, Debug)]
 pub enum PartMark {
     Start,
@@ -381,7 +451,7 @@ fn title_row(
     ui: &mut egui::Ui,
     pb: &crate::playback::Playback,
     state: &mut super::UiState,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
     hardware_decoding: bool,
     language: &str,
 ) {
@@ -419,7 +489,7 @@ fn title_row(
                         .tip(&n.detail)
                         .clicked()
                     {
-                        actions.push(Action::FreeDecoder);
+                        actions.push(PlayerAction::FreeDecoder);
                     }
                 }
                 (None, Some(n)) => {
@@ -428,7 +498,7 @@ fn title_row(
                         .clicked()
                         && n.retry
                     {
-                        actions.push(Action::RetryHardwareDecoder);
+                        actions.push(PlayerAction::RetryHardwareDecoder);
                     }
                 }
                 (None, None) => {}
@@ -531,11 +601,11 @@ pub fn cast_ask(
                         Kind::Primary,
                     );
                     if allow.clicked() {
-                        v.actions.push(Action::AnswerCast(CastAnswer::Allow));
+                        v.actions.push(RemoteAction::AnswerCast(CastAnswer::Allow));
                     }
                     let refuse = widgets::button(ui, None, tr!("cast-ask-refuse"), Kind::Secondary);
                     if refuse.clicked() {
-                        v.actions.push(Action::AnswerCast(CastAnswer::Refuse));
+                        v.actions.push(RemoteAction::AnswerCast(CastAnswer::Refuse));
                     }
                 });
             });
@@ -590,7 +660,7 @@ pub fn skip_panel(ctx: &egui::Context, v: &mut View) -> Option<egui::Rect> {
                     56.0,
                 );
                 if skip.clicked() {
-                    v.actions.push(Action::Seek(to));
+                    v.actions.push(PlayerAction::Seek(to));
                 }
             }
             Offer::UpNext { left } => {
@@ -634,12 +704,12 @@ pub fn skip_panel(ctx: &egui::Context, v: &mut View) -> Option<egui::Rect> {
                                     Kind::Primary,
                                 );
                                 if play.clicked() {
-                                    v.actions.push(Action::PlayUpNext);
+                                    v.actions.push(QueueAction::PlayAfterCredits);
                                 }
                                 let hide =
                                     widgets::button(ui, None, tr!("player-hide"), Kind::Secondary);
                                 if hide.clicked() {
-                                    v.actions.push(Action::HideSkip);
+                                    v.actions.push(PlayerAction::HideSkip);
                                 }
                             });
                         });
@@ -740,7 +810,7 @@ fn seek_row(
     ui: &mut egui::Ui,
     pb: &crate::playback::Playback,
     state: &mut super::UiState,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
     remaining: &mut bool,
     picture_shown: bool,
 ) -> Option<SeekHover> {
@@ -896,7 +966,7 @@ fn browse_and_sound(
     pb: &crate::playback::Playback,
     state: &mut super::UiState,
     settings: &crate::settings::Settings,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     if widgets::key(ui, icons::SQUARES_FOUR, 52.0, false)
         .tip(tr!("player-browse"))
@@ -908,13 +978,13 @@ fn browse_and_sound(
         .tip(tr!("player-up-next"))
         .clicked()
     {
-        actions.push(Action::ShowUpNext);
+        actions.push(QueueAction::Show);
     }
     if widgets::key(ui, icons::REPEAT_ONCE, 52.0, settings.loop_video)
         .tip(tr!("player-loop-video"))
         .clicked()
     {
-        actions.push(Action::ToggleLoopVideo);
+        actions.push(PlayerAction::ToggleLoop);
     }
     if widgets::key_nested(
         ui,
@@ -926,14 +996,14 @@ fn browse_and_sound(
     .tip(tr!("player-autoplay"))
     .clicked()
     {
-        actions.push(Action::ToggleAutoplay);
+        actions.push(QueueAction::ToggleAutoplay);
     }
     let speed = pb.player.speed();
     if widgets::pill_key(ui, &fmt_speed(speed), (speed - 1.0).abs() > 1e-3)
         .tip(tr!("player-speed"))
         .clicked()
     {
-        actions.push(Action::SetSpeed(next_speed(speed)));
+        actions.push(PlayerAction::SetSpeed(next_speed(speed)));
     }
     let vol = pb.player.volume();
     let speaker = if vol <= 0.001 {
@@ -946,12 +1016,12 @@ fn browse_and_sound(
     let key = widgets::key(ui, speaker, 52.0, false);
     if key.clicked() {
         if vol <= 0.001 {
-            actions.push(Action::SetVolume(
+            actions.push(PlayerAction::SetVolume(
                 state.bar.unmute_volume.take().unwrap_or(1.0),
             ));
         } else {
             state.bar.unmute_volume = Some(vol);
-            actions.push(Action::SetVolume(0.0));
+            actions.push(PlayerAction::SetVolume(0.0));
         }
     }
     volume_slider(ui, &key, vol, actions);
@@ -965,7 +1035,7 @@ const VOLUME_LINGER: f64 = 0.4;
 /// while the key or the slider is pointed at, or the slider is held. The
 /// bar isn't redrawn every frame, so where the slider was decides as much
 /// as when it was last pointed at.
-fn volume_slider(ui: &egui::Ui, key: &egui::Response, vol: f32, actions: &mut Vec<Action>) {
+fn volume_slider(ui: &egui::Ui, key: &egui::Response, vol: f32, actions: &mut Actions) {
     let ctx = ui.ctx();
     let id = key.id.with("volume");
     let (now, pointer, down) = ctx.input(|i| (i.time, i.pointer.hover_pos(), i.pointer.any_down()));
@@ -1001,7 +1071,7 @@ fn volume_slider(ui: &egui::Ui, key: &egui::Response, vol: f32, actions: &mut Ve
                         let mut v = vol;
                         let r = widgets::slider(ui, &mut v, 0.0..=1.5, 180.0);
                         if r.changed() {
-                            actions.push(Action::SetVolume(v));
+                            actions.push(PlayerAction::SetVolume(v));
                         }
                         held = r.is_pointer_button_down_on();
                         ui.label(
@@ -1031,7 +1101,7 @@ fn transport(
     pb: &crate::playback::Playback,
     settings: &crate::settings::Settings,
     queue: &crate::playback::queue::Queue,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let (step, loops) = (settings.seek_step, settings.loop_playlist);
     let can_seek = pb.player.can_seek();
@@ -1057,7 +1127,7 @@ fn transport(
     mid.spacing_mut().item_spacing.x = 12.0;
     queue_key(&mut mid, queue, -1, loops, actions);
     if skip_key(&mut mid, -step, tr!("player-rewind")) {
-        actions.push(Action::SeekRelative(-step));
+        actions.push(PlayerAction::SeekRelative(-step));
     }
     if play_button(&mut mid, paused)
         .tip(if paused {
@@ -1067,10 +1137,10 @@ fn transport(
         })
         .clicked()
     {
-        actions.push(Action::TogglePause);
+        actions.push(PlayerAction::TogglePause);
     }
     if skip_key(&mut mid, step, tr!("player-forward")) {
-        actions.push(Action::SeekRelative(step));
+        actions.push(PlayerAction::SeekRelative(step));
     }
     queue_key(&mut mid, queue, 1, loops, actions);
 }
@@ -1083,7 +1153,7 @@ fn queue_key(
     queue: &crate::playback::queue::Queue,
     dir: i32,
     loops: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let to = queue.neighbour(dir, loops).and_then(|i| queue.items.get(i));
     let (icon, name) = if dir < 0 {
@@ -1104,7 +1174,7 @@ fn queue_key(
         .add_enabled_ui(to.is_some(), |ui| widgets::key(ui, icon, 52.0, false))
         .inner;
     if key.tip(&tip).clicked() {
-        actions.push(Action::StepQueue(dir));
+        actions.push(QueueAction::Step(dir));
     }
 }
 
@@ -1116,14 +1186,14 @@ fn view_keys(
     state: &mut super::UiState,
     settings: &crate::settings::Settings,
     passthrough_available: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let passthrough = settings.passthrough;
     if widgets::key(ui, icons::X, 52.0, false)
         .tip(tr!("player-close"))
         .clicked()
     {
-        actions.push(Action::ClosePlayback);
+        actions.push(PlayerAction::Close);
     }
     if widgets::key(ui, icons::EYE_SLASH, 52.0, false)
         .tip(tr!("player-hide"))
@@ -1146,7 +1216,7 @@ fn view_keys(
                 .tip(tr!("player-room-mask"))
                 .clicked()
         {
-            actions.push(Action::SetFormat(Some(f)));
+            actions.push(AdjustAction::SetFormat(Some(f)));
         }
     }
     // Pointing with the head, the panels stay put, so the way to bring
@@ -1170,7 +1240,7 @@ fn view_keys(
         .tip(tr!("player-bookmark"))
         .clicked()
     {
-        actions.push(Action::AddBookmark);
+        actions.push(PlayerAction::AddBookmark);
     }
     if widgets::key(ui, icons::SLIDERS_HORIZONTAL, 52.0, state.adjust.open)
         .tip(tr!("player-adjust"))
@@ -1441,7 +1511,7 @@ fn seek_bar(
     width: f32,
     state: &mut super::UiState,
     pb: &crate::playback::Playback,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
     picture_shown: bool,
 ) -> Option<SeekHover> {
     let known = pb.player.duration();
@@ -1591,7 +1661,7 @@ fn seek_bar(
     }
     if resp.drag_stopped() {
         if let Some(t) = state.bar.scrub.take() {
-            actions.push(Action::Seek(t));
+            actions.push(PlayerAction::Seek(t));
         }
     } else if resp.clicked()
         && let Some(x) = ui
@@ -1605,7 +1675,7 @@ fn seek_bar(
             .iter()
             .map(|m| m.time)
             .find(|m| ((m - t) / duration).abs() * (track.width() as f64) < 8.0);
-        actions.push(Action::Seek(snap.unwrap_or(t)));
+        actions.push(PlayerAction::Seek(snap.unwrap_or(t)));
     }
     if !resp.is_pointer_button_down_on() {
         ui.data_mut(|d| d.remove::<f32>(pressed_at));
@@ -1735,7 +1805,7 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                     presets_list(ui, &mut v.settings.presets, v.state);
                     return;
                 }
-                let mut asked = Vec::new();
+                let mut asked = Actions::default();
                 match v.state.adjust.tab {
                     0 => format_tab(ui, pb, &mut look, v.settings, &mut asked),
                     1 => {
@@ -1802,9 +1872,9 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                 }
                 // First, as what else was asked for may save them.
                 if look != pb.settings {
-                    v.actions.push(Action::Adjust(Box::new(look)));
+                    v.actions.push(AdjustAction::Set(Box::new(look)));
                 }
-                v.actions.append(&mut asked);
+                v.actions.extend(asked);
             });
         if footer {
             let unsaved = pb.settings_dirty || look != pb.settings;
@@ -1821,7 +1891,7 @@ fn presets_row(
     settings: &crate::settings::Settings,
     pb: &crate::playback::Playback,
     editing: &mut bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let presets = &settings.presets;
     let matching = pb.matching_preset(settings);
@@ -1830,7 +1900,7 @@ fn presets_row(
         ui.label(RichText::new(tr!("adjust-presets")).color(theme::TEXT_2));
         for (i, preset) in presets.iter().enumerate() {
             if widgets::chip(ui, &preset.name, matching == Some(i)).clicked() {
-                actions.push(Action::ApplyPreset(i));
+                actions.push(AdjustAction::ApplyPreset(i));
             }
         }
         if presets.len() < crate::settings::MAX_PRESETS
@@ -1838,7 +1908,7 @@ fn presets_row(
                 .tip(tr!("adjust-preset-new-tip"))
                 .clicked()
         {
-            actions.push(Action::SavePreset);
+            actions.push(AdjustAction::SavePreset);
         }
         if !presets.is_empty()
             && widgets::chip_icon(
@@ -1935,7 +2005,7 @@ fn format_tab(
     pb: &crate::playback::Playback,
     s: &mut ViewSettings,
     settings: &mut crate::settings::Settings,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let fisheye_start = settings.fisheye_start;
     let presets = &mut settings.fisheye_presets;
@@ -1943,12 +2013,12 @@ fn format_tab(
     let blu_ray = pb.player.info().video_stream().is_some_and(|v| v.mvc);
     widgets::section_label(ui, tr!("adjust-format"));
     if automatic_row(ui, (!blu_ray).then_some(!user), &pb.detected) {
-        actions.push(Action::SetFormat(None));
+        actions.push(AdjustAction::SetFormat(None));
     }
     if blu_ray {
         ui.label(RichText::new(tr!("adjust-format-3d-blu-ray")).color(theme::TEXT_2));
     } else if let Some(f) = format_list(ui, &pb.format, pb.record_id.is_some(), fisheye_start) {
-        actions.push(Action::SetFormat(Some(f)));
+        actions.push(AdjustAction::SetFormat(Some(f)));
     }
     // Interlaced is on while deinterlacing; a change reopens the video,
     // which needs it in the library to remember.
@@ -1980,7 +2050,7 @@ fn format_tab(
                     &mut on,
                 )
             {
-                actions.push(Action::SetFormat(Some(VideoFormat {
+                actions.push(AdjustAction::SetFormat(Some(VideoFormat {
                     interlaced: Some(on),
                     ..pb.format
                 })));
@@ -1995,7 +2065,7 @@ fn format_tab(
             ui.label(RichText::new(tr!("adjust-lens-presets")).color(theme::TEXT_2));
             for &preset in presets.iter() {
                 if widgets::chip(ui, &format!("{preset}°"), fov.round() == preset).clicked() {
-                    actions.push(Action::SetFormat(Some(VideoFormat {
+                    actions.push(AdjustAction::SetFormat(Some(VideoFormat {
                         projection: Projection::fisheye(preset),
                         ..pb.format
                     })));
@@ -2022,7 +2092,7 @@ fn format_tab(
                 "°",
                 0,
             ) {
-                actions.push(Action::SetFormat(Some(VideoFormat {
+                actions.push(AdjustAction::SetFormat(Some(VideoFormat {
                     projection: Projection::Fisheye { fov: f.round() },
                     ..pb.format
                 })));
@@ -2094,12 +2164,7 @@ pub(super) fn placement_moved(
 
 /// The row whose Put back sends a flat screen and the panels back where
 /// they start ([`Action::ResetPlacement`]).
-pub(super) fn placement_row(
-    r: &mut widgets::Rows,
-    desc: &str,
-    moved: bool,
-    actions: &mut Vec<Action>,
-) {
+pub(super) fn placement_row(r: &mut widgets::Rows, desc: &str, moved: bool, actions: &mut Actions) {
     r.row(tr!("adjust-placement"), Some(desc), |ui| {
         let button = ui.add_enabled_ui(moved, |ui| {
             widgets::button(
@@ -2125,7 +2190,7 @@ fn position_tab(
     flat: bool,
     moved: bool,
     in_cinema: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     widgets::rows(ui, |r| {
         placement_row(r, tr!("adjust-placement-start-desc"), moved, actions);
@@ -2498,7 +2563,7 @@ fn adjust_footer(
     ui: &mut egui::Ui,
     pb: &crate::playback::Playback,
     unsaved: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {
@@ -2515,7 +2580,7 @@ fn adjust_footer(
             .inner
             .clicked()
         {
-            actions.push(Action::SaveView);
+            actions.push(AdjustAction::Save);
         }
         if widgets::button(
             ui,
@@ -2525,7 +2590,7 @@ fn adjust_footer(
         )
         .clicked()
         {
-            actions.push(Action::ResetView);
+            actions.push(AdjustAction::Reset);
         }
     });
 }
@@ -2553,7 +2618,7 @@ fn chroma_tab(
     s: &mut ViewSettings,
     global: &ViewSettings,
     passthrough_available: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let found = pb.found_colour();
     let format = pb.format;
@@ -2565,7 +2630,7 @@ fn chroma_tab(
             tr!("adjust-mask-desc")
         };
         if r.switch(tr!("adjust-mask"), Some(desc), &mut packed) {
-            actions.push(Action::SetFormat(Some(VideoFormat {
+            actions.push(AdjustAction::SetFormat(Some(VideoFormat {
                 alpha_packed: packed,
                 ..format
             })));
@@ -2577,7 +2642,7 @@ fn chroma_tab(
                 &mut s.mask_second,
             )
         {
-            actions.push(Action::SaveKey { picked: false });
+            actions.push(AdjustAction::SaveKey { picked: false });
         }
         let mut own = s.own_key();
         if r.switch(
@@ -2596,7 +2661,7 @@ fn chroma_tab(
                 });
             }
             s.key_own = Some(own);
-            actions.push(Action::SaveKey { picked: false });
+            actions.push(AdjustAction::SaveKey { picked: false });
         }
     });
     let mut shown = s.with_global_key(global);
@@ -2614,7 +2679,7 @@ fn chroma_tab(
     ) {
         s.set_key(&shown);
         s.key_own = Some(true);
-        actions.push(Action::SaveKey {
+        actions.push(AdjustAction::SaveKey {
             picked: shown.key_color != colour,
         });
     }
@@ -3143,7 +3208,7 @@ fn colour_picker(
 }
 
 /// The row that marks a part of the video to repeat.
-fn loop_part_row(r: &mut widgets::Rows, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
+fn loop_part_row(r: &mut widgets::Rows, pb: &crate::playback::Playback, actions: &mut Actions) {
     let part = pb.part.range(pb.player.duration());
     let desc = match part {
         Some((start, end)) => tr!(
@@ -3160,7 +3225,7 @@ fn loop_part_row(r: &mut widgets::Rows, pb: &crate::playback::Playback, actions:
             (tr!("adjust-loop-part-start"), PartMark::Start),
         ] {
             if widgets::button_sized(ui, None, label, Kind::Secondary, 44.0).clicked() {
-                actions.push(Action::LoopPart(mark));
+                actions.push(PlayerAction::LoopPart(mark));
             }
         }
         if part.is_some()
@@ -3168,13 +3233,13 @@ fn loop_part_row(r: &mut widgets::Rows, pb: &crate::playback::Playback, actions:
                 .tip(tr!("adjust-loop-part-stop"))
                 .clicked()
         {
-            actions.push(Action::LoopPart(PartMark::Clear));
+            actions.push(PlayerAction::LoopPart(PartMark::Clear));
         }
     });
 }
 
 /// The row that goes through the video a frame at a time.
-fn frames_row(r: &mut widgets::Rows, actions: &mut Vec<Action>) {
+fn frames_row(r: &mut widgets::Rows, actions: &mut Actions) {
     r.row(
         tr!("action-frames"),
         Some(tr!("adjust-frames-desc")),
@@ -3188,7 +3253,7 @@ fn frames_row(r: &mut widgets::Rows, actions: &mut Vec<Action>) {
                     .tip(tip)
                     .clicked()
                 {
-                    actions.push(Action::StepFrame(forward));
+                    actions.push(PlayerAction::StepFrame(forward));
                 }
             }
         },
@@ -3197,7 +3262,7 @@ fn frames_row(r: &mut widgets::Rows, actions: &mut Vec<Action>) {
 
 /// Chapters tab: single frames, a part of the video to repeat, its chapters
 /// and bookmarks to go to, and how playback is going.
-fn chapters_tab(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
+fn chapters_tab(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut Actions) {
     if pb.player.can_seek() {
         widgets::rows(ui, |r| {
             frames_row(r, actions);
@@ -3217,14 +3282,14 @@ fn chapters_tab(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut
                         .tip(tr!("adjust-chapter-go"))
                         .clicked()
                     {
-                        actions.push(Action::Seek(m.time));
+                        actions.push(PlayerAction::Seek(m.time));
                     }
                     if m.bookmark.is_some()
                         && widgets::icon_button(ui, icons::TRASH, 40.0, false)
                             .tip(tr!("adjust-bookmark-remove"))
                             .clicked()
                     {
-                        actions.push(Action::RemoveBookmark(i));
+                        actions.push(PlayerAction::RemoveBookmark(i));
                     }
                 });
             }
@@ -3595,7 +3660,7 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
         }
     }
     if style != before_style && v.playback.is_some() {
-        v.actions.push(Action::Adjust(Box::new(style)));
+        v.actions.push(AdjustAction::Set(Box::new(style)));
     }
 }
 
@@ -3607,7 +3672,7 @@ fn audio_list(
     choices: &Choices,
     timing_open: Option<TrackKind>,
     stacked: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) -> bool {
     let pb = choices.pb;
     let info = pb.tracks();
@@ -3635,7 +3700,7 @@ fn audio_list(
                         row.scroll_to_me(Some(Align::Center));
                     }
                     if row.clicked() && !on {
-                        actions.push(Action::SelectSourceAudio(s.id.clone()));
+                        actions.push(TrackAction::SourceAudio(s.id.clone()));
                     }
                 }
                 return;
@@ -3649,7 +3714,7 @@ fn audio_list(
                     row.scroll_to_me(Some(Align::Center));
                 }
                 if row.clicked() && !on {
-                    actions.push(Action::SelectAudio(s.index));
+                    actions.push(TrackAction::Audio(s.index));
                 }
             }
         },
@@ -3664,17 +3729,19 @@ fn subtitle_rows_list(
     pb: &crate::playback::Playback,
     choices: &Choices,
     fresh: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let server_tracks = choices.server_tracks;
     if track_row(ui, tr!("subtitle-find"), "", false).clicked() {
-        actions.push(Action::SubtitleSearch(super::subtitle_search::Action::Open));
+        actions.push(Action::SubtitleSearch(
+            super::subtitle_search::SubtitleSearchAction::Open,
+        ));
     }
     if pb.active_managed_subtitle().is_some()
         && widgets::button(ui, None, tr!("subtitle-remove"), Kind::Ghost).clicked()
     {
         actions.push(Action::SubtitleSearch(
-            super::subtitle_search::Action::Remove,
+            super::subtitle_search::SubtitleSearchAction::Remove,
         ));
     }
     if server_tracks {
@@ -3688,9 +3755,9 @@ fn subtitle_rows_list(
             // Only a file is on, which goes off here: asking
             // the server would start its stream again.
             actions.push(if server_off {
-                Action::SelectSubtitles(Pick::Off)
+                TrackAction::Subtitles(Pick::Off)
             } else {
-                Action::SelectSourceSubtitles(None)
+                TrackAction::SourceSubtitles(None)
             });
         }
         for s in pb.source_tracks.iter().filter(|s| s.subtitle) {
@@ -3700,7 +3767,7 @@ fn subtitle_rows_list(
                 row.scroll_to_me(Some(Align::Center));
             }
             if row.clicked() && !on {
-                actions.push(Action::SelectSourceSubtitles(Some(s.id.clone())));
+                actions.push(TrackAction::SourceSubtitles(Some(s.id.clone())));
             }
         }
     }
@@ -3711,7 +3778,7 @@ fn subtitle_rows_list(
             row.scroll_to_me(Some(Align::Center));
         }
         if row.clicked() && !on {
-            actions.push(Action::SelectSubtitles(pick));
+            actions.push(TrackAction::Subtitles(pick));
         }
     };
     if !server_tracks {
@@ -4020,7 +4087,7 @@ fn timing_view(
     kind: TrackKind,
     title: &str,
     stacked: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let (small, large) = timing_steps(kind);
     let delay = pb.delay_ms(kind);
@@ -4057,7 +4124,7 @@ fn timing_view(
                         .inner
                         .clicked()
                     {
-                        actions.push(Action::Timing(kind, None));
+                        actions.push(TrackAction::Timing(kind, None));
                     }
                 });
             });
@@ -4074,7 +4141,7 @@ fn timing_view(
                         .inner
                         .clicked()
                     {
-                        actions.push(Action::Timing(kind, Some(step)));
+                        actions.push(TrackAction::Timing(kind, Some(step)));
                     }
                 };
                 let side = |s| text(s, Weight::Regular, 13.0, theme::TEXT_3);
@@ -4167,7 +4234,7 @@ fn video_list(
     rect: egui::Rect,
     videos: &[crate::playback::subtitles::VideoRow],
     pb: &crate::playback::Playback,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let playing = pb.player.info().video;
     track_list(
@@ -4184,7 +4251,7 @@ fn video_list(
                     row.scroll_to_me(Some(Align::Center));
                 }
                 if row.clicked() && !on {
-                    actions.push(Action::SelectVideo(v.stream));
+                    actions.push(TrackAction::Video(v.stream));
                 }
             }
         },
@@ -4198,7 +4265,7 @@ fn quality_list(
     ui: &mut egui::Ui,
     rect: egui::Rect,
     pb: &crate::playback::Playback,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let asked = &pb.request.quality;
     track_list(
@@ -4215,7 +4282,7 @@ fn quality_list(
                     r.scroll_to_me(Some(Align::Center));
                 }
                 if r.clicked() && !on {
-                    actions.push(Action::SelectQuality(quality));
+                    actions.push(TrackAction::Quality(quality));
                 }
             };
             let automatic = match (&pb.transcoding, asked) {

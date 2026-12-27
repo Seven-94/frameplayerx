@@ -1,9 +1,21 @@
 //! Deleting a video's file, wherever its page offers it.
 
 use super::confirm::Confirm;
-use super::{Action, UiState, View, icons, widgets};
+use super::{UiState, View, icons, widgets};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
+
+/// Deleting files.
+#[derive(Clone, Debug)]
+pub enum DeleteAction {
+    /// Asks a file's server whether it may be deleted.
+    Check {
+        source_id: Option<String>,
+        location: String,
+    },
+    /// Deletes a file for good (Delete file was pressed twice).
+    Delete(DeleteTarget),
+}
 
 #[derive(Default)]
 pub struct State {
@@ -53,7 +65,7 @@ pub(super) fn can_delete_entry(v: &mut View<'_>, source_id: Option<&str>, locati
         Some(ServerCheck::Failed(at)) if at.elapsed() < CHECK_RETRY => false,
         _ => {
             v.state.delete_file.checks.insert(key, ServerCheck::Asking);
-            v.actions.push(Action::CheckDelete {
+            v.actions.push(DeleteAction::Check {
                 source_id: source_id.map(str::to_owned),
                 location: location.to_string(),
             });

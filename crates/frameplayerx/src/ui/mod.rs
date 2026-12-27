@@ -2,6 +2,7 @@
 //! the settings and what a page keeps for itself; anything else is returned
 //! as an [`Action`] for the app to apply.
 
+mod actions;
 pub mod catalog;
 mod confirm;
 pub mod controller_map;
@@ -39,382 +40,25 @@ pub mod thumbs;
 pub mod whats_new;
 pub mod widgets;
 
-use crate::playback::OpenRequest;
-use crate::settings::HapticDeviceConfig;
+pub use actions::{Action, Actions};
+pub use catalog::CatalogAction;
 pub use controller_map::RemapSlot;
-pub use delete_file::{DeleteTarget, ServerCheck};
-pub use folders::{Browse, ServerKey};
-use fp_core::format::VideoFormat;
-use fp_library::{MediaId, PlaylistId};
-use fp_sources::SourceConfig;
-pub use library::{FormatFilter, LibraryGrid};
-pub use player::PartMark;
-pub use playlists::Picking;
-pub use settings::{SettingsTab, UpdateStatus};
+pub use delete_file::{DeleteAction, DeleteTarget, ServerCheck};
+pub use diagnostics::ReportAction;
+pub use downloads::DownloadAction;
+pub use feeds::FeedAction;
+pub use folders::{Browse, FolderAction, ServerKey};
+use fp_library::MediaId;
+pub use library::{FormatFilter, LibraryAction, LibraryGrid};
+pub use player::{AdjustAction, PartMark, PlayerAction, TrackAction};
+pub use playlists::{Picking, PlaylistAction};
+pub use plex::PlexAction;
+pub use profiles::ProfileAction;
+pub use queue::QueueAction;
+pub use settings::{RemoteAction, SettingsAction, SettingsTab, UpdateStatus};
 pub use source_form::{QuickConnect, SourceForm, edit_form};
 pub use source_pin::PinForm;
-pub use sources::{SourcePage, SourceView};
-
-/// An HTTPS browser address. Debug omits query/fragment authorization data.
-#[derive(Clone)]
-pub struct WebAddress(String);
-
-impl WebAddress {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl From<String> for WebAddress {
-    fn from(value: String) -> Self {
-        Self(if value.starts_with("https://") {
-            value
-        } else {
-            format!("https://{value}")
-        })
-    }
-}
-
-impl From<&str> for WebAddress {
-    fn from(value: &str) -> Self {
-        value.to_string().into()
-    }
-}
-
-impl std::fmt::Debug for WebAddress {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("WebAddress(..)")
-    }
-}
-
-/// Something the UI asks the app to do.
-#[derive(Clone, Debug)]
-pub enum Action {
-    /// Opens profile `index` of [`profiles::State::all`] with its PIN, if it
-    /// has one.
-    OpenProfile {
-        index: usize,
-        pin: String,
-    },
-    /// Closes the open profile for "Who's watching?".
-    SwitchProfile,
-    /// Adds the profile of the form, or saves the changes to one.
-    SaveProfile(Box<profiles::ProfileForm>),
-    /// Deletes a profile, by id, with all it has: with its PIN, where that
-    /// is asked for ([`crate::profiles::asks_pin`]).
-    DeleteProfile {
-        id: String,
-        pin: String,
-    },
-    /// Fetches the pictures of the open profile's media server accounts, to
-    /// choose from ([`profiles::State::account_pictures`]).
-    AccountPictures,
-    /// Plays this video alone.
-    Open(OpenRequest),
-    /// Makes the list Up next and plays it from `.1` (Play all, a playlist).
-    PlayAll(Vec<OpenRequest>, usize),
-    /// Lists the current folder and its subfolders before starting playback;
-    /// with `from`, plays that video at once and makes what's found Up next
-    /// around it.
-    FolderPlayAll {
-        source: String,
-        location: Option<String>,
-        sort: fp_sources::EntrySort,
-        filter: String,
-        from: Option<OpenRequest>,
-    },
-    CancelFolderPlayAll,
-    PlayFoundFolderVideos,
-    /// A server grid's Play all when its first videos aren't all loaded:
-    /// fetches them by `query`, then plays them as Play all does, from the
-    /// one at `from` among them.
-    CatalogPlayAll {
-        source: String,
-        query: fp_sources::CatalogQuery,
-        from: usize,
-    },
-    /// Queues a video right after the one playing (`next`) or at the end.
-    Queue {
-        req: OpenRequest,
-        next: bool,
-    },
-    /// Plays the one at this place in Up next.
-    QueueJump(usize),
-    /// Plays the previous (-1) or next (1) video in Up next.
-    StepQueue(i32),
-    QueueRemove(usize),
-    QueueMove(usize, usize),
-    /// Shuffles Up next, keeping the current video first.
-    QueueShuffle,
-    /// Keeps only the video playing in Up next.
-    QueueClear,
-    /// Shows Up next in the browse panel over the video.
-    ShowUpNext,
-    /// Adds videos to a playlist, or to a new one named `name`.
-    AddToPlaylist {
-        playlist: Option<PlaylistId>,
-        name: String,
-        reqs: Vec<OpenRequest>,
-    },
-    RenamePlaylist(PlaylistId, String),
-    DeletePlaylist(PlaylistId),
-    /// Takes out the entry at this position.
-    PlaylistRemove(PlaylistId, usize),
-    PlaylistMove(PlaylistId, usize, usize),
-    TogglePause,
-    Seek(f64),
-    SeekRelative(f64),
-    /// Pauses on the next frame, or the one before.
-    StepFrame(bool),
-    SetSpeed(f64),
-    SetVolume(f32),
-    /// Plays the sound through this output (`None` = the one the headset
-    /// uses), the playing video's too.
-    SetAudioOutput(Option<crate::platform::audio_outputs::AudioOutput>),
-    ClosePlayback,
-    /// Override the format of the playing video (`None` = detected).
-    SetFormat(Option<VideoFormat>),
-    SaveView,
-    /// Gives the playing video these adjustments, to be saved with Save.
-    Adjust(Box<fp_core::ViewSettings>),
-    /// The Passthrough tab changed this video's chroma key: saved at once.
-    /// `picked`: its colour, by hand.
-    SaveKey {
-        picked: bool,
-    },
-    ResetView,
-    /// Saves the playing video's adjustments as a new preset.
-    SavePreset,
-    /// Sets this preset's adjustments on the playing video.
-    ApplyPreset(usize),
-    AddBookmark,
-    /// Removes the viewer's bookmark at this index in the playback's markers.
-    RemoveBookmark(usize),
-    /// Marks the part of the video that repeats, where it plays now.
-    LoopPart(PartMark),
-    /// Plays this video stream of the file from where it is, and keeps it as
-    /// this video's pick.
-    SelectVideo(usize),
-    /// Plays this audio stream, and keeps it as this video's pick.
-    SelectAudio(usize),
-    SelectSourceAudio(String),
-    SelectSourceSubtitles(Option<String>),
-    /// Shows these subtitles, and keeps them as this video's pick.
-    SelectSubtitles(crate::playback::subtitles::Pick),
-    /// Moves the playing audio or the subtitles showing by this many
-    /// milliseconds (later when positive), or back without a step.
-    Timing(crate::playback::TrackKind, Option<i32>),
-    SubtitleSearch(subtitle_search::Action),
-    /// Plays the file as it is, or transcoded by the server, from where it
-    /// is.
-    SelectQuality(crate::playback::Quality),
-    /// Puts a flat screen, the control bar, the adjust panel and the browse
-    /// panel back where they start.
-    ResetPlacement,
-    SetFavorite(MediaId, bool),
-    SetRating(MediaId, u8),
-    SetUserFormat(MediaId, Option<VideoFormat>),
-    RemoveFromHistory(MediaId),
-    /// Scans a library now; `force` makes its thumbnails again.
-    Rescan {
-        source: String,
-        force: bool,
-    },
-    /// Tries a library's videos that couldn't be read again.
-    RetryFailed(String),
-    ClearHistory,
-    /// Stops keeping a watch history, deleting what it holds.
-    TurnOffHistory,
-    /// Deletes the server pictures kept on the headset.
-    ClearImageCache,
-    AddSource(SourceConfig, Option<usize>),
-    /// Saves an edited source (the same id).
-    UpdateSource(SourceConfig, Option<usize>),
-    RemoveSource(String),
-    /// Unlock a source with its PIN (the form says when it is wrong).
-    UnlockSource {
-        source: String,
-        pin: String,
-    },
-    /// Lock a source with a PIN again.
-    LockSource(String),
-    /// Give a source a PIN, or take it away (`None`).
-    SetSourcePin {
-        source: String,
-        pin: Option<String>,
-    },
-    /// Opens a source at its top, in the browser its kind gets.
-    OpenSource(String),
-    /// Lists a folder of a source.
-    Browse {
-        source: String,
-        location: Option<String>,
-    },
-    /// Trusts this key for an SFTP source in place of the one it had.
-    TrustKey {
-        source: String,
-        key: String,
-    },
-    /// Loads a server catalog page; the answer goes to the page
-    /// that asked (`seq`).
-    Catalog {
-        source: String,
-        seq: u64,
-        load: crate::services::catalog::Load,
-    },
-    /// Marks a catalog item as a favourite, or as watched, on the
-    /// server.
-    CatalogMark {
-        source: String,
-        id: String,
-        mark: catalog::Mark,
-        on: bool,
-    },
-    /// Plays a catalog video from one of its versions (a media
-    /// source id) from now on; `None` from the tallest that fits.
-    CatalogVersion {
-        source: String,
-        location: String,
-        version: Option<String>,
-    },
-    /// Reads a DeoVR feed's or HereSphere API's groups and scenes.
-    FeedLoad {
-        source: String,
-    },
-    /// Fetches feed scenes' details: `front` (cards on screen) before those
-    /// already waiting.
-    FeedFill {
-        source: String,
-        urls: Vec<String>,
-        front: bool,
-    },
-    /// Fetches everything about one scene, for its details page.
-    FeedScene {
-        source: String,
-        url: String,
-    },
-    /// Marks or unmarks a feed scene as a favourite on the server.
-    FeedFavorite {
-        source: String,
-        url: String,
-        on: bool,
-    },
-    /// Gives a feed scene stars on the server, or takes them away (0).
-    FeedRating {
-        source: String,
-        url: String,
-        rating: u8,
-    },
-    /// Plays a feed scene from this file wherever it is opened (`None`:
-    /// the tallest that fits).
-    FeedVersion {
-        source: String,
-        url: String,
-        version: Option<String>,
-    },
-    /// Asks a file's server whether it may be deleted.
-    CheckDelete {
-        source_id: Option<String>,
-        location: String,
-    },
-    /// Asks a video's server whether it may be downloaded.
-    CheckDownload {
-        source_id: String,
-        location: String,
-    },
-    /// Downloads a video to where Settings › General › Download to says.
-    Download {
-        req: OpenRequest,
-        title: String,
-    },
-    /// Stops a download, or deletes a finished one; the video stays.
-    RemoveDownload(MediaId),
-    /// Tries a failed download again.
-    RetryDownload(MediaId),
-    /// Deletes a file for good (Delete file was pressed twice).
-    DeleteFile(DeleteTarget),
-    DiscoverDlna,
-    /// Request a Quick Connect code from a Jellyfin/Emby server.
-    QuickConnectInitiate {
-        address: String,
-        insecure_tls: bool,
-    },
-    /// Poll for Quick Connect authorization.
-    QuickConnectPoll {
-        address: String,
-        secret: String,
-        insecure_tls: bool,
-    },
-    PlexLinkStart,
-    PlexLinkPoll {
-        generation: u64,
-        pin: fp_sources::plex::auth::PlexPin,
-    },
-    PlexConnect(fp_sources::PlexConfig),
-    /// Lists the servers of member `user` of the linked account's Plex
-    /// Home, signing in with their PIN.
-    PlexHomeUser {
-        user: usize,
-        pin: String,
-    },
-    AddDevice(HapticDeviceConfig),
-    RemoveDevice(usize),
-    ReconnectDevices,
-    /// Unpairs every phone from the web remote.
-    RegenerateToken,
-    /// Whether the new device that wants to cast may.
-    AnswerCast(fp_remote::CastAnswer),
-    /// Every device that casts has to be allowed again.
-    ForgetCastDevices,
-    /// Whether casting apps can find the headset easily, for a while.
-    MakeDiscoverable(bool),
-    /// Pairing again after wrong codes stopped it.
-    NewPairingCode,
-    CheckUpdates,
-    InstallUpdate,
-    /// Opens an HTTPS address in Steam's browser.
-    OpenWebPage(WebAddress),
-    /// Send the crash report the start offered, or don't.
-    SendCrashReport,
-    DismissCrashReport,
-    CloseWhatsNew,
-    /// Settings › About › Send diagnostics, and its page's Send and close.
-    OpenDiagnostics,
-    SendDiagnostics,
-    CloseDiagnostics,
-    Recenter,
-    TogglePassthrough,
-    /// Settings › General › Screen follows you.
-    ToggleFollow,
-    /// Hands-free navigation, from its key at the top of the library.
-    ToggleHandsFree,
-    /// The video playing starts again when it ends.
-    ToggleLoopVideo,
-    /// Up next plays through.
-    ToggleAutoplay,
-    /// Up next starts again from the first video after the last.
-    ToggleLoopPlaylist,
-    /// Show the library/browser panel (during playback).
-    ShowBrowser(bool),
-    /// Hide the player controls (the trigger on empty space brings them
-    /// back).
-    HideControls,
-    /// Bring the player controls back.
-    ShowControls,
-    /// Plays what Up next offers in the last credits.
-    PlayUpNext,
-    /// Hides Skip intro, Skip credits or Up next until its part is over.
-    HideSkip,
-    /// Opens the video playing again from where it is, to try the hardware
-    /// decoder once more after it failed to start.
-    RetryHardwareDecoder,
-    /// Ends Steam's browser helpers holding the hardware decoder and reopens
-    /// the video.
-    FreeDecoder,
-    Quit,
-    /// Quit and start again, to run an installed update.
-    Restart,
-}
+pub use sources::{SourceAction, SourcePage, SourceView};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Screen {
@@ -587,7 +231,7 @@ pub struct View<'a> {
     pub services: &'a crate::services::Services,
     pub thumbs: &'a mut thumbs::Thumbs,
     pub playback: Option<&'a crate::playback::Playback>,
-    pub actions: &'a mut Vec<Action>,
+    pub actions: &'a mut Actions,
     pub passthrough_available: bool,
     pub devices: &'a [fp_haptics::DeviceStatus],
     /// The headset's battery, where it has one.
@@ -598,6 +242,7 @@ pub struct View<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fp_library::PlaylistId;
 
     #[test]
     fn a_source_with_filters_is_kept_as_it_was_left_and_folders_are_not() {

@@ -6,10 +6,52 @@ use super::source_form::{SourceForm, add_form, edit};
 use super::source_pin::{Lock, PinForm, lock_of, lock_source, pin_form};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, Screen, View, catalog, downloads, feeds, icons, local};
+use super::{FolderAction, Screen, View, catalog, downloads, feeds, icons, local};
 use egui::{Align, Align2, Color32, Layout, RichText, Sense, Vec2};
 use fp_sources::{SourceConfig, SourceKind};
 use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// What the Sources page asks for.
+#[derive(Clone, Debug)]
+pub enum SourceAction {
+    /// Opens a source at its top, in the browser its kind gets.
+    Open(String),
+    Add(SourceConfig, Option<usize>),
+    /// Saves an edited source (the same id).
+    Update(SourceConfig, Option<usize>),
+    Remove(String),
+    /// Unlock a source with its PIN (the form says when it is wrong).
+    Unlock {
+        source: String,
+        pin: String,
+    },
+    /// Lock a source with a PIN again.
+    Lock(String),
+    /// Give a source a PIN, or take it away (`None`).
+    SetPin {
+        source: String,
+        pin: Option<String>,
+    },
+    /// Scans a library now; `force` makes its thumbnails again.
+    Rescan {
+        source: String,
+        force: bool,
+    },
+    /// Tries a library's videos that couldn't be read again.
+    RetryFailed(String),
+    DiscoverDlna,
+    /// Request a Quick Connect code from a Jellyfin/Emby server.
+    QuickConnectInitiate {
+        address: String,
+        insecure_tls: bool,
+    },
+    /// Poll for Quick Connect authorization.
+    QuickConnectPoll {
+        address: String,
+        secret: String,
+        insecure_tls: bool,
+    },
+}
 
 /// The Sources page.
 #[derive(Default)]
@@ -99,7 +141,7 @@ impl State {
 
     /// One step back in the source browser, out of it to the list of
     /// sources from its top. Returns what must list again.
-    pub fn back(&mut self) -> Option<Action> {
+    pub fn back(&mut self) -> Option<FolderAction> {
         let sv = self.open.as_mut()?;
         match sv.back() {
             Back::Done => None,
@@ -139,7 +181,7 @@ pub enum Back {
     /// Stepped back inside the browser.
     Done,
     /// Back to a parent folder, which lists again.
-    Parent(Box<Action>),
+    Parent(Box<FolderAction>),
     /// Left the browser.
     Leave,
 }
@@ -563,7 +605,7 @@ fn list_row(ui: &mut egui::Ui, v: &mut View, row: Row) {
                     )
                     .clicked()
                     {
-                        v.actions.push(Action::OpenSource(id.clone()));
+                        v.actions.push(SourceAction::Open(id.clone()));
                     }
                 });
             });
@@ -658,7 +700,7 @@ pub fn source_row(ui: &mut egui::Ui, v: &mut View, grid: bool) {
         if c.action {
             lock_source(v, &row.id, &row.name);
         } else if c.open {
-            v.actions.push(Action::OpenSource(row.id.clone()));
+            v.actions.push(SourceAction::Open(row.id.clone()));
         }
     };
     let n = rows.len() + 1;
@@ -692,7 +734,7 @@ mod tests {
             ..Default::default()
         };
         match s.back() {
-            Some(Action::Browse { source, location }) => {
+            Some(FolderAction::Browse { source, location }) => {
                 assert_eq!(source, "nas");
                 assert_eq!(location.as_deref(), Some("smb://nas/v"));
             }
@@ -704,7 +746,7 @@ mod tests {
         );
         assert!(matches!(
             s.back(),
-            Some(Action::Browse { location: None, .. })
+            Some(FolderAction::Browse { location: None, .. })
         ));
         assert!(s.back().is_none());
         assert!(s.open.is_none());
@@ -747,7 +789,7 @@ mod tests {
         });
         assert!(matches!(
             s.back(),
-            Some(Action::Browse { location: None, .. })
+            Some(FolderAction::Browse { location: None, .. })
         ));
         assert!(s.back().is_none());
         assert!(s.open.is_some() && s.folder_mut().is_none(), "its videos");
@@ -795,7 +837,7 @@ mod tests {
         // Where it is already: nothing to list.
         assert!(matches!(sv.up_to(2), Back::Done));
         match sv.up_to(0) {
-            Back::Parent(a) => assert!(matches!(*a, Action::Browse { location: None, .. })),
+            Back::Parent(a) => assert!(matches!(*a, FolderAction::Browse { location: None, .. })),
             _ => panic!("the top lists again"),
         }
         assert_eq!(sv.trail(), ["NAS"]);
@@ -858,14 +900,14 @@ mod tests {
         match sv.back() {
             Back::Parent(a) => assert!(matches!(
                 *a,
-                Action::Browse { location: Some(ref l), .. } if l == "movies"
+                FolderAction::Browse { location: Some(ref l), .. } if l == "movies"
             )),
             _ => panic!("back goes up a folder"),
         }
         match sv.up_to(1) {
             Back::Parent(a) => assert!(matches!(
                 *a,
-                Action::Browse { location: Some(ref l), .. } if l == "view"
+                FolderAction::Browse { location: Some(ref l), .. } if l == "view"
             )),
             _ => panic!("the trail goes to the library's top"),
         }

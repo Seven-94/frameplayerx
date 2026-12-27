@@ -3,11 +3,21 @@
 
 use super::{App, Job, MAIN, feeds};
 use crate::playback;
-use crate::ui::{self, Browse, SourcePage};
+use crate::ui::{self, Browse, DeleteAction, SourcePage};
 use crate::wording::display_title;
 use std::time::Duration;
 
 impl App {
+    pub(super) fn delete_action(&mut self, a: DeleteAction) {
+        match a {
+            DeleteAction::Check {
+                source_id,
+                location,
+            } => self.check_delete(source_id, location),
+            DeleteAction::Delete(target) => self.delete_file(target),
+        }
+    }
+
     pub(super) fn check_delete(&mut self, source_id: Option<String>, location: String) {
         let opener = self.services.opener.clone();
         self.jobs.spawn("delete-check", move || {

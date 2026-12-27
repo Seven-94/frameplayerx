@@ -5,7 +5,7 @@ use super::{App, Job, MAIN};
 use crate::playback::OpenRequest;
 use crate::services::folder_playback::{self, Incomplete, ScanOptions};
 use crate::ui::folders::PlayAllStatus;
-use crate::ui::{Action, Browse, Screen};
+use crate::ui::{Browse, QueueAction, Screen};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -89,7 +89,7 @@ impl App {
         };
         let from = from.map(|req| {
             let location = req.location.clone();
-            self.apply(Action::Open(req));
+            self.apply(QueueAction::Play(req));
             location
         });
         if self
@@ -272,7 +272,7 @@ impl App {
 
     /// Plays what a walk found, saying when its video limit cut it short.
     fn play_found(&mut self, requests: Vec<OpenRequest>, limit: Option<usize>) {
-        self.apply(Action::PlayAll(requests, 0));
+        self.apply(QueueAction::PlayAll(requests, 0));
         if let Some(limit) = limit {
             self.ui
                 .toast(tr!("folders-play-all-limited-toast", limit = limit));

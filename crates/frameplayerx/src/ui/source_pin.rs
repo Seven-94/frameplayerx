@@ -3,7 +3,7 @@
 use super::keyboard::latin_field;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, Tip};
-use super::{Action, Screen, View, icons};
+use super::{Screen, SourceAction, View, icons};
 use egui::RichText;
 
 /// The PIN form of the Sources page.
@@ -44,7 +44,7 @@ pub(super) fn lock_of(v: &View, id: &str) -> Lock {
 /// choose one.
 pub(super) fn lock_source(v: &mut View, id: &str, name: &str) {
     if v.settings.source_pins.contains_key(id) {
-        v.actions.push(Action::LockSource(id.to_string()));
+        v.actions.push(SourceAction::Lock(id.to_string()));
     } else {
         v.state.screen = Screen::Sources;
         v.state.sources.open = None;
@@ -147,12 +147,12 @@ pub(super) fn pin_form(ui: &mut egui::Ui, v: &mut View) {
             || (submit && ok)
         {
             v.actions.push(if f.set {
-                Action::SetSourcePin {
+                SourceAction::SetPin {
                     source: f.source.clone(),
                     pin: Some(f.pin.clone()),
                 }
             } else {
-                Action::UnlockSource {
+                SourceAction::Unlock {
                     source: f.source.clone(),
                     pin: f.pin.clone(),
                 }
@@ -207,7 +207,7 @@ pub(super) fn pin_rows(ui: &mut egui::Ui, v: &mut View, id: &str, name: &str, ha
                     )
                     .clicked()
                     {
-                        v.actions.push(Action::SetSourcePin {
+                        v.actions.push(SourceAction::SetPin {
                             source: id.to_string(),
                             pin: None,
                         });

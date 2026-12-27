@@ -6,7 +6,7 @@ use crate::playback::OpenRequest;
 use crate::playback::Playback;
 use crate::playback::subtitles::Pick;
 use crate::services::Services;
-use crate::ui::{Action, Screen};
+use crate::ui::{Action, PlayerAction, QueueAction, RemoteAction, Screen, TrackAction};
 use crate::wording::{display_title, format_short};
 use fp_core::{PlaybackStatus, SubtitleTrack};
 use fp_remote::{RemoteAudio, RemoteDetails, RemoteMarker, RemoteSubtitles};
@@ -38,6 +38,30 @@ impl Published {
 }
 
 impl App {
+    pub(super) fn remote_action(&mut self, a: RemoteAction) {
+        match a {
+            RemoteAction::RegenerateToken => {
+                if let Some(h) = &self.services.remote
+                    && let Err(e) = h.regenerate_token()
+                {
+                    self.ui.toast(e.to_string());
+                }
+            }
+            RemoteAction::NewPairingCode => {
+                if let Some(h) = &self.services.remote {
+                    h.new_pairing_code();
+                }
+            }
+            RemoteAction::AnswerCast(answer) => self.answer_cast(answer),
+            RemoteAction::ForgetCastDevices => self.forget_cast_devices(),
+            RemoteAction::MakeDiscoverable(on) => {
+                if let Some(remote) = &self.services.remote {
+                    remote.make_discoverable(on);
+                }
+            }
+        }
+    }
+
     pub(super) fn remote_events(&mut self) {
         for ev in self.services.remote_events() {
             match ev {
@@ -70,11 +94,12 @@ impl App {
     /// What a remote asks of whatever plays.
     pub(super) fn player_command(&mut self, c: fp_core::PlayerCommand) {
         use fp_core::PlayerCommand as C;
-        let a = match c {
-            C::Open { location } => Action::Open(OpenRequest {
+        let a: Action = match c {
+            C::Open { location } => QueueAction::Play(OpenRequest {
                 location,
                 ..Default::default()
-            }),
+            })
+            .into(),
             C::Play => {
                 if let Some(p) = &self.playback {
                     p.player.play();
@@ -87,32 +112,33 @@ impl App {
                 }
                 return;
             }
-            C::TogglePause => Action::TogglePause,
-            C::Seek { position } => Action::Seek(position),
-            C::SeekRelative { delta } => Action::SeekRelative(delta),
-            C::SetSpeed { speed } => Action::SetSpeed(speed),
-            C::Stop => Action::ClosePlayback,
+            C::TogglePause => PlayerAction::TogglePause.into(),
+            C::Seek { position } => PlayerAction::Seek(position).into(),
+            C::SeekRelative { delta } => PlayerAction::SeekRelative(delta).into(),
+            C::SetSpeed { speed } => PlayerAction::SetSpeed(speed).into(),
+            C::Stop => PlayerAction::Close.into(),
             C::Recenter => Action::Recenter,
             C::SetVolume { volume } => {
                 self.ui.bar.unmute_volume = None;
-                Action::SetVolume(volume as f32)
+                PlayerAction::SetVolume(volume as f32).into()
             }
             C::ToggleMute => {
                 self.toggle_mute();
                 return;
             }
-            C::Previous => Action::StepQueue(-1),
-            C::Next => Action::StepQueue(1),
-            C::SelectAudio { stream } => Action::SelectAudio(stream),
+            C::Previous => QueueAction::Step(-1).into(),
+            C::Next => QueueAction::Step(1).into(),
+            C::SelectAudio { stream } => TrackAction::Audio(stream).into(),
             C::SelectSubtitles { track } => {
                 use crate::playback::subtitles::Pick;
-                Action::SelectSubtitles(match track {
+                TrackAction::Subtitles(match track {
                     None => Pick::Off,
                     Some(SubtitleTrack::Stream(i)) => Pick::Stream(i),
                     Some(SubtitleTrack::File(i)) => Pick::File(i),
                 })
+                .into()
             }
-            C::PlayQueued { index } => Action::QueueJump(index),
+            C::PlayQueued { index } => QueueAction::Jump(index).into(),
             // Set, not flipped: a tap the phone sends twice
             // doesn't undo itself.
             C::SetLoopVideo { on } => {

@@ -2,7 +2,7 @@
 //! from where it is for another quality, track or decoder.
 
 use super::{App, Job};
-use crate::playback::{self, Kept, OpenRequest, Opened, Playback, Quality};
+use crate::playback::{self, Kept, OpenRequest, Opened, Playback};
 use std::time::{Duration, Instant};
 
 /// How long a video may take to open before the app gives up on it. A
@@ -320,74 +320,6 @@ impl App {
     fn reopen_then(&mut self, req: OpenRequest, then: Then) {
         let kept = self.playback.as_ref().map(Playback::kept);
         self.open_then(req, Then { kept, ..then });
-    }
-
-    /// Plays video stream `stream` of the file from where it is, and keeps
-    /// it as this video's pick. The file opens again for it: another track
-    /// can have another codec, size and 3D format.
-    pub(super) fn play_video_track(&mut self, stream: usize) {
-        let Some(p) = &mut self.playback else {
-            return;
-        };
-        if p.transcoding.is_some() || p.player.info().video == Some(stream) {
-            return;
-        }
-        p.picked.video = Some(stream);
-        p.save_tracks(&self.services.library);
-        self.reopen();
-    }
-
-    pub(super) fn play_source_track(
-        &mut self,
-        audio: Option<String>,
-        subtitle: Option<Option<String>>,
-    ) {
-        let Some(p) = &mut self.playback else { return };
-        if p.transcoding.is_none() || p.source_tracks.is_empty() {
-            return;
-        }
-        // Kept for when this video next opens, as a pick in the player is.
-        if let Some(id) = &audio {
-            p.picked.audio = p
-                .source_tracks
-                .iter()
-                .find(|t| !t.subtitle && t.id == *id)
-                .and_then(|t| t.index);
-        }
-        if let Some(subtitle) = &subtitle {
-            self.subtitle_search.selection += 1;
-            p.picked.subtitles =
-                playback::picked_source_subtitles(subtitle.as_deref(), &p.source_tracks);
-        }
-        p.save_tracks(&self.services.library);
-        let mut req = p.request_from_here();
-        if let Some(audio) = audio {
-            req.source_audio = Some(audio);
-        }
-        if let Some(subtitle) = subtitle {
-            req.source_subtitle = Some(subtitle.unwrap_or_else(|| "0".into()));
-        }
-        self.reopen_as(req);
-    }
-
-    /// Opens the video playing again from where it is, as `quality`.
-    pub(super) fn play_quality(&mut self, quality: Quality) {
-        let Some(p) = &self.playback else {
-            return;
-        };
-        let transcode = match &quality {
-            Quality::Transcode(id) => Some(id.clone()),
-            _ => None,
-        };
-        if p.request.quality == quality && p.request.transcode == transcode {
-            return;
-        }
-        let req = OpenRequest {
-            quality,
-            transcode,
-            ..p.request_from_here()
-        };
-        self.reopen_as(req);
     }
 
     /// Opens the video playing again from where it is, to try the hardware

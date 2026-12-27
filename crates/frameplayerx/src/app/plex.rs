@@ -1,10 +1,20 @@
 //! Plex linking and connection checks run on jobs, tied to the open form.
 
 use super::*;
+use crate::ui::PlexAction;
 use fp_sources::plex::auth::{PlexAuthClient, PlexCredentials, PlexHomeUser, PlexPin};
 use ui::plex::{LinkState, PlexHome};
 
 impl App {
+    pub(super) fn plex_action(&mut self, a: PlexAction) {
+        match a {
+            PlexAction::LinkStart => self.plex_link_start(),
+            PlexAction::LinkPoll { generation, pin } => self.plex_link_poll(generation, pin),
+            PlexAction::Connect(config) => self.plex_connect(config),
+            PlexAction::HomeUser { user, pin } => self.plex_home_user(user, pin),
+        }
+    }
+
     pub(super) fn plex_link_start(&mut self) {
         let generation = self.ui.sources.next_seq();
         let Some(f) = self

@@ -3,7 +3,7 @@
 
 use super::App;
 use crate::playback::OpenRequest;
-use crate::ui::Action;
+use crate::ui::RemoteAction;
 use crate::ui::player::CastAsk;
 use fp_core::PlayerCommand;
 use fp_media::PlayerState;
@@ -162,7 +162,7 @@ impl App {
             .as_ref()
             .is_some_and(|a| a.since.elapsed() > ASK_FOR)
         {
-            self.apply(Action::AnswerCast(CastAnswer::Later));
+            self.apply(RemoteAction::AnswerCast(CastAnswer::Later));
         }
         let playback = self.playback.as_ref().filter(|p| p.request.cast);
         let state = match playback.map(|p| (p.player.state(), p.player.is_paused())) {

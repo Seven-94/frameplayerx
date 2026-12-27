@@ -345,7 +345,7 @@ impl App {
         input: &FrameInput,
         kb_target: Option<usize>,
     ) -> Option<ui::player::SeekHover> {
-        let mut actions = Vec::new();
+        let mut actions = ui::Actions::default();
         let mut hover = None;
         let picture_shown = self.seek_preview_shown();
         let library = &mut self.panels[MAIN];

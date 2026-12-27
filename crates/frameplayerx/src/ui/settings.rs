@@ -6,11 +6,41 @@ use super::keyboard::latin_field;
 use super::keyboard_layouts::Layout;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, UiState, View, icons};
+use super::{Action, Actions, LibraryAction, ReportAction, UiState, View, icons};
 use crate::platform::audio_outputs::AudioOutput;
 use crate::settings::{AUTOMATIC, HapticDeviceConfig, SCREEN_HEIGHT_MAX, SoundSettings};
 use crate::wording::{fmt_size, fmt_time, language_name};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
+
+/// What the Settings page asks for, beyond changing the settings.
+#[derive(Clone, Debug)]
+pub enum SettingsAction {
+    /// Plays the sound through this output (`None` = the one the headset
+    /// uses), the playing video's too.
+    SetAudioOutput(Option<AudioOutput>),
+    /// Deletes the server pictures kept on the headset.
+    ClearImageCache,
+    AddHapticDevice(HapticDeviceConfig),
+    RemoveHapticDevice(usize),
+    ReconnectHapticDevices,
+    CheckUpdates,
+    InstallUpdate,
+}
+
+/// The web remote, and the devices that cast.
+#[derive(Clone, Debug)]
+pub enum RemoteAction {
+    /// Unpairs every phone from the web remote.
+    RegenerateToken,
+    /// Pairing again after wrong codes stopped it.
+    NewPairingCode,
+    /// Whether the new device that wants to cast may.
+    AnswerCast(fp_remote::CastAnswer),
+    /// Every device that casts has to be allowed again.
+    ForgetCastDevices,
+    /// Whether casting apps can find the headset easily, for a while.
+    MakeDiscoverable(bool),
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SettingsTab {
@@ -510,7 +540,7 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
                 if widgets::button(ui, Some(icons::TRASH), tr!("common-clear"), Kind::Secondary)
                     .clicked()
                 {
-                    v.actions.push(Action::ClearImageCache);
+                    v.actions.push(SettingsAction::ClearImageCache);
                 }
             },
         );
@@ -606,7 +636,7 @@ fn watch_history(
     s: &mut crate::settings::Settings,
     state: &mut UiState,
     services: &crate::services::Services,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     heading(ui, tr!("nav-history"));
     let mut on = s.watch_history && !state.settings_page.history_off_asked;
@@ -618,7 +648,7 @@ fn watch_history(
             } else if services.library.has_history().unwrap_or(true) {
                 state.settings_page.history_off_asked = true;
             } else {
-                actions.push(Action::TurnOffHistory);
+                actions.push(LibraryAction::TurnOffHistory);
             }
         }
         if !s.watch_history {
@@ -644,7 +674,7 @@ fn watch_history(
                 )
                 .clicked()
                 {
-                    actions.push(Action::TurnOffHistory);
+                    actions.push(LibraryAction::TurnOffHistory);
                     state.settings_page.history_off_asked = false;
                 }
                 if widgets::button(ui, None, tr!("common-cancel"), Kind::Secondary).clicked() {
@@ -1003,7 +1033,7 @@ fn audio_device(
     r: &mut widgets::Rows<'_>,
     s: &crate::settings::Settings,
     state: &mut UiState,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let automatic = tr!("settings-language-automatic-chip");
     // An ALSA device typed when this was a text box stays until another is
@@ -1054,7 +1084,7 @@ fn audio_device(
         let output = outputs
             .into_iter()
             .find(|o| Some(&o.name) == picked.as_ref());
-        actions.push(Action::SetAudioOutput(output));
+        actions.push(SettingsAction::SetAudioOutput(output));
     }
 }
 
@@ -1223,7 +1253,7 @@ fn haptics(ui: &mut egui::Ui, v: &mut View) {
                     .tip(tr!("settings-device-remove"))
                     .clicked()
                 {
-                    v.actions.push(Action::RemoveDevice(i));
+                    v.actions.push(SettingsAction::RemoveHapticDevice(i));
                 }
                 let c = if status.is_some_and(|d| d.connected) {
                     theme::OK
@@ -1284,7 +1314,7 @@ fn haptics(ui: &mut egui::Ui, v: &mut View) {
                         1 => HapticDeviceConfig::Tcode { endpoint: text },
                         _ => HapticDeviceConfig::Handy { key: text },
                     };
-                    v.actions.push(Action::AddDevice(cfg));
+                    v.actions.push(SettingsAction::AddHapticDevice(cfg));
                     v.state.settings_page.new_device.clear();
                 }
             });
@@ -1299,7 +1329,7 @@ fn haptics(ui: &mut egui::Ui, v: &mut View) {
         )
         .clicked()
     {
-        v.actions.push(Action::ReconnectDevices);
+        v.actions.push(SettingsAction::ReconnectHapticDevices);
     }
     heading(ui, tr!("settings-timing-range"));
     let h = &mut v.settings.haptics;
@@ -1385,7 +1415,8 @@ fn remote(ui: &mut egui::Ui, v: &mut View) {
                     None => (icons::BROADCAST, tr!("settings-cast-discover")),
                 };
                 if widgets::button(ui, Some(icon), text, Kind::Secondary).clicked() {
-                    v.actions.push(Action::MakeDiscoverable(left.is_none()));
+                    v.actions
+                        .push(RemoteAction::MakeDiscoverable(left.is_none()));
                 }
                 if left.is_some() {
                     ui.ctx()
@@ -1404,7 +1435,7 @@ fn remote(ui: &mut egui::Ui, v: &mut View) {
                     Kind::Secondary,
                 );
                 if forget.clicked() {
-                    v.actions.push(Action::ForgetCastDevices);
+                    v.actions.push(RemoteAction::ForgetCastDevices);
                 }
             });
         });
@@ -1457,7 +1488,7 @@ fn remote(ui: &mut egui::Ui, v: &mut View) {
                         )
                         .clicked()
                         {
-                            v.actions.push(Action::NewPairingCode);
+                            v.actions.push(RemoteAction::NewPairingCode);
                         }
                     }
                     Err(e) => {
@@ -1479,7 +1510,7 @@ fn remote(ui: &mut egui::Ui, v: &mut View) {
                         )
                         .clicked()
                         {
-                            v.actions.push(Action::RegenerateToken);
+                            v.actions.push(RemoteAction::RegenerateToken);
                         }
                     });
                 });
@@ -1543,7 +1574,7 @@ fn updates(ui: &mut egui::Ui, v: &mut View) {
                     if fp_updater::RELEASE_PUBLIC_KEY.is_some()
                         && !matches!(v.update, U::Downloading { .. } | U::Installed { .. })
                     {
-                        v.actions.push(Action::CheckUpdates);
+                        v.actions.push(SettingsAction::CheckUpdates);
                     }
                 }
             }
@@ -1588,7 +1619,7 @@ fn updates(ui: &mut egui::Ui, v: &mut View) {
                     )
                     .clicked()
                     {
-                        v.actions.push(Action::InstallUpdate);
+                        v.actions.push(SettingsAction::InstallUpdate);
                     }
                 },
             );
@@ -1626,7 +1657,7 @@ fn updates(ui: &mut egui::Ui, v: &mut View) {
     });
 }
 
-fn check_button(ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+fn check_button(ui: &mut egui::Ui, actions: &mut Actions) {
     if widgets::button_sized(
         ui,
         Some(icons::ARROWS_CLOCKWISE),
@@ -1636,7 +1667,7 @@ fn check_button(ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     )
     .clicked()
     {
-        actions.push(Action::CheckUpdates);
+        actions.push(SettingsAction::CheckUpdates);
     }
 }
 
@@ -1693,7 +1724,7 @@ fn about(ui: &mut egui::Ui, v: &mut View) {
         )
         .clicked()
     {
-        v.actions.push(Action::OpenDiagnostics);
+        v.actions.push(ReportAction::OpenDiagnostics);
     }
     ui.add_space(6.0);
     note(ui, tr!("settings-about-report-note"));

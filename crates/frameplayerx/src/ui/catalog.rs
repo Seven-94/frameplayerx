@@ -7,7 +7,7 @@
 use super::page::{self, Card};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, Tip};
-use super::{Action, Browse, View, icons};
+use super::{Browse, DeleteAction, FolderAction, QueueAction, View, icons};
 use crate::playback::OpenRequest;
 use crate::services::catalog::{Load, Loaded, PAGE, Part};
 use crate::wording::{fmt_time, format_short, language_name};
@@ -18,6 +18,41 @@ use fp_sources::{
     ExtraKind,
 };
 use std::time::{Duration, Instant};
+
+/// What a media server's pages ask for.
+#[derive(Clone, Debug)]
+pub enum CatalogAction {
+    /// Loads a server catalog page; the answer goes to the page
+    /// that asked (`seq`).
+    Load {
+        source: String,
+        seq: u64,
+        load: Load,
+    },
+    /// A server grid's Play all when its first videos aren't all loaded:
+    /// fetches them by `query`, then plays them as Play all does, from the
+    /// one at `from` among them.
+    PlayAll {
+        source: String,
+        query: CatalogQuery,
+        from: usize,
+    },
+    /// Marks a catalog item as a favourite, or as watched, on the
+    /// server.
+    Mark {
+        source: String,
+        id: String,
+        mark: Mark,
+        on: bool,
+    },
+    /// Plays a catalog video from one of its versions (a media
+    /// source id) from now on; `None` from the tallest that fits.
+    SetVersion {
+        source: String,
+        location: String,
+        version: Option<String>,
+    },
+}
 
 /// Typing rests this long before a search goes to the server.
 const SEARCH_DELAY: Duration = Duration::from_millis(600);
@@ -828,7 +863,7 @@ pub fn page(
     }
     if refresh {
         if let Some((seq, load)) = j.reload() {
-            v.actions.push(Action::Catalog {
+            v.actions.push(CatalogAction::Load {
                 source: source.to_string(),
                 seq,
                 load,
@@ -914,7 +949,7 @@ pub fn page(
 /// Carries out what the page asked for.
 fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
     let ask = |v: &mut View, seq: u64, load: Load| {
-        v.actions.push(Action::Catalog {
+        v.actions.push(CatalogAction::Load {
             source: source.to_string(),
             seq,
             load,
@@ -933,7 +968,7 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
             }
         }
         Go::Play(item, from_start) => {
-            v.actions.push(Action::Open(OpenRequest::of_item(
+            v.actions.push(QueueAction::Play(OpenRequest::of_item(
                 source, &item, from_start,
             )));
         }
@@ -942,14 +977,14 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
                 .iter()
                 .map(|item| OpenRequest::of_item(source, item, false))
                 .collect();
-            v.actions.push(Action::PlayAll(reqs, from));
+            v.actions.push(QueueAction::PlayAll(reqs, from));
         }
-        Go::PlayFirst(query, from) => v.actions.push(Action::CatalogPlayAll {
+        Go::PlayFirst(query, from) => v.actions.push(CatalogAction::PlayAll {
             source: source.to_string(),
             query,
             from,
         }),
-        Go::Queue(item, next) => v.actions.push(Action::Queue {
+        Go::Queue(item, next) => v.actions.push(QueueAction::Add {
             req: OpenRequest::of_item(source, &item, false),
             next,
         }),
@@ -961,7 +996,7 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
                 play: None,
             });
         }
-        Go::Delete(item) => v.actions.push(Action::DeleteFile(super::DeleteTarget {
+        Go::Delete(item) => v.actions.push(DeleteAction::Delete(super::DeleteTarget {
             title: item.name,
             location: item.location,
             source_id: Some(source.to_string()),
@@ -969,14 +1004,14 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
         })),
         Go::Mark(id, mark, on) => {
             j.mark(&id, mark, on);
-            v.actions.push(Action::CatalogMark {
+            v.actions.push(CatalogAction::Mark {
                 source: source.to_string(),
                 id,
                 mark,
                 on,
             });
         }
-        Go::Version(location, version) => v.actions.push(Action::CatalogVersion {
+        Go::Version(location, version) => v.actions.push(CatalogAction::SetVersion {
             source: source.to_string(),
             location,
             version,
@@ -1019,7 +1054,7 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
                 loading: true,
                 ..Default::default()
             };
-            v.actions.push(Action::Browse {
+            v.actions.push(FolderAction::Browse {
                 source: source.to_string(),
                 location: browse.location.clone(),
             });
@@ -1422,7 +1457,7 @@ pub fn home_server(
             )
             .clicked()
             {
-                v.actions.push(Action::Catalog {
+                v.actions.push(CatalogAction::Load {
                     source: source.to_string(),
                     seq,
                     load: Load::Front { retry: true },
@@ -1465,7 +1500,7 @@ pub fn home_server(
         _ => CatalogView::new(v.state.sources.next_seq()),
     };
     if let Some((seq, load)) = opened.reload() {
-        v.actions.push(Action::Catalog {
+        v.actions.push(CatalogAction::Load {
             source: source.to_string(),
             seq,
             load,
