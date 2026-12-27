@@ -11,7 +11,7 @@
 use super::theme::{self, Weight};
 use super::widgets;
 use super::{RemapSlot, View};
-use crate::bindings::{Axis, AxisAction, Button, ButtonAction, HandBindings, LEFT, RIGHT};
+use crate::input::bindings::{Axis, AxisAction, Button, ButtonAction, HandBindings, LEFT, RIGHT};
 use egui::{Align2, Color32, CornerRadius, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
 use std::sync::Arc;
 use std::time::Duration;

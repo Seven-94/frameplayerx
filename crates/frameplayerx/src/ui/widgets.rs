@@ -1496,7 +1496,7 @@ fn show_list_along<R>(
         rect.set_height(out.content_size.y);
     }
     let rect = rect.intersect(ui.clip_rect());
-    if crate::hands_free::enabled(ui.ctx()) {
+    if crate::input::hands_free::enabled(ui.ctx()) {
         hands_free_list(ui, rect, axis, max, &mut out);
     }
     let id = out.id;
@@ -1532,7 +1532,7 @@ fn hands_free_list<R>(
     max: f32,
     out: &mut egui::scroll_area::ScrollAreaOutput<R>,
 ) {
-    if let Some(dir) = crate::hands_free::take_scroll(ui.ctx(), out.id) {
+    if let Some(dir) = crate::input::hands_free::take_scroll(ui.ctx(), out.id) {
         let to = out.state.offset[axis] + dir * rect.size()[axis] * 0.8;
         out.state.offset[axis] = to.clamp(0.0, max);
         out.state.store(ui.ctx(), out.id);
@@ -1540,9 +1540,9 @@ fn hands_free_list<R>(
     }
     if max > 1.0 && rect.width() >= PAGE_KEY && rect.height() >= PAGE_KEY {
         let offset = out.state.offset[axis];
-        crate::hands_free::note_list(
+        crate::input::hands_free::note_list(
             ui.ctx(),
-            crate::hands_free::ScrollList {
+            crate::input::hands_free::ScrollList {
                 id: out.id,
                 axis,
                 rect,
@@ -1561,7 +1561,7 @@ fn hands_free_list<R>(
 /// the list a key asked to scroll, and which way.
 pub fn scroll_strip(
     ctx: &egui::Context,
-    lists: &[crate::hands_free::ScrollList],
+    lists: &[crate::input::hands_free::ScrollList],
 ) -> Option<(egui::Id, f32)> {
     use super::icons;
     let x = |column: f32| PAGE_GAP + PAGE_KEY / 2.0 + column * (PAGE_KEY + PAGE_GAP);
@@ -2088,7 +2088,7 @@ pub fn controller_mark(painter: &egui::Painter, center: Pos2, size: f32, color: 
 
 /// The battery's icon for how full it is, a bolt while it charges, and its
 /// colour: the warning colour once it is nearly empty.
-pub fn battery_icon(b: crate::battery::Battery) -> (&'static str, Color32) {
+pub fn battery_icon(b: crate::platform::battery::Battery) -> (&'static str, Color32) {
     use super::icons::*;
     let icon = match (b.charging, b.percent) {
         (true, _) => BATTERY_CHARGING,
@@ -2110,7 +2110,7 @@ pub fn battery_icon(b: crate::battery::Battery) -> (&'static str, Color32) {
 const BATTERY_LOW_PERCENT: u8 = 15;
 
 /// How full the battery is, and whether it charges, in words.
-pub fn battery_text(b: crate::battery::Battery) -> String {
+pub fn battery_text(b: crate::platform::battery::Battery) -> String {
     if b.charging {
         tr!("battery-charging", percent = b.percent)
     } else {

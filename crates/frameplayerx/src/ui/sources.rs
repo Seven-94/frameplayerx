@@ -162,7 +162,7 @@ fn rows(v: &mut View) -> Vec<Row> {
         .chain(v.services.source_configs.iter().map(|c| {
             let lock = lock_of(v, c.id());
             let kind = match c {
-                SourceConfig::Library(l) if !crate::libraries::present(l) => {
+                SourceConfig::Library(l) if !crate::services::libraries::present(l) => {
                     tr!("sources-library-not-inserted")
                 }
                 _ => kind_label(c.kind()),
@@ -837,7 +837,7 @@ fn library_form(
         r.row(tr!("sources-folder"), None, |ui| {
             text_field(ui, &mut f.address, address_hint(f.kind), false);
         });
-        let suggestions = crate::libraries::suggestions(configs);
+        let suggestions = crate::services::libraries::suggestions(configs);
         if !suggestions.is_empty() {
             r.content(|ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -857,7 +857,7 @@ fn library_form(
     });
     ui.add_space(12.0);
     let built = build_config(f, id).and_then(|cfg| match &cfg {
-        SourceConfig::Library(l) => match crate::libraries::overlap(l, configs) {
+        SourceConfig::Library(l) => match crate::services::libraries::overlap(l, configs) {
             Some(other) => Err(tr!("source-library-overlap", other = other)),
             None => Ok(cfg),
         },
@@ -1651,7 +1651,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
         SourceKind::Local | SourceKind::Library => {
             let path = std::path::Path::new(&address);
             let name = if f.name.trim().is_empty() {
-                crate::libraries::default_name(path)
+                crate::services::libraries::default_name(path)
             } else {
                 f.name.trim().to_string()
             };
@@ -1664,7 +1664,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
                     ..old.clone()
                 }));
             }
-            SourceConfig::Library(crate::libraries::config_for(id, name, path)?)
+            SourceConfig::Library(crate::services::libraries::config_for(id, name, path)?)
         }
         SourceKind::Http | SourceKind::WebDav => {
             let c = fp_sources::HttpConfig {

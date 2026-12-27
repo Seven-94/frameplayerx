@@ -1,7 +1,7 @@
 //! OpenSubtitles jobs and their connection to the current video.
 
 use super::{App, Job as AppJob, OpenRequest, playback};
-use crate::subtitles::{self, Pick};
+use crate::playback::subtitles::{self, Pick};
 use crate::ui::subtitle_search::{Action, ResultFile, Search, is_download};
 use fp_core::source::{Entry, EntryKind, FileSource, SubtitleFlags};
 use fp_library::{

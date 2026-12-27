@@ -1,7 +1,7 @@
 //! Background work and its results: opening videos, scans, updates, drives.
 
 use super::*;
-use crate::folder_playback::{ScanError, scan_share};
+use crate::services::folder_playback::{ScanError, scan_share};
 use std::sync::atomic::Ordering;
 
 pub(super) type PlexLink = Option<(
@@ -188,7 +188,7 @@ impl App {
                 _ => None,
             })
             .filter(|l| which(l) && !self.ui.scans.contains_key(&l.id))
-            .filter_map(|l| crate::libraries::scan_target(l).map(|t| (l.id.clone(), t)))
+            .filter_map(|l| crate::services::libraries::scan_target(l).map(|t| (l.id.clone(), t)))
             .collect();
         for (source, (root, location_root)) in targets {
             let lib = self.services.library.clone();
@@ -910,7 +910,7 @@ impl App {
                 // Its download goes with it, found before its row is gone.
                 if let Some(folder) = self.services.downloads.release(rec.id) {
                     self.jobs.spawn("download-delete", move || {
-                        crate::downloads::delete_folders(&[folder]);
+                        crate::services::downloads::delete_folders(&[folder]);
                         Job::Done
                     });
                 }
@@ -1111,8 +1111,8 @@ impl App {
         let (opener, library) = (self.services.opener.clone(), self.services.library.clone());
         let entry = p.request.entry.clone();
         self.jobs.spawn("note", move || {
-            crate::prober::background();
-            crate::follow::note(&opener, &library, id, entry.as_ref());
+            crate::services::prober::background();
+            crate::services::follow::note(&opener, &library, id, entry.as_ref());
             Job::Done
         });
     }
@@ -1264,7 +1264,7 @@ impl App {
     /// Mounts cards and drives SteamOS leaves unmounted (exFAT/FAT/NTFS
     /// microSD cards, any USB drive), once per insertion.
     pub(super) fn mount_drives(&mut self) {
-        let drives = crate::drives::unmounted_drives();
+        let drives = crate::platform::drives::unmounted_drives();
         // Forget drives that were removed (or mounted), so they are tried
         // again when inserted again.
         self.mount_tried
@@ -1276,7 +1276,7 @@ impl App {
             log::info!("mounting /dev/{} ({})", d.device, d.fs_type);
             self.mount_tried.push(d.device.clone());
             self.jobs.spawn("mount", move || {
-                let r = crate::drives::mount_drive(&d);
+                let r = crate::platform::drives::mount_drive(&d);
                 Job::Mounted(d.device, r)
             });
         }
@@ -1289,7 +1289,7 @@ impl App {
         }
         self.mounts_checked = Instant::now();
         self.mount_drives();
-        let now = crate::drives::refresh_mounts();
+        let now = crate::platform::drives::refresh_mounts();
         if now == self.mounts {
             return;
         }
@@ -1641,8 +1641,8 @@ fn is_one_of(dir: &std::path::Path, others: &[std::path::PathBuf]) -> bool {
 fn rate_limited(until: Option<u64>) -> String {
     let time = until
         .and_then(|t| i64::try_from(t).ok())
-        .filter(|&t| t > crate::clock::unix_now())
-        .map(crate::clock::time_at)
+        .filter(|&t| t > crate::platform::clock::unix_now())
+        .map(crate::platform::clock::time_at)
         .filter(|time| !time.is_empty());
     match time {
         Some(time) => tr!("settings-update-rate-limited", time = time),
@@ -1712,9 +1712,12 @@ mod tests {
 
     #[test]
     fn a_rate_limit_says_when_it_ends_by_the_headsets_clock() {
-        let soon = crate::clock::unix_now() + 600;
+        let soon = crate::platform::clock::unix_now() + 600;
         let text = rate_limited(Some(soon as u64));
-        assert!(text.contains(&crate::clock::time_at(soon)), "{text}");
+        assert!(
+            text.contains(&crate::platform::clock::time_at(soon)),
+            "{text}"
+        );
         let later = tr!("settings-update-rate-limited-later");
         assert_eq!(rate_limited(None), later);
         assert_eq!(rate_limited(Some(1)), later, "already over");

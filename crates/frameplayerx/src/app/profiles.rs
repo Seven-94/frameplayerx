@@ -18,7 +18,7 @@ pub struct Handover {
     /// The phone remote, script players' API and casting, with why they
     /// couldn't start.
     pub(super) remote: (Option<fp_remote::RemoteHub>, Option<String>),
-    evdev: Option<crate::evdev::EvdevReader>,
+    evdev: Option<crate::input::evdev::EvdevReader>,
     about: Vec<(String, String)>,
     /// Casts that came while "Who's watching?" showed, and the question
     /// about a new device that wasn't answered.

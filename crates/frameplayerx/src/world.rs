@@ -228,7 +228,7 @@ impl Panel {
         let (hovered, hold, dot_apart) = (self.hovered, self.hold, self.dot_apart);
         let mut ui = ui;
         let out = self.ctx.run(input, |ctx| {
-            crate::hands_free::clear_lists(ctx);
+            crate::input::hands_free::clear_lists(ctx);
             ui(ctx);
             // The pointer's dot, drawn with the panel so it sits exactly on
             // it (a quad layer would cover one drawn in the scene), unless
@@ -711,7 +711,7 @@ impl Pointer {
         }
     }
 
-    /// The head's ray in place of the hands' (see [`crate::hands_free`]):
+    /// The head's ray in place of the hands' (see [`crate::input::hands_free`]):
     /// the panel and point its dot is on. The dot stays put on the frame a
     /// press goes down (`move_dot` false).
     pub fn route_head(
@@ -887,12 +887,13 @@ impl Pointer {
             // A hand holding something with its grip pushes it with its
             // thumbstick, and doesn't scroll what it points at.
             let h = &hands[self.active];
-            let gripping = h.squeeze > crate::controls::GRIP * crate::controls::GRIP_HOLD;
+            let gripping =
+                h.squeeze > crate::input::controls::GRIP * crate::input::controls::GRIP_HOLD;
             let stick = h.stick;
             if stick.y.abs() > 0.2 && !p.display_only && !gripping {
                 p.push(Event::MouseWheel {
                     unit: egui::MouseWheelUnit::Point,
-                    delta: egui::vec2(0.0, stick.y * crate::controls::SCROLL_SPEED * dt),
+                    delta: egui::vec2(0.0, stick.y * crate::input::controls::SCROLL_SPEED * dt),
                     modifiers: Modifiers::NONE,
                 });
             }
@@ -900,7 +901,7 @@ impl Pointer {
         // Squeezing a grip while pointing at a panel grabs it; the trigger
         // doesn't click while that grip is held.
         for (i, h) in hands.iter().enumerate() {
-            let grip = h.squeeze > crate::controls::GRIP;
+            let grip = h.squeeze > crate::input::controls::GRIP;
             if grip
                 && !self.grips[i]
                 && let Some(aim) = self.aims[i]

@@ -28,7 +28,7 @@ impl App {
         let library = self.services.library.clone();
         let opener = self.services.opener.clone();
         let downloads = self.services.downloads.clone();
-        let root = crate::downloads::root_location(self.settings.download_to.as_ref());
+        let root = crate::services::downloads::root_location(self.settings.download_to.as_ref());
         self.jobs.spawn("download", move || {
             let location = req.location.clone();
             let result = add_download(&library, &opener, &root, req);
@@ -89,14 +89,14 @@ impl App {
             .set_streaming(self.playback.as_ref().is_some_and(|p| p.streams));
         for event in self.services.downloads.take_events() {
             let (id, text) = match event {
-                crate::downloads::Event::Finished { media_id, title } => (
+                crate::services::downloads::Event::Finished { media_id, title } => (
                     media_id,
                     tr!(
                         "toast-downloaded",
                         title = ui::widgets::display_title(&title)
                     ),
                 ),
-                crate::downloads::Event::Failed {
+                crate::services::downloads::Event::Failed {
                     media_id,
                     title,
                     error,
@@ -143,7 +143,7 @@ fn add_download(
     let source = opener
         .source(&source_id)
         .ok_or_else(|| tr!("source-not-available").to_string())?;
-    if crate::downloads::path_of(root).is_none() {
+    if crate::services::downloads::path_of(root).is_none() {
         return Err(tr!("open-not-inserted").to_string());
     }
     let entry = req.entry.clone().unwrap_or_else(|| {
@@ -179,7 +179,7 @@ fn add_download(
     library
         .add_download(
             record.id,
-            &crate::downloads::new_folder(root),
+            &crate::services::downloads::new_folder(root),
             "",
             entry.size,
         )

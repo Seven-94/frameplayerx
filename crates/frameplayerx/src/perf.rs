@@ -372,12 +372,12 @@ impl Counters {
         Counters {
             at: Instant::now(),
             #[cfg(windows)]
-            cpu: crate::win::system::cpu_times(),
+            cpu: crate::platform::win::system::cpu_times(),
             #[cfg(not(windows))]
             cpu: file("/proc/stat").as_deref().and_then(cpu_times),
             gpu: gpu_clients(),
             #[cfg(windows)]
-            mem: crate::win::system::memory(),
+            mem: crate::platform::win::system::memory(),
             #[cfg(not(windows))]
             mem: file("/proc/meminfo").as_deref().and_then(meminfo),
             asked_mhz: asked_clock(),

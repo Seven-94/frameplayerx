@@ -1,7 +1,7 @@
 //! Browsing sources: folders, scene feeds, server catalogs, and PIN locks.
 
 use super::*;
-use crate::folder_playback::{Incomplete, ScanOptions};
+use crate::services::folder_playback::{Incomplete, ScanOptions};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -68,7 +68,12 @@ impl App {
     }
 
     /// The downloads, and the sources they come from.
-    pub(crate) fn downloads(&self) -> (&crate::downloads::Downloads, &crate::services::Opener) {
+    pub(crate) fn downloads(
+        &self,
+    ) -> (
+        &crate::services::downloads::Downloads,
+        &crate::services::Opener,
+    ) {
         (&self.services.downloads, &self.services.opener)
     }
 
@@ -206,7 +211,7 @@ impl App {
                 let removable = source == crate::services::REMOVABLE_SOURCE;
                 match e {
                     fp_sources::Error::NotInserted => tr!("source-not-inserted").to_string(),
-                    _ if removable && crate::drives::removable_mounts().is_empty() => {
+                    _ if removable && crate::platform::drives::removable_mounts().is_empty() => {
                         tr!("source-no-drives").to_string()
                     }
                     e => ui::errors::source(&e),
@@ -518,7 +523,7 @@ impl App {
         };
         let updates = self.jobs.sender();
         let job = self.jobs.try_spawn("folder-play-all", move || {
-            let result = crate::folder_playback::collect(
+            let result = crate::services::folder_playback::collect(
                 src.as_ref(),
                 location.as_deref(),
                 entries,
@@ -736,7 +741,7 @@ impl App {
             return;
         };
         if let fp_sources::SourceConfig::Library(l) = cfg
-            && !crate::libraries::present(l)
+            && !crate::services::libraries::present(l)
         {
             let card = l.card.as_ref().map_or("", |c| c.label.as_str());
             self.ui
@@ -964,7 +969,7 @@ impl App {
         }
         if !folders.is_empty() {
             self.jobs.spawn("remove-downloads", move || {
-                crate::downloads::delete_folders(&folders);
+                crate::services::downloads::delete_folders(&folders);
                 Job::Done
             });
         }

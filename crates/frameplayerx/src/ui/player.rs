@@ -3,9 +3,9 @@
 use super::theme::Weight;
 use super::widgets::{Kind, ListArea, Tip};
 use super::{Action, PartMark, View, depth, fmt_time, icons, premium, theme, widgets};
+use crate::playback::subtitles::Pick;
 use crate::playback::{MAX_DELAY_MS, Quality, Timing, TrackKind};
 use crate::settings::{BASS_MAX, SCREEN_HEIGHT_MAX, SoundSettings};
-use crate::subtitles::Pick;
 use egui::{Align, Color32, Layout, RichText, Sense, Vec2};
 use fp_core::format::{Projection, StereoLayout, VideoFormat};
 use fp_core::view::{BackgroundEnvironment, Dialogue, SUBTITLE_COLOUR, TV_GAMMA, ViewSettings};
@@ -504,7 +504,7 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 /// credits, at the panel's bottom right; a device that asks to cast goes
 /// first. Returns what it drew, which alone takes the rays.
 pub fn skip_panel(ctx: &egui::Context, v: &mut View) -> Option<egui::Rect> {
-    use crate::skips::Offer;
+    use crate::playback::skips::Offer;
     use fp_core::source::SegmentKind;
     let room = widgets::SHADOW_ROOM;
     let corner = Vec2::new(-f32::from(room.right), -f32::from(room.bottom));
@@ -771,7 +771,7 @@ pub fn clock_panel(ctx: &egui::Context, v: &mut View) {
     let Some(pb) = v.playback.as_deref() else {
         return;
     };
-    let now = crate::clock::unix_now();
+    let now = crate::platform::clock::unix_now();
     let position = v.state.scrub.unwrap_or_else(|| pb.player.position());
     let text = match seconds_to_end(
         pb.player.duration(),
@@ -781,10 +781,10 @@ pub fn clock_panel(ctx: &egui::Context, v: &mut View) {
     ) {
         Some(left) => tr!(
             "player-clock-end",
-            now = crate::clock::time_at(now),
-            end = crate::clock::time_at(now + left.round() as i64)
+            now = crate::platform::clock::time_at(now),
+            end = crate::platform::clock::time_at(now + left.round() as i64)
         ),
-        None => crate::clock::time_at(now),
+        None => crate::platform::clock::time_at(now),
     };
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
@@ -967,7 +967,7 @@ fn transport(
     row: egui::Rect,
     pb: &crate::playback::Playback,
     settings: &crate::settings::Settings,
-    queue: &crate::queue::Queue,
+    queue: &crate::playback::queue::Queue,
     actions: &mut Vec<Action>,
 ) {
     let (step, loops) = (settings.seek_step, settings.loop_playlist);
@@ -1017,7 +1017,7 @@ fn transport(
 /// way.
 fn queue_key(
     ui: &mut egui::Ui,
-    queue: &crate::queue::Queue,
+    queue: &crate::playback::queue::Queue,
     dir: i32,
     loops: bool,
     actions: &mut Vec<Action>,
@@ -3228,7 +3228,7 @@ const STEP_TEXT_PAD: f32 = 8.0;
 /// with a server's own tracks, those and the files that aren't its own.
 fn subtitle_rows(
     pb: &crate::playback::Playback,
-    rows: &[crate::subtitles::Row],
+    rows: &[crate::playback::subtitles::Row],
     server_tracks: bool,
 ) -> usize {
     if !server_tracks {
@@ -3287,9 +3287,9 @@ struct Choices<'a> {
     pb: &'a crate::playback::Playback,
     /// The server's tracks stand for the file's while it transcodes (Plex).
     server_tracks: bool,
-    videos: Vec<crate::subtitles::VideoRow>,
+    videos: Vec<crate::playback::subtitles::VideoRow>,
     audio: Vec<&'a fp_media::StreamInfo>,
-    subtitles: Vec<crate::subtitles::Row>,
+    subtitles: Vec<crate::playback::subtitles::Row>,
 }
 
 impl<'a> Choices<'a> {
@@ -3298,9 +3298,9 @@ impl<'a> Choices<'a> {
         Choices {
             pb,
             server_tracks: pb.transcoding.is_some() && !pb.source_tracks.is_empty(),
-            videos: crate::subtitles::video_rows(pb.player.info()),
+            videos: crate::playback::subtitles::video_rows(pb.player.info()),
             audio: info.audio_streams().collect(),
-            subtitles: crate::subtitles::rows(language, info, &pb.subtitle_files),
+            subtitles: crate::playback::subtitles::rows(language, info, &pb.subtitle_files),
         }
     }
 
@@ -3352,7 +3352,9 @@ impl<'a> Choices<'a> {
                 self.audio
                     .iter()
                     .find(|s| playing == Some(s.index))
-                    .map_or_else(off, |s| crate::subtitles::track_name(pb.tracks(), s))
+                    .map_or_else(off, |s| {
+                        crate::playback::subtitles::track_name(pb.tracks(), s)
+                    })
             }
             Section::Subtitles => {
                 let server = pb
@@ -3598,7 +3600,7 @@ fn audio_list(
             }
             let playing = pb.audio_playing();
             for s in &choices.audio {
-                let (title, detail) = crate::subtitles::audio_label(info, s);
+                let (title, detail) = crate::playback::subtitles::audio_label(info, s);
                 let on = playing == Some(s.index);
                 let row = track_row(ui, &title, &detail, on);
                 if on && fresh {
@@ -4121,7 +4123,7 @@ fn seconds(ms: u32) -> String {
 fn video_list(
     ui: &mut egui::Ui,
     rect: egui::Rect,
-    videos: &[crate::subtitles::VideoRow],
+    videos: &[crate::playback::subtitles::VideoRow],
     pb: &crate::playback::Playback,
     actions: &mut Vec<Action>,
 ) {
@@ -4405,7 +4407,7 @@ pub fn subtitles(
     cues: &[fp_media::subtitle::Cue],
     textures: &mut Vec<egui::TextureHandle>,
     shaper: Option<&mut super::subtitle_text::SubtitleText>,
-    stereo: Option<&crate::subtitles::StereoSubs>,
+    stereo: Option<&crate::playback::subtitles::StereoSubs>,
     pixel_aspect: f32,
     colour: Color32,
 ) {
@@ -4489,7 +4491,7 @@ fn stereo_pictures(
     ctx: &egui::Context,
     cues: &[fp_media::subtitle::Cue],
     textures: &mut Vec<egui::TextureHandle>,
-    s: &crate::subtitles::StereoSubs,
+    s: &crate::playback::subtitles::StereoSubs,
 ) {
     let frame = egui::Frame::new().fill(Color32::TRANSPARENT);
     egui::CentralPanel::default().frame(frame).show(ctx, |ui| {

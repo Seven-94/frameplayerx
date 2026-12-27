@@ -17,7 +17,7 @@ pub const NAME_MAX: usize = 20;
 /// How many colours a profile can be given ([`crate::ui::theme::PROFILE`]).
 pub const COLOURS: u8 = 8;
 /// The folder on a card holding the other profiles' downloads, beside the
-/// first profile's ([`crate::downloads::CARD_FOLDER`]): a copy cleaning that
+/// first profile's ([`crate::services::downloads::CARD_FOLDER`]): a copy cleaning that
 /// one deletes any folder its own library doesn't list.
 pub const CARD_FOLDER: &str = ".frameplayerx-profiles";
 

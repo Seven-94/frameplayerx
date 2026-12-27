@@ -306,7 +306,7 @@ pub enum Action {
     SetVolume(f32),
     /// Plays the sound through this output (`None` = the one the headset
     /// uses), the playing video's too.
-    SetAudioOutput(Option<crate::audio_outputs::AudioOutput>),
+    SetAudioOutput(Option<crate::platform::audio_outputs::AudioOutput>),
     ClosePlayback,
     /// Override the format of the playing video (`None` = detected).
     SetFormat(Option<VideoFormat>),
@@ -331,7 +331,7 @@ pub enum Action {
     SelectSourceAudio(String),
     SelectSourceSubtitles(Option<String>),
     /// Shows these subtitles, and keeps them as this video's pick.
-    SelectSubtitles(crate::subtitles::Pick),
+    SelectSubtitles(crate::playback::subtitles::Pick),
     /// Moves the playing audio or the subtitles showing by this many
     /// milliseconds (later when positive), or back without a step.
     Timing(crate::playback::TrackKind, Option<i32>),
@@ -1048,19 +1048,19 @@ pub enum UpdateStatus {
     Failed(String),
 }
 
-/// A remappable controller input, by hand (see [`crate::bindings`]).
+/// A remappable controller input, by hand (see [`crate::input::bindings`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RemapSlot {
-    Button(usize, crate::bindings::Button),
+    Button(usize, crate::input::bindings::Button),
     /// The button pressed with its controller's grip held.
-    Grip(usize, crate::bindings::Button),
-    Axis(usize, crate::bindings::Axis),
+    Grip(usize, crate::input::bindings::Button),
+    Axis(usize, crate::input::bindings::Axis),
 }
 
 impl RemapSlot {
     /// The same input, pressed or pushed alone or with the grip held.
     pub fn with_grip(self, grip: bool) -> RemapSlot {
-        use crate::bindings::Axis;
+        use crate::input::bindings::Axis;
         match (self, grip) {
             (RemapSlot::Button(h, b) | RemapSlot::Grip(h, b), false) => RemapSlot::Button(h, b),
             (RemapSlot::Button(h, b) | RemapSlot::Grip(h, b), true) => RemapSlot::Grip(h, b),
@@ -1096,16 +1096,16 @@ pub struct UiState {
     pub remap_grip: bool,
     /// The Settings › Bluetooth and USB action waiting for a key, mouse
     /// button or gamepad button.
-    pub km_listening: Option<crate::km_bindings::KeyAction>,
+    pub km_listening: Option<crate::input::km_bindings::KeyAction>,
     /// Connected keyboards, mice and gamepads as last polled.
-    pub km_status: crate::evdev::DeviceStatus,
+    pub km_status: crate::input::evdev::DeviceStatus,
     /// The subtitle languages are listed in Settings › Sound and subtitles.
     pub languages_open: bool,
     /// The audio languages are, there too.
     pub audio_languages_open: bool,
     /// The sound outputs are, there too.
     pub audio_outputs_open: bool,
-    pub audio_outputs: crate::audio_outputs::AudioOutputs,
+    pub audio_outputs: crate::platform::audio_outputs::AudioOutputs,
     /// The interface's languages are listed in Settings › General.
     pub interface_languages_open: bool,
     pub keyboards_open: bool,
@@ -1216,7 +1216,7 @@ pub struct UiState {
     pub skipping_damaged: bool,
     /// What the server's intro, recap and credits markers offer now, and
     /// the episode Up next would play.
-    pub skip: Option<(crate::skips::Offer, Option<player::NextUp>)>,
+    pub skip: Option<(crate::playback::skips::Offer, Option<player::NextUp>)>,
     /// A device that wants to cast for the first time.
     pub cast_ask: Option<player::CastAsk>,
     pub toast: Option<(String, std::time::Instant)>,
@@ -1570,7 +1570,7 @@ impl UiState {
 /// Everything a panel's UI may read or change.
 pub struct View<'a> {
     pub state: &'a mut UiState,
-    pub queue: &'a crate::queue::Queue,
+    pub queue: &'a crate::playback::queue::Queue,
     pub folder_play_all: Option<folders::PlayAllStatus>,
     pub settings: &'a mut crate::settings::Settings,
     pub services: &'a crate::services::Services,
@@ -1580,7 +1580,7 @@ pub struct View<'a> {
     pub passthrough_available: bool,
     pub devices: &'a [fp_haptics::DeviceStatus],
     /// The headset's battery, where it has one.
-    pub battery: Option<crate::battery::Battery>,
+    pub battery: Option<crate::platform::battery::Battery>,
 }
 
 /// What a server said about deleting or downloading a file.

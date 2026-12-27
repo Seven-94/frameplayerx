@@ -7,7 +7,7 @@ use super::keyboard_layouts::Layout;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
 use super::{Action, SettingsTab, UiState, View, icons};
-use crate::audio_outputs::AudioOutput;
+use crate::platform::audio_outputs::AudioOutput;
 use crate::settings::{AUTOMATIC, HapticDeviceConfig, SCREEN_HEIGHT_MAX, SoundSettings};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 
@@ -219,7 +219,7 @@ fn note(ui: &mut egui::Ui, text: &str) {
 }
 
 fn controller(ui: &mut egui::Ui, v: &mut View) {
-    use crate::bindings::Bindings;
+    use crate::input::bindings::Bindings;
     use crate::settings::{DEFAULT_HANDS_FREE_HOLD_SECS, HANDS_FREE_HOLD_SECS};
     super::controller_map::controller_map(ui, v);
     heading(ui, tr!("settings-controls-fixed"));
@@ -477,7 +477,8 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
 /// room it has; a card chosen that is out stays offered until another is.
 fn download_to(ui: &mut egui::Ui, s: &mut crate::settings::Settings) {
     let room = |card: Option<&fp_sources::CardRef>| {
-        crate::downloads::room_at(&crate::downloads::root_location(card)).map(super::fmt_size)
+        crate::services::downloads::room_at(&crate::services::downloads::root_location(card))
+            .map(super::fmt_size)
     };
     let cards: Vec<fp_sources::CardRef> = fp_core::volume::mounted()
         .into_iter()

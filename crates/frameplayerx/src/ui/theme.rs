@@ -158,8 +158,8 @@ fn load_cjk() -> Option<Cjk> {
 #[cfg(windows)]
 fn load_cjk() -> Option<Cjk> {
     let find = |family: &str, regular: &str, bold: &str| {
-        let regular = crate::win::fonts::face(regular, family)?;
-        let bold = crate::win::fonts::face(bold, family).unwrap_or(regular);
+        let regular = crate::platform::win::fonts::face(regular, family)?;
+        let bold = crate::platform::win::fonts::face(bold, family).unwrap_or(regular);
         Some([regular, bold])
     };
     Some(Cjk {

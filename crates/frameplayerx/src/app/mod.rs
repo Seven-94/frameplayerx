@@ -20,7 +20,7 @@ use frame::{escape, key};
 pub use profiles::{Handover, ProfileChange};
 use tasks::Job;
 
-use crate::hands_free;
+use crate::input::hands_free;
 use crate::jobs::Jobs;
 use crate::playback::{self, OpenRequest, Opened, Playback};
 use crate::services::{Mode, Services};
@@ -277,29 +277,29 @@ pub struct App {
     sub_shaper: Option<ui::subtitle_text::SubtitleText>,
     sub_fonts: Jobs<ui::subtitle_text::SubtitleText>,
     /// ASS or SSA subtitles drawn onto a flat picture.
-    styled: Option<crate::styled_subtitles::StyledSubtitles>,
+    styled: Option<playback::styled_subtitles::StyledSubtitles>,
     /// The opened video and the track `styled` draws.
     styled_for: Option<(u64, Arc<str>)>,
     /// They are on the picture.
     styled_shown: bool,
     pointer: Pointer,
-    aim_steady: crate::stabilize::AimStabilizer,
+    aim_steady: crate::input::stabilize::AimStabilizer,
     /// The headset's battery, beside the clocks, and when to read it next.
-    pub battery: Option<crate::battery::Battery>,
+    pub battery: Option<crate::platform::battery::Battery>,
     pub battery_due: Instant,
     head_pointer: hands_free::HeadPointer,
-    evdev: Option<crate::evdev::EvdevReader>,
-    injected_km: Vec<crate::evdev::KmEvent>,
+    evdev: Option<crate::input::evdev::EvdevReader>,
+    injected_km: Vec<crate::input::evdev::KmEvent>,
     /// Composes Chinese or Japanese typed on the on-screen keyboard.
-    ime: Option<crate::ime::Ime>,
+    ime: Option<crate::input::ime::Ime>,
     /// One that couldn't start: its keyboard is the English one from then on.
-    ime_failed: Option<crate::ime::Method>,
-    clipboard: crate::clipboard::Clipboard,
+    ime_failed: Option<crate::input::ime::Method>,
+    clipboard: crate::platform::clipboard::Clipboard,
     /// The panel and the text field the last paste goes into.
     pasting: Option<(usize, egui::Id)>,
-    mouse: crate::mouse::MousePointer,
-    km_controls: crate::mouse::KmControls,
-    km_click: crate::mouse::Click,
+    mouse: crate::input::mouse::MousePointer,
+    km_controls: crate::input::mouse::KmControls,
+    km_click: crate::input::mouse::Click,
     /// The head can point, as the panels last heard: with hands-free
     /// navigation, or Point with your head and something to click with.
     head_ui: bool,
@@ -340,7 +340,7 @@ pub struct App {
     last_activity: Instant,
     /// Each hand's ray direction when it last counted as moving.
     activity_aim: [Option<Vec3>; 2],
-    controls: crate::controls::Controls,
+    controls: crate::input::controls::Controls,
     /// Yaw/pitch when a dome drag began.
     drag_start: Option<(f32, f32)>,
     /// A flat screen's yaw and height when a move began.
@@ -370,7 +370,7 @@ pub struct App {
     offsets: crate::settings::PanelOffsets,
     /// The list the open video came from, for next/previous.
     /// Up next.
-    queue: crate::queue::Queue,
+    queue: playback::queue::Queue,
     last_status: Option<PlaybackStatus>,
     /// When the web remote's details were last built.
     remote_details_at: Instant,
@@ -434,7 +434,7 @@ struct PanelDrag {
     start: (f32, f32),
     from: [f32; 2],
     raised: f32,
-    steady: crate::controls::Steady,
+    steady: crate::input::controls::Steady,
 }
 
 /// A flat screen's corner held by a grip: which hand and corner (x and y
@@ -446,7 +446,7 @@ struct ScreenResize {
     corner: Vec2,
     start: (f32, f32),
     from: f32,
-    steady: crate::controls::Steady,
+    steady: crate::input::controls::Steady,
 }
 
 fn panel(px: [u32; 2], width_m: f32, ppp: f32) -> Panel {
@@ -545,7 +545,7 @@ impl App {
         mut handover: Option<Handover>,
     ) -> App {
         crate::i18n::set_language(&settings.interface_language());
-        crate::clock::set_24_hour(settings.clock_24_hour);
+        crate::platform::clock::set_24_hour(settings.clock_24_hour);
         let outdated = mode == Mode::Outdated;
         let remote = handover.as_mut().map(|h| std::mem::take(&mut h.remote));
         let services = Services::new(&settings, library, mode, remote);
@@ -614,7 +614,7 @@ impl App {
             styled_shown: false,
             pointer: Pointer::default(),
             aim_steady: Default::default(),
-            battery: crate::battery::read(),
+            battery: crate::platform::battery::read(),
             battery_due: Instant::now() + BATTERY_EVERY,
             head_pointer: hands_free::HeadPointer::default(),
             evdev: None,
@@ -623,8 +623,8 @@ impl App {
             ime_failed: None,
             clipboard: Default::default(),
             pasting: None,
-            mouse: crate::mouse::MousePointer::default(),
-            km_controls: crate::mouse::KmControls::default(),
+            mouse: crate::input::mouse::MousePointer::default(),
+            km_controls: crate::input::mouse::KmControls::default(),
             km_click: Default::default(),
             head_ui: false,
             playback: None,
@@ -673,7 +673,7 @@ impl App {
             start_check: None,
             update_notice: None,
             already_open: false,
-            mounts: crate::drives::removable_mounts(),
+            mounts: crate::platform::drives::removable_mounts(),
             // In the past, so the first check (and mount) runs at once.
             mounts_checked: Instant::now()
                 .checked_sub(Duration::from_secs(60))
@@ -733,14 +733,14 @@ impl App {
     /// (called in `run_xr`, left off in unit tests and `--preview` so host
     /// typing never leaks into scripted runs).
     pub fn enable_evdev(&mut self) {
-        let reader = crate::evdev::EvdevReader::new();
+        let reader = crate::input::evdev::EvdevReader::new();
         self.ui.km_status = reader.status();
         self.evdev = Some(reader);
     }
 
     /// Queues a synthetic keyboard, mouse or gamepad event (for `--preview`
     /// and tests).
-    pub fn push_km(&mut self, event: crate::evdev::KmEvent) {
+    pub fn push_km(&mut self, event: crate::input::evdev::KmEvent) {
         self.injected_km.push(event);
     }
 
@@ -874,7 +874,7 @@ impl App {
             self.apply_ui_scale();
         }
         if self.settings.clock_24_hour != self.saved.clock_24_hour {
-            crate::clock::set_24_hour(self.settings.clock_24_hour);
+            crate::platform::clock::set_24_hour(self.settings.clock_24_hour);
         }
         if self.settings.language != self.saved.language {
             crate::i18n::set_language(&self.settings.interface_language());
@@ -997,7 +997,7 @@ impl App {
             C::Next => Action::StepQueue(1),
             C::SelectAudio { stream } => Action::SelectAudio(stream),
             C::SelectSubtitles { track } => {
-                use crate::subtitles::Pick;
+                use crate::playback::subtitles::Pick;
                 Action::SelectSubtitles(match track {
                     None => Pick::Off,
                     Some(fp_core::SubtitleTrack::Stream(i)) => Pick::Stream(i),

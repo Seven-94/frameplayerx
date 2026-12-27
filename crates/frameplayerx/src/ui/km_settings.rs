@@ -5,7 +5,7 @@
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind};
 use super::{View, icons};
-use crate::km_bindings::{
+use crate::input::km_bindings::{
     DEFAULT_POINTER_SPEED, KeyAction, KeyboardMouseSettings, MAX_BINDS_PER_ACTION,
     POINTER_SPEED_RANGE, Section, WheelAction,
 };

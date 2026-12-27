@@ -13,79 +13,38 @@
 #[macro_use]
 mod i18n;
 mod app;
-mod audio_outputs;
-mod audio_track;
-mod battery;
-mod bindings;
-mod card_clip;
-#[cfg_attr(windows, path = "win/clipboard.rs")]
-mod clipboard;
-mod clock;
-mod controls;
 mod crash;
-#[cfg(target_os = "linux")]
-mod dbus;
-mod downloads;
-mod drives;
-mod evdev;
-mod file_tracks;
-mod folder_playback;
-mod follow;
-mod gamepad;
-mod gaze;
-mod hands_free;
-#[cfg(test)]
-mod hls_tests;
-mod image_cache;
-mod ime;
+mod headless;
+mod input;
 mod jobs;
-mod km_bindings;
-mod libraries;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-mod linux;
 mod logger;
-mod loop_part;
-mod mouse;
-mod offline_plays;
-#[cfg(target_arch = "x86_64")]
-mod pc;
 mod perf;
 mod pin;
+mod platform;
 mod playback;
-mod preview;
-mod prober;
 mod profiles;
-mod queue;
-mod running;
-mod seektest;
 mod services;
 mod settings;
-mod shuffle;
-mod skips;
-mod stabilize;
-mod styled_subtitles;
-mod subtitles;
-mod trickplay;
 mod ui;
-mod watch;
 mod whats_new;
-#[cfg(windows)]
-mod win;
 mod world;
 
 use app::{App, FrameInput, LayerDraw};
 use fp_render::{Gpu, Renderer};
 use fp_xr::{QuadSubmit, SessionEvent, XrContext, XrSession};
+use headless::{preview, seektest};
+use input::gaze;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use linux::chips;
+use platform::linux::chips;
 #[cfg(target_arch = "x86_64")]
-use pc::{launcher, window};
+use platform::pc::{launcher, window};
+use platform::running;
+#[cfg(windows)]
+use platform::win::chips;
 use settings::Settings;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-#[cfg(windows)]
-use win::chips;
 
 type Error = Box<dyn std::error::Error>;
 
@@ -606,7 +565,7 @@ const RESTARTED: &str = "FRAMEPLAYERX_RESTARTED";
 /// it has to have a headset first: only then does its compositor run.
 #[cfg(all(target_arch = "x86_64", not(windows)))]
 fn may_ask_steamvr() -> bool {
-    !fp_core::on_a_pc() || linux::is_running("vrcompositor")
+    !fp_core::on_a_pc() || platform::linux::is_running("vrcompositor")
 }
 
 /// Windows' library looks for a running SteamVR itself, and the headset's is
@@ -628,9 +587,9 @@ fn wait_for_headset(seen: &mut Option<Instant>, start: impl FnOnce() -> bool) ->
         return false;
     }
     #[cfg(windows)]
-    let running = win::system::is_running("vrserver.exe");
+    let running = platform::win::system::is_running("vrserver.exe");
     #[cfg(not(windows))]
-    let running = linux::is_running("vrserver");
+    let running = platform::linux::is_running("vrserver");
     if running {
         window::show(window::Doing::Waiting);
         *seen = Some(Instant::now());
