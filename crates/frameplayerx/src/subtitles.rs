@@ -188,7 +188,7 @@ pub fn saved(pick: Pick, files: &[SubtitleFile]) -> Option<PickedSubtitles> {
 }
 
 /// A saved pick again, while what it names is still there.
-fn restored(saved: &PickedSubtitles, info: &MediaInfo, files: &[SubtitleFile]) -> Option<Pick> {
+pub fn restored(saved: &PickedSubtitles, info: &MediaInfo, files: &[SubtitleFile]) -> Option<Pick> {
     match saved {
         PickedSubtitles::Off => Some(Pick::Off),
         PickedSubtitles::Stream(i) => info

@@ -318,8 +318,6 @@ pub enum Action {
     SavePreset,
     /// Sets this preset's adjustments on the playing video.
     ApplyPreset(usize),
-    AddKeyframe,
-    ClearKeyframes,
     AddBookmark,
     /// Removes the viewer's bookmark at this index in the playback's markers.
     RemoveBookmark(usize),

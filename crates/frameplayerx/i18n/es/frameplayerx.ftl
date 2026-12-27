@@ -452,6 +452,7 @@ adjust-height-desc = Súbete o bájate en la escena.
 adjust-screen-height-desc = Sube o baja la pantalla.
 adjust-position-hint = O mantén un agarre y el gatillo y arrastra la imagen; pulsa el joystick para deshacer. Agarre derecho y joystick arriba / abajo cambia tu altura.
 adjust-position-hint-flat = O agarra la imagen y mueve la mano para llevar la pantalla a tu alrededor y recto hacia arriba o abajo, o pulsa también el gatillo para girarla; agarra una esquina para agrandarla o reducirla. Mientras la sujetas, el joystick la aleja o la acerca. Pulsa el joystick para deshacer.
+adjust-position-hint-cinema = O mantén un agarre y el gatillo y arrastra para girar todo el cine; pulsa el joystick para deshacer. Agarre izquierdo y joystick arriba / abajo te acerca o te aleja, o cambia el tamaño de la pantalla.
 adjust-comfort-focus = Enfoque cómodo
 adjust-comfort-focus-desc = Mantiene entero lo que miras cuando inclinas la cabeza o te tumbas, y suaviza su profundidad cuando está cerca.
 adjust-depth = Profundidad
@@ -478,7 +479,6 @@ adjust-sharpen = Nitidez
 adjust-save = Guardar para este vídeo
 adjust-keep = Mantener en esta sesión
 adjust-reset = Restablecer
-adjust-keyframe = Fotograma clave
 adjust-mask-needs-sbs = Solo los vídeos lado a lado pueden llevar máscara: elige un formato lado a lado.
 adjust-mask-desc = Para vídeos con una máscara transparente integrada. Activado por sí solo en archivos _alpha.
 adjust-mask = Usar la máscara del vídeo
@@ -574,11 +574,6 @@ lens-top-across = Arriba, horizontal
 lens-top-up = Arriba, vertical
 lens-bottom-across = Abajo, horizontal
 lens-bottom-up = Abajo, vertical
-adjust-clear-keyframes =
-    { $count ->
-        [one] Borrar { $count } fotograma clave
-       *[other] Borrar { $count } fotogramas clave
-    }
 key-green-screen = Pantalla verde
 key-blue-screen = Pantalla azul
 key-magenta = Magenta
@@ -987,6 +982,9 @@ action-short-next = Siguiente
 action-short-previous-chapter = Cap. ant.
 action-short-subtitles = Subtítulos
 action-short-next-audio = Sig. audio
+action-short-tracks-panel = Audio/subtítulos
+action-short-speed-down = Más lento
+action-short-speed-up = Más rápido
 toast-minus-minute = −1 min
 toast-plus-minute = +1 min
 action-short-reset = Vista inicial
@@ -994,6 +992,7 @@ action-short-show-hide = Interfaz
 action-short-adjust = Ajustar
 action-short-next-preset = Predefinido
 action-short-room = Habitación
+action-short-follow = Seguir
 action-seek = Avance
 action-frames = Fotograma a fotograma
 action-tilt = Inclinar la imagen

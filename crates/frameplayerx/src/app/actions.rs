@@ -161,11 +161,10 @@ impl App {
             }
             Action::ResetView => self.edit_view(|p, s| {
                 p.settings = s.new_video_view();
-                p.keyframes = Default::default();
             }),
             Action::SavePreset => {
                 if let Some(p) = &self.playback {
-                    let (view, format) = p.preset_parts();
+                    let (view, format) = p.preset_parts(&self.settings);
                     if let Some(name) = self.settings.add_preset(view, format) {
                         self.ui.toast(tr!("toast-preset-saved", name = name));
                     }
@@ -174,10 +173,6 @@ impl App {
             Action::ApplyPreset(i) => {
                 self.apply_preset(i);
             }
-            Action::AddKeyframe => self.edit_view(|p, _| {
-                p.keyframes.insert(p.player.position(), p.settings);
-            }),
-            Action::ClearKeyframes => self.edit_view(|p, _| p.keyframes = Default::default()),
             Action::AddBookmark => self.add_bookmark(),
             Action::RemoveBookmark(i) => self.remove_bookmark(i),
             Action::LoopPart(mark) => {
@@ -193,6 +188,18 @@ impl App {
             Action::SelectVideo(i) => self.play_video_track(i),
             Action::SelectAudio(i) => {
                 if let Some(p) = &mut self.playback {
+                    if p.server_tracks() {
+                        let track = p
+                            .source_tracks
+                            .iter()
+                            .find(|t| !t.subtitle && t.index == Some(i))
+                            .filter(|t| !p.hears(t))
+                            .map(|t| t.id.clone());
+                        if track.is_some() {
+                            self.play_source_track(track, None);
+                        }
+                        return;
+                    }
                     if p.file_tracks.is_some() {
                         if p.audio_playing() == Some(i) {
                             return;
@@ -557,7 +564,7 @@ impl App {
                 ..p.request.clone()
             }
         };
-        self.open_request(req);
+        self.reopen_as(req);
     }
 
     fn check_delete(&mut self, source_id: Option<String>, location: String) {
@@ -665,9 +672,7 @@ impl App {
     /// Sets the preset after the one the playing video matches, and names it.
     pub(super) fn next_preset(&mut self) {
         let Some(p) = &self.playback else { return };
-        let next = self
-            .settings
-            .next_preset(p.matching_preset(&self.settings.presets));
+        let next = self.settings.next_preset(p.matching_preset(&self.settings));
         match next.and_then(|i| self.apply_preset(i)) {
             Some(name) => self.ui.toast(tr!("toast-preset", name = name)),
             None => self.ui.toast(tr!("toast-no-presets")),

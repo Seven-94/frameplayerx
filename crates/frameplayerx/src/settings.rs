@@ -683,6 +683,59 @@ impl Settings {
         }
     }
 
+    /// `view` with a value of its own wherever it follows Settings, the one
+    /// it has now: how a preset keeps a video's look and sound, whatever is
+    /// changed in Settings later. The chroma key and comfort focus go on
+    /// following, as a video that has its own says so.
+    pub fn settled(&self, view: &ViewSettings) -> ViewSettings {
+        let view = view.with_global_key(&self.default_view);
+        let (environment, background) = match view.environment {
+            BackgroundEnvironment::UseGlobal => (self.environment(), self.default_view.background),
+            own => (own, view.background),
+        };
+        let start = crate::playback::room_for(environment)
+            .filter(|room| room.distances().is_some())
+            .map(|room| room.distance(None));
+        let glow = &self.screen_glow;
+        let sound = self.sound.of(&view);
+        let colour = view.subtitle_colour.or(self.default_view.subtitle_colour);
+        ViewSettings {
+            environment,
+            background,
+            cinema_row: Some(view.cinema_row.unwrap_or(self.cinema_row())),
+            cinema_curvature: Some(view.cinema_curvature.unwrap_or(self.cinema_curvature())),
+            screen_size: Some(view.screen_size.unwrap_or(self.screen_size())),
+            seat_distance: view.seat_distance.or(self.seat_distance()).or(start),
+            subtitle_colour: Some(colour.unwrap_or(fp_core::view::SUBTITLE_COLOUR)),
+            screen_glow: Some(view.screen_glow.unwrap_or(glow.on)),
+            glow_brightness: Some(view.glow_brightness.unwrap_or(glow.brightness)),
+            glow_spread: Some(view.glow_spread.unwrap_or(glow.spread)),
+            clearer_dialogue: Some(sound.clearer_dialogue),
+            softer_loud_scenes: Some(sound.softer_loud_scenes),
+            virtual_surround: Some(sound.virtual_surround),
+            cinema_speakers: Some(sound.cinema_speakers),
+            bass: Some(sound.bass),
+            ..view
+        }
+    }
+
+    /// The preset a video showing `current` has everything of, its picked
+    /// format being `picked`. One given to it comes before one that only
+    /// looks the same, so that going to the next preset gets past both.
+    pub fn matching_preset(
+        &self,
+        current: &ViewSettings,
+        picked: Option<fp_core::format::VideoFormat>,
+        flat: bool,
+    ) -> Option<usize> {
+        let matching = |shown: &dyn Fn(&ViewSettings) -> ViewSettings| {
+            self.presets
+                .iter()
+                .position(|p| p.matches(current, picked, flat, shown))
+        };
+        matching(&|view| *view).or_else(|| matching(&|view| self.settled(view)))
+    }
+
     /// The open profile's settings.
     pub fn path() -> PathBuf {
         fp_core::dirs::own_config_dir().join("settings.json")
@@ -1385,6 +1438,58 @@ mod tests {
         std::fs::write(&path, "garbage").unwrap();
         assert_eq!(Settings::load(&path).volume, 1.0);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_preset_keeps_what_its_video_followed_settings_for() {
+        use BackgroundEnvironment::{Aurora, Classic};
+        let mut s = Settings {
+            default_view: ViewSettings {
+                environment: Classic,
+                cinema_row: Some(4),
+                ..Default::default()
+            },
+            ..Settings::default()
+        };
+        s.screen_glow.on = false;
+        // The video follows Settings in everything but its brightness.
+        let video = ViewSettings {
+            brightness: 0.2,
+            ..Default::default()
+        };
+        let name = s.add_preset(s.settled(&video), None);
+        assert!(name.is_some());
+        assert_eq!(
+            s.matching_preset(&video, None, true),
+            Some(0),
+            "the video it was saved from has all of it"
+        );
+
+        s.default_view.environment = Aurora;
+        s.default_view.cinema_row = Some(1);
+        s.screen_glow.on = true;
+        assert_eq!(s.matching_preset(&video, None, true), None);
+        let other = s.presets[0].view_for(&ViewSettings::default(), true);
+        assert_eq!((other.environment, other.cinema_row), (Classic, Some(4)));
+        assert_eq!((other.screen_glow, other.brightness), (Some(false), 0.2));
+        assert_eq!(s.matching_preset(&other, None, true), Some(0));
+        let seen = s.settled(&other);
+        assert_eq!(s.settled(&seen), seen, "nothing left to follow");
+    }
+
+    #[test]
+    fn the_next_preset_gets_past_two_that_look_the_same() {
+        let mut s = Settings::default();
+        let follows = ViewSettings::default();
+        let own = s.settled(&follows);
+        assert_ne!(follows, own);
+        for view in [follows, own] {
+            s.add_preset(view, None);
+        }
+        for i in [0, 1] {
+            let view = s.presets[i].view;
+            assert_eq!(s.matching_preset(&view, None, true), Some(i));
+        }
     }
 
     #[test]

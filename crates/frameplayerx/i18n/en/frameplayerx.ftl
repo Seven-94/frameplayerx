@@ -608,6 +608,7 @@ adjust-height-desc = Raise or lower yourself in the scene.
 adjust-screen-height-desc = Raise or lower the screen.
 adjust-position-hint = Or hold a grip and the trigger and drag the picture; press the thumbstick to undo. Right grip and thumbstick up / down changes your height.
 adjust-position-hint-flat = Or grip the picture and move your hand to move the screen round you and straight up or down, or pull the trigger too to swing it; grip a corner to make it bigger or smaller. While you hold it, the thumbstick pushes it away or brings it closer. Press the thumbstick to undo.
+adjust-position-hint-cinema = Or hold a grip and the trigger and drag to turn the whole cinema; press the thumbstick to undo. Left grip and thumbstick up / down moves you nearer or farther, or changes the screen size.
 adjust-comfort-focus = Comfort focus
 adjust-comfort-focus-desc = Keeps what you look at in one piece when you tilt your head or lie down, and softens its depth when it's close.
 adjust-depth = Depth
@@ -637,8 +638,6 @@ adjust-sharpen = Sharpen
 adjust-save = Save for this video
 adjust-keep = Keep for this session
 adjust-reset = Reset
-# A tooltip: keeps this view at this moment of the video.
-adjust-keyframe = Keyframe
 adjust-mask-needs-sbs = Only side-by-side videos can carry a mask: set the format to a side-by-side one.
 adjust-mask-desc = For videos with a built-in see-through mask. On by itself for _alpha files.
 adjust-mask = Use the video's mask
@@ -778,10 +777,6 @@ lens-top-across = Top, across
 lens-top-up = Top, up
 lens-bottom-across = Bottom, across
 lens-bottom-up = Bottom, up
-adjust-clear-keyframes = { $count ->
-    [one] Clear { $count } keyframe
-   *[other] Clear { $count } keyframes
-}
 # Short: a chip.
 key-green-screen = Green screen
 # Short: a chip.
@@ -1370,6 +1365,12 @@ action-short-previous-chapter = Prev. chapter
 action-short-subtitles = Subtitles
 # Very short: a label beside the controller picture.
 action-short-next-audio = Next audio
+# Very short: a label beside the controller picture. The panel of audio and subtitle tracks.
+action-short-tracks-panel = Audio/subtitles
+# Very short: a label beside the controller picture. Slower playback.
+action-short-speed-down = Slower
+# Very short: a label beside the controller picture. Faster playback.
+action-short-speed-up = Faster
 # Very short: one minute back.
 toast-minus-minute = −1 min
 # Very short: one minute ahead.
@@ -1383,6 +1384,8 @@ action-short-adjust = Adjust
 action-short-next-preset = Next preset
 # Very short: a label beside the controller picture.
 action-short-room = Room
+# Very short: a label beside the controller picture. Screen follows you.
+action-short-follow = Follow
 # What a thumbstick direction does.
 action-seek = Seek
 action-frames = Frame by frame

@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "A preset now keeps everything the video shows when you save it, such as the Classic cinema and your row, the sound and the subtitle colour, even where the video was following Settings. Save a preset again if it didn't bring its cinema.",
+  "de": "Eine Voreinstellung behält jetzt alles, was das Video beim Speichern zeigt, zum Beispiel das Kino Classic und Ihre Reihe, den Ton und die Untertitelfarbe, auch wo das Video den Einstellungen folgte. Speichern Sie eine Voreinstellung neu, wenn sie ihr Kino nicht mitgebracht hat.",
+  "es": "Un predefinido conserva ahora todo lo que muestra el vídeo al guardarlo, como el cine Classic y tu fila, el sonido y el color de los subtítulos, incluso donde el vídeo seguía los ajustes. Vuelve a guardar un predefinido si no traía su cine.",
+  "fr": "Un préréglage garde désormais tout ce que la vidéo montre quand vous l’enregistrez, comme le cinéma Classic et votre rang, le son et la couleur des sous-titres, même là où la vidéo suivait les paramètres. Enregistrez à nouveau un préréglage s’il n’apportait pas son cinéma.",
+  "pl": "Preset zachowuje teraz wszystko, co film pokazuje w chwili zapisu, na przykład kino Classic i twój rząd, dźwięk i kolor napisów, także tam, gdzie film korzystał z ustawień. Zapisz preset ponownie, jeśli nie przywracał swojego kina.",
+  "ja": "プリセットが、保存したときに映像で見えているものをすべて残すようになりました。Classic の映画館と座席の列、音声、字幕の色など、映像が設定に従っていた部分も含みます。映画館が反映されなかったプリセットは、もう一度保存してください。",
+  "zh-CN": "预设现在会保留保存时视频呈现的一切，例如 Classic 影厅和你的座位排、声音和字幕颜色，即使视频当时是跟随设置的。如果某个预设没有带上影厅，请重新保存一次。",
+  "zh-TW": "預設集現在會保留儲存時影片呈現的一切，例如 Classic 影廳與您的座位排、聲音和字幕顏色，即使影片當時是跟隨設定。如果某個預設集沒有帶上影廳，請重新儲存一次。"
+}

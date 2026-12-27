@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use fp_core::format::{DetectedFormat, Evidence, detect_from_name};
 use fp_core::source::{Entry, EntryKind};
-use fp_core::view::Keyframes;
 use fp_core::{VideoFormat, ViewSettings};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_iter};
@@ -59,7 +58,8 @@ fn partly_watched_sql() -> String {
 }
 
 /// SQL true for videos never played that carry nothing the user set, of a
-/// media table aliased `m`.
+/// media table aliased `m`. `keyframes` is what versions before 1.0 saved to
+/// change adjustments along a video: unused, but still the user's.
 pub(crate) const NOTHING_KEPT: &str = "(m.last_played IS NULL AND m.favorite = 0 AND m.rating = 0
     AND m.user_format IS NULL AND m.view_settings IS NULL
     AND COALESCE(json_array_length(m.keyframes, '$.frames'), 0) = 0
@@ -1285,18 +1285,6 @@ impl Library {
         })
     }
 
-    /// Stores keyframed settings for the video's timeline.
-    pub fn set_keyframes(&self, id: MediaId, keyframes: &Keyframes) -> Result<()> {
-        let value = json(keyframes)?;
-        self.with(|c| {
-            let n = c.execute(
-                "UPDATE media SET keyframes = ?2 WHERE id = ?1",
-                params![id.0, value],
-            )?;
-            affected(n, id)
-        })
-    }
-
     /// Adds a user bookmark at `time` seconds.
     pub fn add_marker(&self, id: MediaId, time: f64, name: &str) -> Result<MarkerId> {
         let time = finite(time, "marker time")?.max(0.0);
@@ -1469,7 +1457,7 @@ impl Library {
 
     /// Deletes the videos of `source_id` that were never played and carry
     /// nothing the user set (favourite, rating, tags, format, adjustments,
-    /// keyframes, bookmarks, playlists, downloaded subtitles, a download), for a library
+    /// bookmarks, playlists, downloaded subtitles, a download), for a library
     /// whose folder moved. Returns how many were deleted.
     pub fn forget_unwatched(&self, source_id: &str) -> Result<usize> {
         self.in_tx(|c| {
@@ -2096,7 +2084,6 @@ mod tests {
         assert_eq!(r.detected.format.projection, Projection::EQUIRECT_180);
         assert_eq!(r.effective_format(), r.detected);
         assert!(r.tags.is_empty());
-        assert_eq!(r.keyframes, Keyframes::default());
         assert!(!r.probed);
         assert_eq!(lib.get_by_location("/v/Scene_180_LR.mp4").unwrap(), Some(r));
         assert_eq!(lib.get_by_location("/nope").unwrap(), None);
@@ -2136,9 +2123,6 @@ mod tests {
             ..Default::default()
         };
         lib.set_view_settings(id, Some(&vs)).unwrap();
-        let mut kf = Keyframes::default();
-        kf.insert(5.0, vs);
-        lib.set_keyframes(id, &kf).unwrap();
         lib.add_marker(id, 12.0, "good bit").unwrap();
         lib.set_resume_position(id, 33.0).unwrap();
         let tracks = PickedTracks {
@@ -2167,7 +2151,6 @@ mod tests {
         assert_eq!(r.effective_format().evidence, Evidence::User);
         assert_eq!(r.effective_format().format, user);
         assert_eq!(r.view_settings, Some(vs));
-        assert_eq!(r.keyframes, kf);
         assert_eq!(r.resume_position, 33.0);
         assert_eq!(r.tracks, tracks);
         assert_eq!(lib.markers(id).unwrap().len(), 1);

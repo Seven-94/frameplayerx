@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Controller buttons can now make playback slower or faster, open the audio and subtitles panel, and switch Screen follows you. Pick a button for them in Settings › Controller.",
+  "de": "Controller-Tasten können das Video jetzt langsamer oder schneller abspielen, den Bereich für Ton und Untertitel öffnen und „Bildschirm folgt Ihnen“ umschalten. Wählen Sie dafür eine Taste unter Einstellungen › Controller.",
+  "es": "Los botones del mando ya pueden hacer la reproducción más lenta o más rápida, abrir el panel de audio y subtítulos y activar o desactivar «La pantalla te sigue». Elige un botón para ellos en Ajustes › Mando.",
+  "fr": "Les boutons de la manette peuvent désormais ralentir ou accélérer la lecture, ouvrir le panneau du son et des sous-titres et activer ou désactiver « L’écran vous suit ». Choisissez un bouton pour cela dans Paramètres › Manette.",
+  "pl": "Przyciski kontrolera mogą teraz spowolnić lub przyspieszyć odtwarzanie, otworzyć panel dźwięku i napisów oraz przełączyć „Ekran podąża za tobą”. Przycisk dla nich wybierzesz w Ustawieniach › Kontroler.",
+  "ja": "コントローラーのボタンで、再生を遅くしたり速くしたり、音声と字幕のパネルを開いたり、「画面が追従」を切り替えたりできるようになりました。設定 › コントローラーでボタンを選べます。",
+  "zh-CN": "控制器按钮现在可以减慢或加快播放、打开音频和字幕面板，以及切换“屏幕跟随你”。可在“设置 › 控制器”中为它们选择按钮。",
+  "zh-TW": "控制器按鈕現在可以放慢或加快播放、開啟音訊與字幕面板，以及切換「螢幕跟隨您」。可在「設定 › 控制器」中為它們選擇按鈕。"
+}

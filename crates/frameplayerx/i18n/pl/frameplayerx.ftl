@@ -454,6 +454,7 @@ adjust-height-desc = Podnieś lub obniż się w scenie.
 adjust-screen-height-desc = Podnieś lub obniż ekran.
 adjust-position-hint = Możesz też przytrzymać uchwyt i spust i przeciągnąć obraz; naciśnij drążek, aby cofnąć. Prawy uchwyt i drążek w górę / w dół zmienia twoją wysokość.
 adjust-position-hint-flat = Możesz też chwycić obraz uchwytem i poruszyć ręką, aby przesunąć ekran wokół siebie oraz prosto w górę lub w dół, albo pociągnąć także za spust, aby go obrócić; chwyć róg, aby zmienić rozmiar. Gdy trzymasz ekran, drążek go oddala lub przybliża. Naciśnij drążek, aby cofnąć.
+adjust-position-hint-cinema = Możesz też przytrzymać uchwyt i spust i przeciągnąć, aby obrócić całe kino; naciśnij drążek, aby cofnąć. Lewy uchwyt i drążek w górę / w dół przesuwa cię bliżej lub dalej albo zmienia rozmiar ekranu.
 adjust-comfort-focus = Komfortowa ostrość
 adjust-comfort-focus-desc = Sprawia, że to, na co patrzysz, nie rozdwaja się, gdy przechylasz głowę lub leżysz, i łagodzi głębię, gdy jest blisko.
 adjust-depth = Głębia
@@ -480,7 +481,6 @@ adjust-sharpen = Wyostrzenie
 adjust-save = Zapisz dla tego filmu
 adjust-keep = Zachowaj na tę sesję
 adjust-reset = Resetuj
-adjust-keyframe = Klatka kluczowa
 adjust-mask-needs-sbs = Maskę mogą mieć tylko filmy z obrazami obok siebie: ustaw taki format.
 adjust-mask-desc = Dla filmów z wbudowaną maską przezroczystości. Włącza się sama dla plików _alpha.
 adjust-mask = Użyj maski filmu
@@ -576,12 +576,6 @@ lens-top-across = Górne, w poziomie
 lens-top-up = Górne, w pionie
 lens-bottom-across = Dolne, w poziomie
 lens-bottom-up = Dolne, w pionie
-adjust-clear-keyframes = { $count ->
-    [one] Usuń { $count } klatkę kluczową
-    [few] Usuń { $count } klatki kluczowe
-    [many] Usuń { $count } klatek kluczowych
-   *[other] Usuń { $count } klatki kluczowej
-}
 key-green-screen = Zielone tło
 key-blue-screen = Niebieskie tło
 key-magenta = Magenta
@@ -996,6 +990,9 @@ action-short-next = Następny
 action-short-previous-chapter = Poprz. rozdział
 action-short-subtitles = Napisy
 action-short-next-audio = Nast. dźwięk
+action-short-tracks-panel = Dźwięk/napisy
+action-short-speed-down = Wolniej
+action-short-speed-up = Szybciej
 toast-minus-minute = −1 min
 toast-plus-minute = +1 min
 action-short-reset = Resetuj widok
@@ -1003,6 +1000,7 @@ action-short-show-hide = Pokaż/ukryj UI
 action-short-adjust = Dostosuj
 action-short-next-preset = Nast. preset
 action-short-room = Pokój
+action-short-follow = Podążaj
 action-seek = Przewijanie
 action-frames = Klatka po klatce
 action-tilt = Pochyl obraz

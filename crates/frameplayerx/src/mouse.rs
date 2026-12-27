@@ -36,9 +36,6 @@ const CONTROLLER_WAKE_DEG: f32 = 1.5;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum KmCmd {
     Control(Cmd),
-    ToggleTracks,
-    ToggleFollow,
-    StepSpeed(i32),
     /// Scrolls what the dot is on by this many points, up when positive.
     Scroll(f32),
 }
@@ -656,7 +653,7 @@ fn discrete_cmd(action: KeyAction, playing: bool) -> Option<KmCmd> {
         A::Back => KmCmd::Control(Cmd::Back),
         A::Library => KmCmd::Control(Cmd::Menu),
         A::Passthrough => KmCmd::Control(Cmd::TogglePassthrough),
-        A::ScreenFollowsYou => KmCmd::ToggleFollow,
+        A::ScreenFollowsYou => KmCmd::Control(Cmd::ToggleFollow),
         A::Recenter => KmCmd::Control(Cmd::Recenter),
         _ if !playing => return None,
         A::PlayPause => KmCmd::Control(Cmd::TogglePause),
@@ -672,12 +669,12 @@ fn discrete_cmd(action: KeyAction, playing: bool) -> Option<KmCmd> {
         A::NextChapter => KmCmd::Control(Cmd::Chapter(1)),
         A::Bookmark => KmCmd::Control(Cmd::Bookmark),
         A::AddStar => KmCmd::Control(Cmd::AddStar),
-        A::SpeedDown => KmCmd::StepSpeed(-1),
-        A::SpeedUp => KmCmd::StepSpeed(1),
+        A::SpeedDown => KmCmd::Control(Cmd::StepSpeed(-1)),
+        A::SpeedUp => KmCmd::Control(Cmd::StepSpeed(1)),
         A::Mute => KmCmd::Control(Cmd::ToggleMute),
         A::Subtitles => KmCmd::Control(Cmd::ToggleSubtitles),
         A::NextAudio => KmCmd::Control(Cmd::NextAudio),
-        A::TracksPanel => KmCmd::ToggleTracks,
+        A::TracksPanel => KmCmd::Control(Cmd::ToggleTracks),
         A::ShowHideControls => KmCmd::Control(Cmd::ToggleUi),
         A::AdjustPanel => KmCmd::Control(Cmd::ToggleAdjust),
         A::ResetPicture => KmCmd::Control(Cmd::ResetImage),

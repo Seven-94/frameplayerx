@@ -1057,8 +1057,10 @@ held. **Reset to defaults** puts everything back.
 For example, to zoom with the right thumbstick, set its **↑↓ Up / down** to
 Zoom. To click with a bumper, set it to **Click**.
 
-Two actions have no button at first: **Next audio track**, and **Add a star**,
-which rates the video one star higher with each press.
+Some actions have no button at first: **Slower playback** and **Faster
+playback**, **Next audio track**, **Audio and subtitles panel**, **Screen
+follows you**, and **Add a star**, which rates the video one star higher with
+each press.
 
 A few can't be changed: the trigger, moving things with the grip, both grips to
 recenter, and the thumbstick on menus and sliders.
@@ -1453,18 +1455,14 @@ A preset keeps a set of adjustments to use on any video: the format if you
 picked one, and the Position, VR, Picture, Sound and Passthrough tabs. Presets
 are at the top of the adjust panel.
 
-- **New preset** saves what the playing video has. You can keep up to 8.
+- **New preset** saves what the playing video has. Where the video follows
+  Settings, as for its background, the preset keeps what that is now; only the
+  chroma key and comfort focus go on following Settings, unless you changed
+  them for that video. You can keep up to 8.
 - Press a preset to use it, then **Save for this video** to keep it with the
   video.
 - **Edit** renames or deletes presets.
 - The left grip and D-pad left go to the next preset while you watch.
-
-### Keyframes
-
-Keyframes change adjustments along a video. At one moment, set the sliders and
-press **Keyframe** (the timer beside Reset). Do the same at another moment, and
-the picture moves smoothly from one to the other. The button beside it clears
-them.
 
 ## Audio and subtitles
 

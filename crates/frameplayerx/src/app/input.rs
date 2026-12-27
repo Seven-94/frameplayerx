@@ -206,18 +206,6 @@ impl App {
     ) {
         match cmd {
             crate::mouse::KmCmd::Control(c) => self.run_cmd(c, input, buzz),
-            crate::mouse::KmCmd::ToggleTracks => {
-                if self.playback.is_some() {
-                    self.ui.tracks_open = !self.ui.tracks_open;
-                    if self.ui.tracks_open {
-                        self.ui_visible = true;
-                        self.show_browser = false;
-                    }
-                }
-            }
-            crate::mouse::KmCmd::ToggleFollow => {
-                self.apply(Action::ToggleFollow);
-            }
             crate::mouse::KmCmd::Scroll(points) => {
                 if let Some(i) = self.pointer.hovered() {
                     let pointable =
@@ -228,29 +216,6 @@ impl App {
                         modifiers: egui::Modifiers::NONE,
                     });
                 }
-            }
-            crate::mouse::KmCmd::StepSpeed(dir) => {
-                const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
-                let Some(p) = &self.playback else { return };
-                let now = p.player.speed();
-                let next = if dir > 0 {
-                    SPEEDS
-                        .iter()
-                        .copied()
-                        .find(|&s| s > now + 1e-3)
-                        .unwrap_or(SPEEDS[SPEEDS.len() - 1])
-                } else {
-                    SPEEDS
-                        .iter()
-                        .rev()
-                        .copied()
-                        .find(|&s| s < now - 1e-3)
-                        .unwrap_or(SPEEDS[0])
-                };
-                self.apply(Action::SetSpeed(next));
-                let formatted = format!("{next:.2}");
-                let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
-                self.ui.toast(tr!("toast-speed", speed = trimmed));
             }
         }
     }
@@ -464,6 +429,46 @@ impl App {
             Cmd::AddStar => self.add_star(),
             Cmd::ToggleSubtitles => self.toggle_subtitles(),
             Cmd::NextAudio => self.next_audio(),
+            Cmd::ToggleTracks => {
+                if self.playback.is_some() {
+                    self.ui.tracks_open = !self.ui.tracks_open;
+                    if self.ui.tracks_open {
+                        self.ui_visible = true;
+                        self.show_browser = false;
+                    }
+                }
+            }
+            Cmd::StepSpeed(dir) => {
+                const SPEEDS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+                let Some(p) = &self.playback else { return };
+                let now = p.player.speed();
+                let next = if dir > 0 {
+                    SPEEDS
+                        .iter()
+                        .copied()
+                        .find(|&s| s > now + 1e-3)
+                        .unwrap_or(SPEEDS[SPEEDS.len() - 1])
+                } else {
+                    SPEEDS
+                        .iter()
+                        .rev()
+                        .copied()
+                        .find(|&s| s < now - 1e-3)
+                        .unwrap_or(SPEEDS[0])
+                };
+                self.apply(Action::SetSpeed(next));
+                let formatted = format!("{next:.2}");
+                let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
+                self.ui.toast(tr!("toast-speed", speed = trimmed));
+            }
+            Cmd::ToggleFollow => {
+                // The menus have to stay still for a head to point at them.
+                if self.settings.head_points() {
+                    self.ui.toast(tr!("settings-follow-head"));
+                } else {
+                    self.apply(Action::ToggleFollow);
+                }
+            }
             Cmd::ResetImage => {
                 if let Some(p) = &mut self.playback {
                     let d = self.settings.default_view;
@@ -704,24 +709,10 @@ impl App {
     fn toggle_subtitles(&mut self) {
         let Some(p) = &mut self.playback else { return };
         let showing = p.subtitles_showing();
-        let language = self.settings.subtitle_language();
-        let info = p.tracks();
-        let name = fp_sources::urlutil::last_segment(&p.request.location);
-        let Some(pick) = crate::subtitles::toggled(
-            showing,
-            p.last_subtitles,
-            language,
-            info,
-            &p.subtitle_files,
-            &name,
-        ) else {
+        let Some((pick, title)) = p.subtitles_toggled(self.settings.subtitle_language()) else {
             self.ui.toast(tr!("toast-no-subtitles"));
             return;
         };
-        let title = crate::subtitles::rows(language, info, &p.subtitle_files)
-            .into_iter()
-            .find(|r| r.pick == pick)
-            .map(|r| r.title);
         if showing != crate::subtitles::Pick::Off {
             p.last_subtitles = Some(showing);
         }

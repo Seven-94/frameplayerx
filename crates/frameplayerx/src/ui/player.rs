@@ -1648,13 +1648,7 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
         if v.settings.presets.is_empty() {
             v.state.presets_editing = false;
         }
-        presets_row(
-            ui,
-            &v.settings.presets,
-            pb,
-            &mut v.state.presets_editing,
-            v.actions,
-        );
+        presets_row(ui, v.settings, pb, &mut v.state.presets_editing, v.actions);
         let all = tabs();
         let shown = tabs_shown(
             pb.format,
@@ -1778,12 +1772,13 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
 /// video's, and Edit lists them to rename or delete in place of the page.
 fn presets_row(
     ui: &mut egui::Ui,
-    presets: &[fp_core::view::Preset],
+    settings: &crate::settings::Settings,
     pb: &crate::playback::Playback,
     editing: &mut bool,
     actions: &mut Vec<Action>,
 ) {
-    let matching = pb.matching_preset(presets);
+    let presets = &settings.presets;
+    let matching = pb.matching_preset(settings);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
         ui.label(RichText::new(tr!("adjust-presets")).color(theme::TEXT_2));
@@ -2113,17 +2108,17 @@ fn position_tab(
             "°",
             0,
         );
-        r.slider(
-            tr!("adjust-roll"),
-            None,
-            &mut s.roll,
-            -45.0..=45.0,
-            0.0,
-            "°",
-            0,
-        );
-        // A flat screen's size is its width.
+        // A flat screen stays level, and its size is its width.
         if !flat {
+            r.slider(
+                tr!("adjust-roll"),
+                None,
+                &mut s.roll,
+                -45.0..=45.0,
+                0.0,
+                "°",
+                0,
+            );
             r.slider(
                 tr!("adjust-zoom"),
                 None,
@@ -2167,10 +2162,10 @@ fn position_tab(
             );
         }
     });
-    let hint = if flat && !in_cinema {
-        tr!("adjust-position-hint-flat")
-    } else {
-        tr!("adjust-position-hint")
+    let hint = match (in_cinema, flat) {
+        (true, _) => tr!("adjust-position-hint-cinema"),
+        (false, true) => tr!("adjust-position-hint-flat"),
+        (false, false) => tr!("adjust-position-hint"),
     };
     ui.label(RichText::new(hint).color(theme::TEXT_3));
     if flat && !in_cinema {
@@ -2361,7 +2356,6 @@ pub(super) fn picture_tab(ui: &mut egui::Ui, s: &mut ViewSettings, tv: bool) {
     });
 }
 
-/// Save, reset and keyframes, below the page.
 /// Whether the sound playing has more channels than stereo, all of them
 /// speakers': what the player gets, as a server's conversion may have mixed
 /// it down.
@@ -2458,6 +2452,7 @@ pub(super) fn sound_rows(
     );
 }
 
+/// Save and reset, below the page.
 fn adjust_footer(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {
@@ -2485,23 +2480,6 @@ fn adjust_footer(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mu
         .clicked()
         {
             actions.push(Action::ResetView);
-        }
-        if widgets::icon_button(ui, icons::TIMER, 48.0, false)
-            .tip(tr!("adjust-keyframe"))
-            .clicked()
-        {
-            actions.push(Action::AddKeyframe);
-        }
-        if !pb.keyframes.frames.is_empty()
-            && widgets::button(
-                ui,
-                None,
-                &tr!("adjust-clear-keyframes", count = pb.keyframes.frames.len()),
-                Kind::Ghost,
-            )
-            .clicked()
-        {
-            actions.push(Action::ClearKeyframes);
         }
     });
 }
