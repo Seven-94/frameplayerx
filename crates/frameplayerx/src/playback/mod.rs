@@ -2377,6 +2377,15 @@ impl Playback {
         }
     }
 
+    /// What opens it again from where it is.
+    pub fn request_from_here(&self) -> OpenRequest {
+        OpenRequest {
+            start_at: Some(self.player.position()),
+            paused: self.player.is_paused(),
+            ..self.request.clone()
+        }
+    }
+
     /// What it keeps when it opens again: see [`Self::keep`].
     pub fn kept(&self) -> Kept {
         let flat = self.format.projection == format::Projection::Flat;

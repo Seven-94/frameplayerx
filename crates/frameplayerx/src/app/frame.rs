@@ -520,9 +520,13 @@ impl App {
         ) {
             p.set_dot_apart(dot_apart);
         }
-        let opening = self.open_seq;
+        let opening = self.opening.seq();
         let hover = self.paint_panels(renderer, &input, kb_target);
-        self.paint_seek_preview(renderer, &input, hover.filter(|_| opening == self.open_seq));
+        self.paint_seek_preview(
+            renderer,
+            &input,
+            hover.filter(|_| opening == self.opening.seq()),
+        );
         self.hold_head(head, head_hit, input.dt);
         self.perf
             .update(self.playback.as_ref(), &self.settings, renderer, &input);
@@ -825,7 +829,7 @@ impl App {
         }
         // Woken while it opens (Menu, say), the library shows as for any
         // other open.
-        let opening_hidden = self.open_hidden && !self.ui_visible && self.ui.opening.is_some();
+        let opening_hidden = self.opening.hidden && !self.ui_visible && self.ui.opening.is_some();
         let browser = (!playing && !opening_hidden) || (self.ui_visible && self.show_browser);
         self.panels[MAIN].visible = browser;
         // Said where it can be acted on, on the library panel.
@@ -848,7 +852,7 @@ impl App {
             .toast
             .as_ref()
             .is_some_and(|(_, t)| t.elapsed().as_secs_f32() < VIDEO_TOAST_SECS);
-        let slow_open = opening_hidden && self.open_started.elapsed() >= SLOW_OPEN;
+        let slow_open = opening_hidden && self.opening.asked.elapsed() >= SLOW_OPEN;
         self.panels[TOAST].visible =
             (over_video && (live || self.ui.skipping_damaged)) || slow_open;
         self.panels[SKIP].visible =
@@ -1473,7 +1477,7 @@ impl App {
                     .set_listener(listener(sound_room, on_walls, player, at, rot));
             }
             self.subs
-                .show(p, self.open_seq, renderer, input.time, subtitles, &s);
+                .show(p, self.opening.seq(), renderer, input.time, subtitles, &s);
         } else {
             self.subs.hide(renderer);
         }
@@ -1986,7 +1990,7 @@ mod tests {
         };
         let mut app = App::new(settings, Library::open_in_memory().expect("library"));
         app.ui_visible = false;
-        app.open_hidden = true;
+        app.opening.hidden = true;
         app.ui.opening = Some("Next video".into());
         app.update_visibility();
         assert!(!app.panels[MAIN].visible);
@@ -2108,17 +2112,17 @@ mod tests {
         };
         let mut app = App::new(settings, Library::open_in_memory().expect("library"));
         app.ui_visible = false;
-        app.open_hidden = true;
+        app.opening.hidden = true;
         app.ui.opening = Some("Next video".into());
-        app.open_started = Instant::now();
+        app.opening.asked = Instant::now();
         app.update_visibility();
         assert!(!app.panels[TOAST].visible, "a quick open shows nothing");
-        app.open_started = Instant::now() - SLOW_OPEN;
+        app.opening.asked = Instant::now() - SLOW_OPEN;
         app.update_visibility();
         assert!(app.panels[TOAST].visible);
         assert!(!app.panels[MAIN].visible);
         // With the controls up, the library says it instead.
-        app.open_hidden = false;
+        app.opening.hidden = false;
         app.update_visibility();
         assert!(!app.panels[TOAST].visible);
         assert!(app.panels[MAIN].visible);

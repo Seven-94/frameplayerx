@@ -8,6 +8,7 @@ mod downloads;
 mod drives;
 mod frame;
 mod input;
+mod opening;
 mod perf_overlay;
 mod plex;
 mod profiles;
@@ -22,6 +23,7 @@ mod updates;
 
 use drives::Drives;
 use frame::{escape, key};
+use opening::Opening;
 use perf_overlay::PerfOverlay;
 pub use profiles::{Handover, ProfileChange, first_app, make_app, next_app};
 use subtitles::Subtitles;
@@ -191,18 +193,9 @@ const PERF: usize = TOAST;
 /// like a flat screen, rather than tilting back towards your eyes.
 const BELOW_DEG: f32 = 7.0;
 
-/// How long a video may take to open before the app gives up on it. A
-/// server that never sends a frame (a live transcode it can't keep up with)
-/// would otherwise leave "Opening …" up for good.
-const OPEN_TIMEOUT: Duration = Duration::from_secs(45);
 /// How long a video opens with the controls hidden before a toast says so;
 /// a quicker one shows nothing.
 const SLOW_OPEN: Duration = Duration::from_millis(500);
-
-/// How long Free decoder automatically waits to do so again. Steam's browser
-/// stops using the GPU once its GPU process has ended three times, and
-/// forgets one every five minutes (Chromium's `gpu_process_host.cc`).
-const FREE_DECODER_REST: Duration = Duration::from_secs(6 * 60);
 
 /// How often settings that couldn't be saved are tried again.
 const SETTINGS_RETRY: Duration = Duration::from_secs(10);
@@ -293,25 +286,10 @@ pub struct App {
     /// navigation, or Point with your head and something to click with.
     head_ui: bool,
     pub playback: Option<Playback>,
-    open_seq: u64,
-    reopen_tracks: bool,
-    /// `open_seq` of an open to try the hardware decoder again, which says
-    /// so once it plays in hardware.
-    hardware_retry_open: Option<u64>,
-    /// `open_seq` of a reopen after Free decoder: says how it went once
-    /// opened, and doesn't offer Free decoder again if it still fell back.
-    freed_decoder_open: Option<u64>,
-    /// `open_seq` of a reopen, with the part that repeats and the skips
-    /// the video had.
-    reopened: Option<(u64, playback::Kept)>,
+    opening: Opening,
     /// When Steam's browser helpers were last ended.
     decoder_freed_at: Option<Instant>,
     subtitle_search: subtitle_search::Service,
-    /// When the video being opened was asked for.
-    open_started: Instant,
-    /// The video being opened replaces one watched with the controls
-    /// hidden, so they stay hidden.
-    open_hidden: bool,
     cast: cast::Cast,
     /// The headset was off last frame ([`FrameInput::headset_off`]).
     headset_off: bool,
@@ -390,7 +368,7 @@ pub struct App {
 
 /// A held thumbstick moving along the seek bar.
 struct StickScrub {
-    /// The video's `open_seq`.
+    /// The video's [`Opening::seq`].
     open: u64,
     /// Whether the controls, and the library over them, showed before.
     controls: bool,
@@ -578,15 +556,9 @@ impl App {
             km_click: Default::default(),
             head_ui: false,
             playback: None,
-            open_seq: 0,
-            reopen_tracks: false,
-            hardware_retry_open: None,
-            freed_decoder_open: None,
-            reopened: None,
+            opening: Opening::new(),
             decoder_freed_at: None,
             subtitle_search,
-            open_started: Instant::now(),
-            open_hidden: false,
             cast: cast::Cast::default(),
             headset_off: false,
             jobs: Jobs::new(),

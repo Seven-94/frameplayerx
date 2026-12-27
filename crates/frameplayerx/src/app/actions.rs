@@ -648,12 +648,11 @@ impl App {
     pub(super) fn close_playback(&mut self) {
         self.cancel_folder_play_all();
         self.close_subtitle_search();
-        self.reopen_tracks = false;
         if let Some(p) = self.playback.take() {
             self.close_video(p);
         }
         if self.ui.opening.take().is_some() {
-            self.open_seq += 1;
+            self.opening.drop_it();
             self.cast.stop_opening();
         }
         if let Some(h) = self.services.haptics() {

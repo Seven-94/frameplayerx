@@ -739,13 +739,13 @@ impl App {
         }
         if self.stick_scrub.is_none() {
             self.stick_scrub = Some(StickScrub {
-                open: self.open_seq,
+                open: self.opening.seq(),
                 controls: self.ui_visible,
                 browser: self.show_browser,
             });
             self.ui.scrub = Some(p.player.position());
             buzz.push((self.pointer.active, 0.15, 10));
-        } else if self.stick_scrub.as_ref().map(|s| s.open) != Some(self.open_seq) {
+        } else if self.stick_scrub.as_ref().map(|s| s.open) != Some(self.opening.seq()) {
             // Another video began under it: that one plays on.
             self.ui.scrub = None;
             return;
@@ -765,7 +765,7 @@ impl App {
             return;
         };
         let at = self.ui.scrub.take();
-        if s.open == self.open_seq && self.playback.is_some() {
+        if s.open == self.opening.seq() && self.playback.is_some() {
             self.ui_visible = s.controls;
             self.show_browser = s.browser;
             if let Some(at) = at {
