@@ -167,7 +167,7 @@ impl App {
                 self.playback = Some(o.playback);
                 self.perf.new_video();
                 if let Some(p) = &mut self.playback {
-                    p.place_flat(self.offsets.main[0]);
+                    p.place_flat(self.placement.offsets.main[0]);
                     if let Some(kept) = then.kept {
                         p.keep(kept);
                     }

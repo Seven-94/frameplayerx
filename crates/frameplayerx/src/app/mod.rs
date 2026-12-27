@@ -11,6 +11,7 @@ mod diagnostics;
 mod downloads;
 mod drives;
 mod feeds;
+mod flat_screen;
 mod folder_play_all;
 mod frame;
 mod haptics;
@@ -20,11 +21,13 @@ mod locks;
 mod opening;
 mod panels;
 mod perf_overlay;
+mod placement;
 mod plex;
 mod profiles;
 mod quick_connect;
 pub(crate) mod remote;
 mod scans;
+mod scenery;
 mod seek_preview;
 mod settings_sync;
 mod sources;
@@ -39,15 +42,19 @@ use activity::Activity;
 use aiming::Aiming;
 use drives::Drives;
 use feeds::Feeds;
+use flat_screen::FlatScreen;
 use folder_play_all::FolderPlayAll;
+pub use frame::{FrameInput, LayerDraw};
 use frame::{escape, key};
 use input::Gestures;
 use keys_and_mouse::KeysAndMouse;
 use opening::Opening;
 use panels::{ADJUST, BAR, CLOCK, KEYBOARD, MAIN, PERF, Panels, SKIP, TOAST, TRACKS, WAKE};
 use perf_overlay::PerfOverlay;
+use placement::Placement;
 use profiles::Waiting;
 pub use profiles::{Handover, ProfileChange, first_app, make_app, next_app};
+use scenery::Scenery;
 use settings_sync::Applied;
 use subtitles::Subtitles;
 use tasks::Job;
@@ -58,18 +65,10 @@ use crate::jobs::Jobs;
 use crate::platform::battery;
 use crate::playback::{self, OpenRequest, Opened, Playback};
 use crate::services::{Mode, Services};
-use crate::settings::{
-    ADJUST_BESIDE_DEG, BAR_DOWN_DEG, PERF_DISTANCE, SCREEN_HEIGHT_MAX, SCREEN_WIDTH, Settings,
-    UI_SCALES, straight_down,
-};
+use crate::settings::{SCREEN_HEIGHT_MAX, SCREEN_WIDTH, Settings, UI_SCALES};
 use crate::ui::{self, Action, Browse, Screen, SourcePage, SourceView, UiState, View};
-use crate::world::{
-    Panel, Pointer, above_floor, anchor_facing, anchor_from_head, corner_scale, flat_screen_pose,
-    follow, near_corner, on_screen, place, place_around, place_below, player_frame,
-    screen_lift_deg, screen_point, turned_with_picture,
-};
+use crate::world::{Panel, Pointer};
 use fp_core::format::Projection;
-use fp_core::view::BackgroundEnvironment;
 use fp_library::{Library, PlaylistId};
 use fp_media::{PlayerState, VideoFrame};
 use fp_render::{QuadDraw, Renderer, VideoParams};
@@ -79,84 +78,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
-
-/// Per-frame input from the XR session (or the preview simulator).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct FrameInput {
-    /// Seconds since start.
-    pub time: f64,
-    pub dt: f32,
-    pub head: Option<(Vec3, Quat)>,
-    /// The head pose while it is tracked and the session has input focus:
-    /// what hands-free navigation points with.
-    pub head_aim: Option<(Vec3, Quat)>,
-    pub hands: [Hand; 2],
-    pub passthrough_available: bool,
-    /// The compositor can draw panels and rays as quad layers (OpenXR);
-    /// otherwise (the desktop preview) everything is drawn into the eyes.
-    pub layers: bool,
-    /// Render-thread time of the previous frame, ms, and the display's
-    /// refresh rate (OpenXR), for the performance overlay.
-    pub frame_ms: Option<f32>,
-    pub display_hz: Option<f32>,
-    /// The system recentered (the Steam button held) since the last frame.
-    pub recentred: bool,
-    /// True while the OpenXR session does not have focus (e.g. SteamVR
-    /// dashboard open); physical keyboard and mouse events are ignored.
-    pub unfocused: bool,
-    /// The headset was taken off and is still off.
-    pub headset_off: bool,
-    /// The floor's height in the play space, metres, where the runtime
-    /// knows it.
-    pub floor: Option<f32>,
-}
-
-/// A panel or pointer ray for the compositor to draw as its own quad layer,
-/// so it stays put as the head moves.
-#[derive(Clone, Copy, Debug)]
-pub enum LayerDraw {
-    Panel {
-        /// Stable per panel: the layer's swapchain is kept under it.
-        key: u64,
-        panel: fp_render::PanelId,
-        px: [u32; 2],
-        pose: Mat4,
-        size: Vec2,
-    },
-    Ray {
-        /// The active hand's ray is the brighter one.
-        active: bool,
-        pose: (Vec3, Quat),
-        size: Vec2,
-    },
-    /// The pointer's dot, facing out of the panel it is on.
-    Dot { pose: (Vec3, Quat), size: Vec2 },
-}
-
-/// What to draw and do this frame.
-pub struct FrameOutput {
-    pub frame: Option<Arc<VideoFrame>>,
-    pub video: VideoParams,
-    pub quads: Vec<QuadDraw>,
-    /// Drawn on top of the eyes' pictures, in order (see [`LayerDraw`]).
-    pub layers: Vec<LayerDraw>,
-    pub passthrough: bool,
-    /// (hand, amplitude, milliseconds)
-    pub buzz: Vec<(usize, f32, i64)>,
-    pub quit: bool,
-    /// With `quit`: start again.
-    pub restart: bool,
-}
-
-/// How far below where you face the browse panel sits, degrees: what is in
-/// front of you is a little below eye level (the panel's top bar, Quit
-/// among it, is then about level with your eyes). It stands upright there,
-/// like a flat screen, rather than tilting back towards your eyes.
-const BELOW_DEG: f32 = 7.0;
-
-/// How long a video opens with the controls hidden before a toast says so;
-/// a quicker one shows nothing.
-const SLOW_OPEN: Duration = Duration::from_millis(500);
 
 pub struct App {
     pub settings: Settings,
@@ -193,38 +114,14 @@ pub struct App {
     /// What tells the scan of each share being scanned to give up.
     share_scans: HashMap<String, Arc<AtomicBool>>,
     folder_play_all: Option<FolderPlayAll>,
-    anchor: Option<Mat4>,
-    cinema: frame::Cinema,
-    reanchor: bool,
+    placement: Placement,
+    screen: FlatScreen,
+    scenery: Scenery,
     ui_visible: bool,
     show_browser: bool,
     activity: Activity,
     gestures: Gestures,
-    /// A flat screen's corner held by a grip, resizing it.
-    screen_resize: Option<ScreenResize>,
-    /// The bracket to show at a flat screen's corner: its pose, shape,
-    /// corner and whether it is held (see `corner_bracket`).
-    corner_cue: Option<(Mat4, Vec3, Vec2, bool)>,
-    /// The corner the laser was near last frame, to tick as it comes onto one.
-    corner_hover: Option<Vec2>,
-    /// The aurora's floor round a flat screen, which it stays above.
-    floor_shown: Option<f32>,
-    /// Where the aurora's floor is centred and which way its tiles run:
-    /// where you stood and faced at the last recenter, level.
-    surroundings: Option<(Vec3, Quat)>,
-    /// The house lights of the aurora or your room round the open video (see
-    /// `lights_at`).
-    background_lights: f32,
-    /// The flat screen as last drawn (see [`Renderer::screen_shape`]).
-    screen_shape: Option<Vec3>,
-    panel_drag: Option<PanelDrag>,
-    /// Where the adjust panel was placed from when the trigger went down on
-    /// it (see `place_panels`).
-    adjust_hold: Option<Mat4>,
-    /// Where the panels that move sit now (saved when let go).
-    offsets: crate::settings::PanelOffsets,
-    /// The list the open video came from, for next/previous.
-    /// Up next.
+    /// Up next: the list the open video came from, for next/previous.
     queue: playback::queue::Queue,
     published: remote::Published,
     updates: Updates,
@@ -240,34 +137,6 @@ pub struct App {
     /// A profile to open, or "Who's watching?", for the main loop.
     profile_change: Option<ProfileChange>,
     waiting: Waiting,
-}
-
-/// A panel held by a grip: which panel and hand, and where the hand pointed
-/// and the panel was (turn, tilt and height) when this way of moving it
-/// began.
-#[derive(Clone, Copy)]
-struct PanelDrag {
-    panel: usize,
-    hand: usize,
-    /// Tilting it to face you as it goes (grip and trigger) rather than
-    /// moving it straight (the grip alone).
-    tilts: bool,
-    start: (f32, f32),
-    from: [f32; 2],
-    raised: f32,
-    steady: crate::input::controls::Steady,
-}
-
-/// A flat screen's corner held by a grip: which hand and corner (x and y
-/// each 1 or -1), where the hand pointed when it took hold, and the width
-/// the screen had then.
-#[derive(Clone, Copy)]
-struct ScreenResize {
-    hand: usize,
-    corner: Vec2,
-    start: (f32, f32),
-    from: f32,
-    steady: crate::input::controls::Steady,
 }
 
 impl App {
@@ -306,6 +175,7 @@ impl App {
         let skip_thumbs =
             ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone(), 1);
         let subtitle_search = subtitle_search::Service::new();
+        let placement = Placement::new(settings.panel_offsets);
         let mut app = App {
             applied: Applied::new(settings.clone()),
             quick_connect_request: 0,
@@ -339,23 +209,13 @@ impl App {
             jobs: Jobs::new(),
             share_scans: HashMap::new(),
             folder_play_all: None,
-            anchor: None,
-            cinema: frame::Cinema::default(),
-            reanchor: true,
+            placement,
+            screen: FlatScreen::default(),
+            scenery: Scenery::default(),
             ui_visible: true,
             show_browser: true,
             activity: Activity::new(),
             gestures: Gestures::default(),
-            screen_resize: None,
-            corner_cue: None,
-            corner_hover: None,
-            floor_shown: None,
-            surroundings: None,
-            background_lights: 1.0,
-            screen_shape: None,
-            panel_drag: None,
-            adjust_hold: None,
-            offsets: Default::default(),
             queue: Default::default(),
             published: remote::Published::new(),
             updates: Updates::default(),
@@ -368,7 +228,6 @@ impl App {
             profile_change: None,
             waiting: Waiting::default(),
         };
-        app.offsets = app.settings.panel_offsets;
         app.apply_ui_scale();
         if let Some(h) = handover {
             app.take_over(h);

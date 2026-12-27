@@ -45,10 +45,7 @@ impl App {
         let h = input.hands;
         let playing = self.playback.is_some();
         let anchor_rot = anchor.to_scale_rotation_translation().1;
-        let holding = [
-            self.panel_drag.as_ref().map(|d| d.hand),
-            self.screen_resize.as_ref().map(|r| r.hand),
-        ];
+        let holding = [self.placement.held_by(), self.screen.held_by()];
         let cmds = self.gestures.controls.update(
             &h,
             anchor_rot,
@@ -166,79 +163,7 @@ impl App {
                     self.show_browser = false;
                 }
             }
-            Cmd::Zoom(d) => {
-                if let Some(p) = &mut self.playback {
-                    let room = p.cinema_room(&self.settings, input.passthrough_available);
-                    // In a cinema, zooming in moves you a row forward, in a
-                    // room without rows two metres, and in a room of one
-                    // seat makes its screen a size larger: at once, then
-                    // again for each ROW_PULL held.
-                    if let Some(room) = room {
-                        let pull = &mut self.cinema;
-                        if input.time - pull.pulled_at > 0.2 {
-                            pull.row_pull = frame::ROW_PULL.copysign(d);
-                        } else {
-                            pull.row_pull += d;
-                        }
-                        pull.pulled_at = input.time;
-                        if pull.row_pull.abs() < frame::ROW_PULL {
-                            // Not held long enough for the next step.
-                        } else if room.distances().is_some() {
-                            pull.row_pull -= frame::ROW_PULL.copysign(pull.row_pull);
-                            let now = room.distance(p.seat_distance(&self.settings)).round();
-                            let metres = room.distance(Some(now - 2.0_f32.copysign(d)));
-                            // At the nearest or farthest there is nowhere to go.
-                            if metres != now {
-                                p.settings.seat_distance = Some(metres);
-                                p.settings_dirty = true;
-                                self.ui
-                                    .toast(tr!("toast-seat-distance", metres = (metres as u32)));
-                            }
-                        } else if room.rows() < 2 {
-                            pull.row_pull -= frame::ROW_PULL.copysign(pull.row_pull);
-                            let sizes = room.sizes();
-                            let now = p.screen_size(&self.settings).clamp(1, sizes);
-                            let size = if d > 0.0 {
-                                (now + 1).min(sizes)
-                            } else {
-                                now.saturating_sub(1).max(1)
-                            };
-                            // At the smallest or largest there is nowhere to go.
-                            if size != now {
-                                p.settings.screen_size = Some(size);
-                                p.settings_dirty = true;
-                                let name = ui::player::screen_size_name(size, sizes);
-                                self.ui.toast(tr!("toast-screen-size", size = name));
-                            }
-                        } else {
-                            pull.row_pull -= frame::ROW_PULL.copysign(pull.row_pull);
-                            let rows = room.rows();
-                            let now = p.cinema_row(&self.settings).min(rows);
-                            let row = if d > 0.0 {
-                                now.saturating_sub(1).max(1)
-                            } else {
-                                (now + 1).min(rows)
-                            };
-                            // At the front or back row there is nowhere to go.
-                            if row != now {
-                                p.settings.cinema_row = Some(row);
-                                p.settings_dirty = true;
-                                self.ui.toast(tr!("toast-row", row = row));
-                            }
-                        }
-                    // A flat screen's size is its width.
-                    } else if p.format.projection == Projection::Flat {
-                        let width = (p.settings.screen_width * (1.0 + d))
-                            .clamp(*SCREEN_WIDTH.start(), *SCREEN_WIDTH.end());
-                        p.settings_dirty |= width != p.settings.screen_width;
-                        p.settings.screen_width = width;
-                    } else {
-                        let zoom = (p.settings.zoom + d).clamp(0.5, 2.5);
-                        p.settings_dirty |= zoom != p.settings.zoom;
-                        p.settings.zoom = zoom;
-                    }
-                }
-            }
+            Cmd::Zoom(d) => self.zoom(d, input),
             Cmd::Height(d) => {
                 let movable = self.screen_movable();
                 // From where it shows, held up off the floor or not.
@@ -380,10 +305,10 @@ impl App {
             Cmd::Recenter => {
                 // Both grips: the first one in took a corner, and puts it
                 // back.
-                if let Some(r) = self.screen_resize.take()
+                if let Some(width) = self.screen.let_go()
                     && let Some(p) = &mut self.playback
                 {
-                    p.settings.screen_width = r.from;
+                    p.settings.screen_width = width;
                 }
                 self.recenter();
                 buzz.push((0, 0.3, 20));
@@ -416,6 +341,72 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Makes a flat screen wider and a 180°/360° picture larger. In a cinema,
+    /// zooming in moves you a row forward, in a room without rows two metres,
+    /// and in a room of one seat makes its screen a size larger.
+    fn zoom(&mut self, d: f32, input: &FrameInput) {
+        let Some(p) = &mut self.playback else { return };
+        let Some(room) = p.cinema_room(&self.settings, input.passthrough_available) else {
+            // A flat screen's size is its width.
+            let (size, to) = if p.format.projection == Projection::Flat {
+                let width = p.settings.screen_width * (1.0 + d);
+                (
+                    &mut p.settings.screen_width,
+                    width.clamp(*SCREEN_WIDTH.start(), *SCREEN_WIDTH.end()),
+                )
+            } else {
+                let zoom = (p.settings.zoom + d).clamp(0.5, 2.5);
+                (&mut p.settings.zoom, zoom)
+            };
+            p.settings_dirty |= *size != to;
+            *size = to;
+            return;
+        };
+        if !self.scenery.cinema.pull(d, input.time) {
+            return;
+        }
+        // At the nearest or farthest, the smallest or largest, or the front
+        // or back row there is nowhere to go.
+        let toast = if room.distances().is_some() {
+            let now = room.distance(p.seat_distance(&self.settings)).round();
+            let metres = room.distance(Some(now - 2.0_f32.copysign(d)));
+            if metres == now {
+                return;
+            }
+            p.settings.seat_distance = Some(metres);
+            tr!("toast-seat-distance", metres = (metres as u32))
+        } else if room.rows() < 2 {
+            let sizes = room.sizes();
+            let now = p.screen_size(&self.settings).clamp(1, sizes);
+            let size = if d > 0.0 {
+                (now + 1).min(sizes)
+            } else {
+                now.saturating_sub(1).max(1)
+            };
+            if size == now {
+                return;
+            }
+            p.settings.screen_size = Some(size);
+            let name = ui::player::screen_size_name(size, sizes);
+            tr!("toast-screen-size", size = name)
+        } else {
+            let rows = room.rows();
+            let now = p.cinema_row(&self.settings).min(rows);
+            let row = if d > 0.0 {
+                now.saturating_sub(1).max(1)
+            } else {
+                (now + 1).min(rows)
+            };
+            if row == now {
+                return;
+            }
+            p.settings.cinema_row = Some(row);
+            tr!("toast-row", row = row)
+        };
+        p.settings_dirty = true;
+        self.ui.toast(toast);
     }
 
     /// Mutes, or turns the sound back on at the volume before.

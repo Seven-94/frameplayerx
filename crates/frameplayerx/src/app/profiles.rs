@@ -2,6 +2,7 @@
 //! the next app for the profile asked for ([`App::take_profile_change`]):
 //! nothing of one profile's lives on in another's.
 
+use super::placement::Room;
 use super::*;
 use crate::Error;
 use crate::profiles::{self, Profile};
@@ -36,8 +37,7 @@ pub struct Handover {
     updates: Updates,
     /// Where the panels and the surroundings are in the room: they stay
     /// there, rather than coming to where the head points to switch.
-    anchor: Option<Mat4>,
-    surroundings: Option<(Vec3, Quat)>,
+    room: Room,
 }
 
 /// The open profile's app with its `library`, going on from `handover` when
@@ -155,19 +155,14 @@ impl App {
             waiting,
             cast_id: self.cast.id,
             updates: std::mem::take(&mut self.updates),
-            anchor: self.anchor,
-            surroundings: self.surroundings,
+            room: self.placement.room,
         }
     }
 
     /// Goes on with what the app before it handed over, but the remote,
     /// which [`Services::new`] took.
     pub(super) fn take_over(&mut self, h: Handover) {
-        if h.anchor.is_some() {
-            self.anchor = h.anchor;
-            self.surroundings = h.surroundings;
-            self.reanchor = false;
-        }
+        self.placement.stay_in(h.room);
         if let Some(e) = h.evdev {
             self.ui.km_status = e.status();
             self.km.reader = Some(e);
@@ -572,11 +567,15 @@ mod tests {
     fn the_panels_stay_where_they_were_on_a_switch() {
         let mut app = App::new(Settings::default(), Library::open_in_memory().unwrap());
         let placed = Mat4::from_translation(Vec3::new(0.5, 1.6, -0.2));
-        app.anchor = Some(placed);
-        app.surroundings = Some((Vec3::new(0.5, 1.6, -0.2), Quat::IDENTITY));
-        app.reanchor = false;
+        app.placement.stay_in(Room {
+            anchor: Some(placed),
+            surroundings: Some((Vec3::new(0.5, 1.6, -0.2), Quat::IDENTITY)),
+        });
         let next = App::who_is_watching(Settings::default(), Some(app.hand_over())).unwrap();
-        assert_eq!(next.anchor, Some(placed));
-        assert!(!next.reanchor, "not placed again where the head points");
+        assert_eq!(next.placement.room.anchor, Some(placed));
+        assert!(
+            !next.placement.recenter,
+            "not placed again where the head points"
+        );
     }
 }

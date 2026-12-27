@@ -90,7 +90,7 @@ impl App {
             input.head_aim.filter(|_| head_ui),
             &input.hands,
             self.pointer.pressed().is_some()
-                || self.panel_drag.is_some()
+                || self.placement.held_by().is_some()
                 || self.aiming.mouse.is_dragging_panel()
                 || mouse_points,
             input.dt,
@@ -116,7 +116,7 @@ impl App {
         buzz: &mut Vec<(usize, f32, i64)>,
     ) -> Option<(usize, egui::Pos2)> {
         self.pointer.rays_shown = self.panels.any_ui();
-        self.corner_cue = None;
+        self.screen.hide_bracket();
         self.pointer.screen_reach = [None; 2];
         let pressing = self.aiming.head.send_click(&mut self.panels.pointable());
         if let Some(head) = aimed.head {
@@ -179,7 +179,8 @@ impl App {
         }
         let grip_outside =
             self.resize_screen(routed.grip_outside, &input.hands, anchor, input.dt, buzz);
-        let over_ui = routed.over_ui || self.panel_drag.is_some() || self.screen_resize.is_some();
+        let over_ui =
+            routed.over_ui || self.placement.held_by().is_some() || self.screen.held_by().is_some();
         let outside = (routed.click_outside, grip_outside);
         self.controller(input, over_ui, outside, anchor, buzz);
         // A gamepad's stick isn't for what a controller put down points at.

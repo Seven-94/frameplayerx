@@ -2,7 +2,7 @@
 //! what is typed on it gets there.
 
 use super::frame::{escape, key};
-use super::{App, KEYBOARD};
+use super::{ADJUST, App, KEYBOARD, MAIN, TRACKS};
 use crate::input::evdev::us_qwerty_text;
 use crate::input::ime::{Ime, Input, Method, Output};
 use crate::input::km_bindings::{InputBind, KeyCode, Modifiers};
@@ -36,6 +36,20 @@ impl Typing {
 }
 
 impl App {
+    /// The visible panel with a text field in focus.
+    pub(super) fn keyboard_target(&self) -> Option<usize> {
+        [MAIN, ADJUST, TRACKS]
+            .into_iter()
+            .find(|&i| self.panels[i].visible && self.panels[i].wants_keyboard())
+    }
+
+    /// The floating keyboard shows under a text field being typed in, unless
+    /// a keyboard with letter keys is connected to type with and Show
+    /// keyboard, in its place, wasn't pressed.
+    pub(super) fn floating_keyboard_wanted(&self) -> bool {
+        self.keyboard_target().is_some() && (!self.ui.km_status.keyboard || self.ui.keyboard_anyway)
+    }
+
     /// The keyboard set, and the one that shows for the field typed in on
     /// `target`: the English one when switched to, or when the field takes
     /// plain letters and the set one composes characters.
