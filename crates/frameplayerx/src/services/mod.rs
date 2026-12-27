@@ -54,36 +54,60 @@ fn delete_error(e: &fp_sources::Error) -> String {
     }
 }
 
-/// Why a video didn't open, in the words shown for it.
+/// Why a video didn't open; [`crate::errors::open`] puts it in words.
 #[derive(Debug)]
-pub struct OpenError {
-    pub message: String,
-    /// Its file is no longer there: deleted, renamed or moved.
-    pub gone: bool,
+pub enum OpenError {
+    /// No source is set up for where it is.
+    NoSource,
+    /// The card or drive it is on isn't inserted.
+    NotInserted,
+    /// A file on the headset or a drive can't be read.
+    File {
+        path: String,
+        error: std::io::Error,
+        /// It was deleted, renamed or moved.
+        gone: bool,
+    },
+    /// A downloaded subtitle can't be read.
+    Subtitle(std::io::Error),
+    /// Its source can't open it.
+    Source(fp_sources::Error),
+    /// It names no source, and this is what the last one tried said of it.
+    AnySource(fp_sources::Error),
+    /// What its server said, asked to transcode it.
+    Transcode(String),
+    /// The player can't play it.
+    Player(fp_media::Error),
+    /// One of these, of the video called so.
+    Of(String, Box<OpenError>),
 }
 
-impl From<&fp_sources::Error> for OpenError {
-    fn from(e: &fp_sources::Error) -> OpenError {
-        OpenError {
-            message: crate::errors::source(e),
-            gone: matches!(e, fp_sources::Error::NotFound(_)),
+impl OpenError {
+    /// Says what the error is about in front of it.
+    pub fn of(self, name: impl Into<String>) -> OpenError {
+        OpenError::Of(name.into(), Box::new(self))
+    }
+
+    /// The video's file is no longer there: deleted, renamed or moved.
+    pub fn gone(&self) -> bool {
+        match self {
+            OpenError::File { gone, .. } => *gone,
+            OpenError::Source(fp_sources::Error::NotFound(_)) => true,
+            OpenError::Of(_, e) => e.gone(),
+            _ => false,
         }
     }
 }
 
-impl From<String> for OpenError {
-    fn from(message: String) -> OpenError {
-        OpenError {
-            message,
-            gone: false,
-        }
-    }
-}
-
-impl From<&str> for OpenError {
-    fn from(message: &str) -> OpenError {
-        message.to_string().into()
-    }
+/// Reads the file at `path`, known by `location`.
+fn open_file(path: &str, location: &str) -> Result<Arc<dyn ByteSource>, OpenError> {
+    FileSource::open(Path::new(path))
+        .map(|f| Arc::new(f) as Arc<dyn ByteSource>)
+        .map_err(|error| OpenError::File {
+            path: path.to_string(),
+            error,
+            gone: volume::gone(location, None),
+        })
 }
 
 /// What changing the source list did.
@@ -187,21 +211,18 @@ impl Opener {
         source_id: Option<&str>,
         location: &str,
     ) -> Result<Arc<dyn ByteSource>, String> {
-        self.open_video(source_id, location).map_err(|e| e.message)
+        self.open_video(source_id, location)
+            .map_err(|e| crate::errors::open(&e))
     }
 
-    /// [`Self::open_in`], telling a file that is gone from one that can't
-    /// be read.
+    /// [`Self::open_in`], saying why a video can't be opened.
     pub fn open_video(
         &self,
         source_id: Option<&str>,
         location: &str,
     ) -> Result<Arc<dyn ByteSource>, OpenError> {
         if source_id == Some(WEB) && fp_sources::urlutil::is_http_url(location) {
-            return self
-                .http
-                .open_video(location)
-                .map_err(|e| OpenError::from(&e));
+            return self.http.open_video(location).map_err(OpenError::Source);
         }
         if let Some(local) = self.local_copy(location) {
             match self.open_in(None, &local) {
@@ -214,60 +235,48 @@ impl Opener {
                 .subtitles
                 .open(location)
                 .map(|file| Arc::new(file) as Arc<dyn ByteSource>)
-                .map_err(|e| e.to_string().into());
+                .map_err(OpenError::Subtitle);
         }
         if fp_sources::is_source_location(location) {
-            let owner = fp_sources::location_owner(location).ok_or(tr!("open-no-source"))?;
+            let owner = fp_sources::location_owner(location).ok_or(OpenError::NoSource)?;
             if source_id.is_some_and(|s| s != owner) {
-                return Err(tr!("open-no-source").into());
+                return Err(OpenError::NoSource);
             }
             return self
                 .source(&owner)
-                .ok_or(tr!("open-no-source"))?
+                .ok_or(OpenError::NoSource)?
                 .open(location)
-                .map_err(|e| OpenError::from(&e));
+                .map_err(OpenError::Source);
         }
         if location.starts_with(volume::SCHEME) {
-            let path = volume::resolve(location).ok_or(not_inserted())?;
-            return self.open_video(None, &path).map_err(|e| OpenError {
-                gone: volume::gone(location, None),
-                ..e
-            });
+            let path = volume::resolve(location).ok_or(OpenError::NotInserted)?;
+            return open_file(&path, location);
         }
         if is_local_path(location) {
-            let path = Path::new(location);
             if volume::not_inserted(location) {
-                return Err(not_inserted().into());
+                return Err(OpenError::NotInserted);
             }
-            return FileSource::open(path)
-                .map(|f| Arc::new(f) as Arc<dyn ByteSource>)
-                .map_err(|e| OpenError {
-                    message: format!("{location}: {e}"),
-                    gone: volume::gone(location, None),
-                });
+            return open_file(location, location);
         }
         if let Some(path) = location.strip_prefix("file://") {
             return self.open_video(None, path);
         }
         if let Some(src) = source_id.and_then(|id| self.source(id)) {
-            return src.open(location).map_err(|e| OpenError::from(&e));
+            return src.open(location).map_err(OpenError::Source);
         }
         // Try sources whose scheme fits, then plain HTTP.
         let sources: Vec<Arc<dyn Source>> = read(&self.sources).values().cloned().collect();
-        let mut last = tr!("open-no-source").to_string();
+        let mut last = OpenError::NoSource;
         for s in sources {
             match s.open(location) {
                 Ok(b) => return Ok(b),
-                Err(e) => last = crate::errors::source(&e),
+                Err(e) => last = OpenError::AnySource(e),
             }
         }
         if fp_sources::urlutil::is_http_url(location) {
-            return self
-                .http
-                .open_video(location)
-                .map_err(|e| OpenError::from(&e));
+            return self.http.open_video(location).map_err(OpenError::Source);
         }
-        Err(last.into())
+        Err(last)
     }
 
     pub fn open(&self, location: &str) -> Result<Arc<dyn ByteSource>, String> {

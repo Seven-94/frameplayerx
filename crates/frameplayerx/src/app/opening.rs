@@ -3,6 +3,7 @@
 
 use super::{App, Job};
 use crate::playback::{self, Kept, OpenRequest, Opened, Playback};
+use crate::services::OpenError;
 use std::time::{Duration, Instant};
 
 /// How long a video may take to open before the app gives up on it. A
@@ -125,7 +126,7 @@ impl App {
     }
 
     /// A video finished opening; one asked for before the latest is closed.
-    pub(super) fn opened(&mut self, seq: u64, r: Result<Opened, String>) {
+    pub(super) fn opened(&mut self, seq: u64, r: Result<Opened, OpenError>) {
         if let Ok(o) = &r {
             for was in &o.were {
                 self.queue.follow(was, &o.playback.request);
@@ -196,6 +197,7 @@ impl App {
                 self.note_what_plays();
             }
             Err(e) => {
+                let e = crate::errors::open(&e);
                 log::warn!("open failed: {e}");
                 self.cast_opened(false);
                 self.ui.opening.error = Some(e);

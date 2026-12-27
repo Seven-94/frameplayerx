@@ -454,6 +454,12 @@ What a page asks `App` to do is an enum beside its state, such as
 the whole app. The file in `app/` for the same thing carries it out:
 `playlist_action`, in `app/playlists.rs`.
 
+Opening a video is a step for each file in `playback/open/`: the video as its
+source has it and what the library knows of it (`video.rs`), the files beside it
+(`files.rs`), what its server offers (`server.rs`), then the player on the file
+or on a transcode (`start.rs`). A step that fails says so with an `OpenError`,
+and a library row made for the video goes again by itself (`NewRow`).
+
 Beside the folders, `wording.rs` has what the app calls things (times, formats,
 languages) and `errors.rs` what it says went wrong. `input/`,
 `playback/`, `services/` and `platform/` don't use `ui/`, apart from its colours
