@@ -1,6 +1,6 @@
-//! The in-headset interface. Each panel's UI is a function of the app
-//! state; anything that changes more than view-local state is returned as
-//! an [`Action`] for the app to apply.
+//! The in-headset interface. The panels read the app's state and change only
+//! the settings and what a page keeps for itself; anything else is returned
+//! as an [`Action`] for the app to apply.
 
 pub mod catalog;
 pub mod controller_map;
@@ -160,8 +160,13 @@ pub enum Action {
     /// Override the format of the playing video (`None` = detected).
     SetFormat(Option<VideoFormat>),
     SaveView,
+    /// Gives the playing video these adjustments, to be saved with Save.
+    Adjust(Box<fp_core::ViewSettings>),
     /// The Passthrough tab changed this video's chroma key: saved at once.
-    SaveKey,
+    /// `picked`: its colour, by hand.
+    SaveKey {
+        picked: bool,
+    },
     ResetView,
     /// Saves the playing video's adjustments as a new preset.
     SavePreset,
@@ -1424,7 +1429,7 @@ pub struct View<'a> {
     pub settings: &'a mut crate::settings::Settings,
     pub services: &'a crate::services::Services,
     pub thumbs: &'a mut thumbs::Thumbs,
-    pub playback: Option<&'a mut crate::playback::Playback>,
+    pub playback: Option<&'a crate::playback::Playback>,
     pub actions: &'a mut Vec<Action>,
     pub passthrough_available: bool,
     pub devices: &'a [fp_haptics::DeviceStatus],

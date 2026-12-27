@@ -144,8 +144,12 @@ impl App {
                 }
                 self.ui.invalidate();
             }
-            Action::SaveKey => {
+            Action::Adjust(look) => self.edit_view(|p, _| p.settings = *look),
+            Action::SaveKey { picked } => {
                 if let Some(p) = &mut self.playback {
+                    if picked {
+                        p.colour_picked();
+                    }
                     p.key_changed();
                 }
             }
@@ -827,4 +831,36 @@ pub(super) fn media_of(lib: &Library, req: &OpenRequest) -> Option<fp_library::M
         .inspect_err(|err| log::warn!("adding {} to the library: {err}", e.location))
         .ok()
         .map(|o| o.id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::playback::tests::Clip;
+    use fp_library::Library;
+
+    #[test]
+    fn a_changed_key_is_saved_at_once_and_the_other_adjustments_with_save() {
+        let settings = Settings {
+            check_updates: false,
+            ..Default::default()
+        };
+        let mut app = App::new(settings, Library::open_in_memory().expect("library"));
+        let clip = Clip::new("camera_clip.mp4");
+        app.playback = Some(clip.play());
+        let mut look = app.playback.as_ref().unwrap().settings;
+        look.brightness += 0.2;
+        look.chroma_key = true;
+        look.key_own = Some(true);
+        // As the Passthrough tab asks for them.
+        app.apply(Action::Adjust(Box::new(look)));
+        app.apply(Action::SaveKey { picked: false });
+        let pb = app.playback.as_mut().unwrap();
+        assert_eq!(pb.settings, look);
+        assert!(pb.settings_dirty);
+        pb.save_key(&clip.library, true);
+        let saved = clip.saved_view().expect("the key is saved");
+        assert!(saved.chroma_key);
+        assert_ne!(saved.brightness, look.brightness, "waits for Save");
+    }
 }

@@ -769,7 +769,7 @@ fn playback(ui: &mut egui::Ui, v: &mut View) {
 fn video_position(ui: &mut egui::Ui, v: &mut View) {
     note(ui, tr!("settings-video-position-desc"));
     // Here too, so the browse panel can be put back without a video open.
-    let moved = super::player::placement_moved(v.settings, v.playback.as_deref());
+    let moved = super::player::placement_moved(v.settings, v.playback);
     widgets::rows(ui, |r| {
         super::player::placement_row(r, tr!("settings-placement-desc"), moved, v.actions);
     });

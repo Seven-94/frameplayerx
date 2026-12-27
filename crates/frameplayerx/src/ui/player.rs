@@ -255,7 +255,7 @@ pub(crate) fn control_bar(
     egui::CentralPanel::default()
         .frame(frame)
         .show(ctx, |ui| {
-            let pb = v.playback.as_deref_mut()?;
+            let pb = v.playback?;
             title_row(
                 ui,
                 pb,
@@ -680,7 +680,7 @@ fn warning_pill(
 /// or with `remaining` how much is left, which pressing swaps.
 fn seek_row(
     ui: &mut egui::Ui,
-    pb: &mut crate::playback::Playback,
+    pb: &crate::playback::Playback,
     state: &mut super::UiState,
     actions: &mut Vec<Action>,
     remaining: &mut bool,
@@ -771,7 +771,7 @@ fn seconds_to_end(duration: f64, position: f64, speed: f64, looping: bool) -> Op
 /// The time of day, while the video has an end when it ends, and the
 /// battery: a pill on its own panel above the control bar's left end.
 pub fn clock_panel(ctx: &egui::Context, v: &mut View) {
-    let Some(pb) = v.playback.as_deref() else {
+    let Some(pb) = v.playback else {
         return;
     };
     let now = fp_core::time::unix_now();
@@ -1380,7 +1380,7 @@ fn seek_bar(
     ui: &mut egui::Ui,
     width: f32,
     state: &mut super::UiState,
-    pb: &mut crate::playback::Playback,
+    pb: &crate::playback::Playback,
     actions: &mut Vec<Action>,
     picture_shown: bool,
 ) -> Option<SeekHover> {
@@ -1610,7 +1610,7 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
         .outer_margin(widgets::SHADOW_ROOM)
         .inner_margin(egui::Margin::same(22));
     egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
-        let Some(pb) = v.playback.as_deref_mut() else {
+        let Some(pb) = v.playback else {
             return;
         };
         ui.label(
@@ -1654,6 +1654,8 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
             && pb
                 .cinema_room(v.settings, v.passthrough_available)
                 .is_some();
+        // The tabs change a copy of the video's adjustments.
+        let mut look = pb.settings;
         // Save and reset stay at the bottom while the page scrolls.
         let footer = !editing && v.state.adjust_tab < CHAPTERS_TAB;
         let footer_h = if footer { 64.0 } else { 0.0 };
@@ -1667,28 +1669,28 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                     presets_list(ui, &mut v.settings.presets, v.state);
                     return;
                 }
-                let before = pb.settings;
+                let mut asked = Vec::new();
                 match v.state.adjust_tab {
-                    0 => format_tab(ui, pb, v.settings, v.actions),
+                    0 => format_tab(ui, pb, &mut look, v.settings, &mut asked),
                     1 => {
                         let flat = pb.format.projection == Projection::Flat;
                         let moved = placement_moved(v.settings, Some(pb));
                         position_tab(
                             ui,
-                            &mut pb.settings,
+                            &mut look,
                             &v.settings.default_view,
                             flat,
                             moved,
                             in_cinema,
-                            v.actions,
+                            &mut asked,
                         );
                         let rooms = pb.rooms_offered(v.settings, v.passthrough_available);
                         ui.add_space(6.0);
-                        video_background(ui, &mut pb.settings, v.settings, rooms);
+                        video_background(ui, &mut look, v.settings, rooms);
                     }
                     VR_TAB => vr_tab(
                         ui,
-                        &mut pb.settings,
+                        &mut look,
                         Some(&v.settings.default_view),
                         pb.format.can_comfort_focus(),
                     ),
@@ -1698,11 +1700,11 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                             .info()
                             .video_stream()
                             .is_some_and(|v| v.transfer == fp_media::info::Transfer::Sdr);
-                        picture_tab(ui, &mut pb.settings, standard);
+                        picture_tab(ui, &mut look, standard);
                     }
                     SOUND_TAB => {
                         let surround = plays_surround(pb);
-                        sound_tab(ui, &mut pb.settings, &v.settings.sound, surround);
+                        sound_tab(ui, &mut look, &v.settings.sound, surround);
                     }
                     5 => {
                         // Round a flat video only, and for every one, as the
@@ -1723,20 +1725,24 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                         chroma_tab(
                             ui,
                             pb,
+                            &mut look,
                             &v.settings.default_view,
                             v.passthrough_available,
-                            v.actions,
+                            &mut asked,
                         );
                     }
-                    CHAPTERS_TAB => chapters_tab(ui, pb, v.actions),
+                    CHAPTERS_TAB => chapters_tab(ui, pb, &mut asked),
                     _ => haptics_tab(ui, pb.script_count, v.settings, v.devices),
                 }
-                if pb.settings != before {
-                    pb.settings_dirty = true;
+                // First, as what else was asked for may save them.
+                if look != pb.settings {
+                    v.actions.push(Action::Adjust(Box::new(look)));
                 }
+                v.actions.append(&mut asked);
             });
         if footer {
-            adjust_footer(ui, pb, v.actions);
+            let unsaved = pb.settings_dirty || look != pb.settings;
+            adjust_footer(ui, pb, unsaved, v.actions);
         }
     });
 }
@@ -1865,13 +1871,13 @@ fn presets_list(
 /// the presets (which it can add to).
 fn format_tab(
     ui: &mut egui::Ui,
-    pb: &mut crate::playback::Playback,
+    pb: &crate::playback::Playback,
+    s: &mut ViewSettings,
     settings: &mut crate::settings::Settings,
     actions: &mut Vec<Action>,
 ) {
     let fisheye_start = settings.fisheye_start;
     let presets = &mut settings.fisheye_presets;
-    let s = &mut pb.settings;
     let user = pb.evidence == fp_core::format::Evidence::User;
     let blu_ray = pb.player.info().video_stream().is_some_and(|v| v.mvc);
     widgets::section_label(ui, tr!("adjust-format"));
@@ -2427,7 +2433,12 @@ pub(super) fn sound_rows(
 }
 
 /// Save and reset, below the page.
-fn adjust_footer(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
+fn adjust_footer(
+    ui: &mut egui::Ui,
+    pb: &crate::playback::Playback,
+    unsaved: bool,
+    actions: &mut Vec<Action>,
+) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
@@ -2437,7 +2448,7 @@ fn adjust_footer(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mu
             tr!("adjust-keep")
         };
         if ui
-            .add_enabled_ui(pb.settings_dirty, |ui| {
+            .add_enabled_ui(unsaved, |ui| {
                 widgets::button(ui, Some(icons::CHECK), label, Kind::Primary)
             })
             .inner
@@ -2477,14 +2488,14 @@ fn key_colors() -> [(&'static str, [f32; 3]); 3] {
 /// its colour the one found in the video until one is picked.
 fn chroma_tab(
     ui: &mut egui::Ui,
-    pb: &mut crate::playback::Playback,
+    pb: &crate::playback::Playback,
+    s: &mut ViewSettings,
     global: &ViewSettings,
     passthrough_available: bool,
     actions: &mut Vec<Action>,
 ) {
     let found = pb.found_colour();
     let format = pb.format;
-    let s = &mut pb.settings;
     widgets::rows(ui, |r| {
         let mut packed = format.alpha_packed;
         let desc = if packed && format.alpha_pack_scale().is_none() {
@@ -2505,7 +2516,7 @@ fn chroma_tab(
                 &mut s.mask_second,
             )
         {
-            actions.push(Action::SaveKey);
+            actions.push(Action::SaveKey { picked: false });
         }
         let mut own = s.own_key();
         if r.switch(
@@ -2524,7 +2535,7 @@ fn chroma_tab(
                 });
             }
             s.key_own = Some(own);
-            actions.push(Action::SaveKey);
+            actions.push(Action::SaveKey { picked: false });
         }
     });
     let mut shown = s.with_global_key(global);
@@ -2542,10 +2553,9 @@ fn chroma_tab(
     ) {
         s.set_key(&shown);
         s.key_own = Some(true);
-        actions.push(Action::SaveKey);
-        if shown.key_color != colour {
-            pb.colour_picked();
-        }
+        actions.push(Action::SaveKey {
+            picked: shown.key_color != colour,
+        });
     }
 }
 
@@ -3358,7 +3368,7 @@ impl<'a> Choices<'a> {
 /// needs and stands on the panel's bottom edge, under the pill; a click on
 /// the rest of the panel closes it.
 pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
-    let Some(pb) = v.playback.as_deref() else {
+    let Some(pb) = v.playback else {
         return;
     };
     let choices = Choices::new(pb, v.settings.subtitle_language());
@@ -3523,11 +3533,8 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
             v.state.timing_open = None;
         }
     }
-    if style != before_style
-        && let Some(pb) = v.playback.as_deref_mut()
-    {
-        pb.settings = style;
-        pb.settings_dirty = true;
+    if style != before_style && v.playback.is_some() {
+        v.actions.push(Action::Adjust(Box::new(style)));
     }
 }
 

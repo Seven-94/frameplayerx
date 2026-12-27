@@ -1277,7 +1277,7 @@ impl App {
                 settings,
                 services,
                 thumbs: if idx == SKIP { skip_thumbs } else { thumbs },
-                playback: playback.as_mut(),
+                playback: playback.as_ref(),
                 actions: &mut actions,
                 passthrough_available,
                 devices: &devices,

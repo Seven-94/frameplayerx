@@ -2874,7 +2874,7 @@ fn damage_skip_step(seen_jumps: &mut u64, skipping: bool, total_jumps: u64) -> (
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -4006,16 +4006,16 @@ mod tests {
     }
 
     /// A clip of the test data, opened anew each time, and its library.
-    struct Clip {
+    pub(crate) struct Clip {
         location: String,
-        library: Library,
+        pub(crate) library: Library,
         id: MediaId,
         opener: Arc<Opener>,
         reports: Reports,
     }
 
     impl Clip {
-        fn new(file: &str) -> Clip {
+        pub(crate) fn new(file: &str) -> Clip {
             let location = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../fp-media/tests/data")
                 .join(file)
@@ -4032,7 +4032,7 @@ mod tests {
             }
         }
 
-        fn play(&self) -> Playback {
+        pub(crate) fn play(&self) -> Playback {
             let request = OpenRequest {
                 location: self.location.clone(),
                 ..Default::default()
@@ -4050,6 +4050,11 @@ mod tests {
             )
             .unwrap()
             .playback
+        }
+
+        /// The adjustments saved with it.
+        pub(crate) fn saved_view(&self) -> Option<ViewSettings> {
+            self.library.get(self.id).unwrap().unwrap().view_settings
         }
 
         fn detected(&self) -> DetectedFormat {

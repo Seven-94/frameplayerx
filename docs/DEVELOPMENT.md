@@ -438,9 +438,9 @@ goes in `fp-core`, which already has the clock (`time`), writing a file whole
 (`files`) and names in order (`text`).
 
 Beside the folders, `wording.rs` has what the app calls things (times, formats,
-languages) and `errors.rs` what it says went wrong. Only `app/`, `headset/` and
-`headless/` use `ui/`: the rest works without the interface, apart from its
-colours and fonts (`ui/theme.rs`), which the PC window has too.
+languages) and `errors.rs` what it says went wrong. `input/`,
+`playback/`, `services/` and `platform/` don't use `ui/`, apart from its colours
+and fonts (`ui/theme.rs`), which the PC window has too.
 
 ### The loop
 
@@ -448,8 +448,11 @@ One loop owns the OpenXR session and the Vulkan device. Each frame it reads the
 controllers, builds the interface with egui and draws both eyes: the video
 through the projection shader, then the panels as quads in the scene.
 
-- Interface code doesn't change the app's state. It returns `Action`s, which
-  `App::apply` carries out.
+- Interface code only reads the open video and what the services hold. To change
+  them it returns `Action`s, which `App::apply` carries out once every panel is
+  drawn, in the same frame. What it changes in place, as egui's controls do, is
+  the settings, which are saved when they differ, and what a page keeps for
+  itself, such as an open tab.
 - Anything slow (opening a video, browsing a server, scanning folders) runs as
   a background job whose result comes back on a channel, so a frame never waits
   on the network.
