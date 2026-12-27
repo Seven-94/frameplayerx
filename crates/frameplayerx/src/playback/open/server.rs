@@ -4,12 +4,13 @@
 use super::video::Video;
 use crate::playback::request::OpenRequest;
 use fp_library::{PickedSubtitles, PickedTracks};
-use fp_sources::{PlaybackTrack, Source, SourceKind, TranscodeTarget, WatchSession};
+use fp_sources::{PlaybackTrack, Source, TrackChoice, TranscodeTarget, WatchSession};
 use std::sync::Arc;
 
 pub(super) struct Server {
     pub source: Arc<dyn Source>,
-    /// Plex's tracks for the video.
+    /// Its tracks for the video, for one that goes by its own IDs for them
+    /// ([`TrackChoice::ServerIds`]).
     pub tracks: Vec<PlaybackTrack>,
     pub session: Option<WatchSession>,
     /// Tallest first.
@@ -25,9 +26,9 @@ impl Server {
         picked: &PickedTracks,
         req: &mut OpenRequest,
     ) -> Server {
-        let plex = source.kind() == SourceKind::Plex;
+        let by_its_ids = source.track_choice() == TrackChoice::ServerIds;
         let entry = video.as_entry();
-        let tracks = if plex {
+        let tracks = if by_its_ids {
             source.playback_tracks(&entry).unwrap_or_default()
         } else {
             Vec::new()
@@ -38,7 +39,7 @@ impl Server {
             use_saved_source_tracks(req, picked, &tracks);
         }
         let mut session = source.watch_session(&entry);
-        if plex && let Some(session) = &mut session {
+        if by_its_ids && let Some(session) = &mut session {
             session.audio_stream = req.source_audio.clone();
             session.subtitle_stream =
                 Some(req.source_subtitle.clone().unwrap_or_else(|| "0".into()));

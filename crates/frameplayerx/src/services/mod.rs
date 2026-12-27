@@ -302,14 +302,8 @@ impl Opener {
             // Only the headset's own sources name its files: a server that
             // lists one doesn't get it deleted, even once it is removed and
             // no longer says what it was.
-            let elsewhere = source_id.is_some_and(|id| {
-                self.source(id).is_none_or(|s| {
-                    !matches!(
-                        s.kind(),
-                        fp_sources::SourceKind::Local | fp_sources::SourceKind::Library
-                    )
-                })
-            });
+            let elsewhere =
+                source_id.is_some_and(|id| self.source(id).is_none_or(|s| !s.kind().is_local()));
             return if elsewhere {
                 DeleteRoute::None
             } else {
@@ -596,10 +590,7 @@ fn migrate_source_locations(library: &Library, opener: &Opener, configs: &[Sourc
         let Some(source) = opener.source(config.id()) else {
             continue;
         };
-        if matches!(
-            source.kind(),
-            fp_sources::SourceKind::Local | fp_sources::SourceKind::Library
-        ) {
+        if source.kind().is_local() {
             continue;
         }
         match library

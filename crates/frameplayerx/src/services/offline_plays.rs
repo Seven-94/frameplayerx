@@ -4,7 +4,7 @@
 use crate::services::Opener;
 use fp_core::source::{Entry, EntryKind};
 use fp_library::{Library, MediaId, OfflinePlay};
-use fp_sources::{Error, Source, SourceKind, WatchEvent, WatchKind};
+use fp_sources::{Error, Source};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
@@ -76,31 +76,7 @@ fn send(source: &dyn Source, play: &OfflinePlay) -> fp_sources::Result<()> {
     if video.last_played.is_some_and(|at| at > play.at) {
         return Ok(());
     }
-    // Plex doesn't count one that starts and stops near its end; Jellyfin
-    // and Emby do, with when it was played.
-    if play.watched
-        && source.kind() == SourceKind::Plex
-        && let Some(catalog) = source.as_catalog()
-        && let Some(id) = catalog.id_of(&video.location)
-    {
-        return catalog.set_played(&id, true);
-    }
-    // A source that doesn't keep track has nothing to hear.
-    let Some(session) = source.watch_session(&video) else {
-        return Ok(());
-    };
-    for kind in [WatchKind::Start, WatchKind::Stop] {
-        source.report_watch(
-            &session,
-            WatchEvent {
-                kind,
-                position: play.position,
-                paused: false,
-                speed: 1.0,
-            },
-        )?;
-    }
-    Ok(())
+    source.report_offline(&video, play.position, play.watched)
 }
 
 /// Whether asking again would get the same answer: the video is gone, or
@@ -118,7 +94,7 @@ mod tests {
     use super::*;
     use fp_core::sync::lock;
     use fp_library::MediaUpsert;
-    use fp_sources::{Result, WatchSession};
+    use fp_sources::{Result, SourceKind, WatchEvent, WatchKind, WatchSession};
     use std::sync::Mutex;
 
     /// A server that is out of reach until `reachable`.

@@ -163,6 +163,14 @@ impl Source for HttpDirSource {
             .open_original(&self.current_url(&location)?, deadline)
     }
 
+    fn open_to_recognize(
+        &self,
+        video: &Entry,
+        deadline: Instant,
+    ) -> Result<Option<Arc<dyn ByteSource>>> {
+        self.open_original(video, deadline)
+    }
+
     fn picture_request(&self, location: &str) -> Option<(HttpClient, String)> {
         Some((self.client.clone(), self.current_url(location).ok()?))
     }

@@ -406,8 +406,7 @@ impl FeedView {
             }
         };
         self.error = None;
-        // A HereSphere listing is addresses only; the scan follows it.
-        if !cached && self.kind == SourceKind::HereSphere {
+        if !cached && self.kind.lists_bare_scenes() {
             self.scanning = true;
         }
         self.order = lib.scenes.iter().map(|s| s.url.clone()).collect();
@@ -639,14 +638,14 @@ impl FeedView {
     /// Of the group's scenes that need their details read for their studio,
     /// people and tags, how many have them, of how many; `None` once all do.
     fn reading(&self) -> Option<(usize, usize)> {
-        let deovr = self.kind == SourceKind::DeoVr;
+        let listed = !self.kind.lists_bare_scenes();
         let scope = self.scope();
         let pending = scope
             .iter()
             .filter(|u| {
                 self.scenes
                     .get(*u)
-                    .is_some_and(|s| !s.detailed && (s.bare || deovr))
+                    .is_some_and(|s| !s.detailed && (s.bare || listed))
             })
             .count();
         (pending > 0).then(|| (scope.len() - pending, scope.len()))
@@ -662,14 +661,14 @@ impl FeedView {
     /// scan said more), and a DeoVR feed's, whose listing has no tags or
     /// performers.
     fn unfilled(&self) -> Vec<String> {
-        let deovr = self.kind == SourceKind::DeoVr;
+        let listed = !self.kind.lists_bare_scenes();
         self.scope()
             .iter()
             .filter(|u| !self.requested.contains(*u))
             .filter(|u| {
                 self.scenes
                     .get(*u)
-                    .is_some_and(|s| !s.detailed && (s.bare || deovr))
+                    .is_some_and(|s| !s.detailed && (s.bare || listed))
             })
             .cloned()
             .collect()
@@ -877,8 +876,7 @@ pub fn page(
             url,
         });
     }
-    // A DeoVR listing has what a card shows; a HereSphere one, addresses.
-    let on_screen = if f.kind == SourceKind::HereSphere {
+    let on_screen = if f.kind.lists_bare_scenes() {
         picked.on_screen
     } else {
         Vec::new()

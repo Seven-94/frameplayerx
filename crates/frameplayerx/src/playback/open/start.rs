@@ -15,7 +15,7 @@ use fp_core::ByteSource;
 use fp_core::format::StereoLayout;
 use fp_library::{MediaRecord, PickedSubtitles};
 use fp_media::{MediaInfo, Player, PlayerConfig, Timeline, Tracks};
-use fp_sources::{PlaybackTrack, Source, SourceKind, TranscodeTarget, WatchSession};
+use fp_sources::{Error, PlaybackTrack, Source, TrackChoice, TranscodeTarget, WatchSession};
 use std::sync::Arc;
 
 /// What was found out about the video on the way to its player.
@@ -56,11 +56,8 @@ impl Start<'_> {
         let label = &self.video.label;
         let src = match (self.file(), automatic) {
             (Ok(src), _) => src,
-            // Plex knows before it sends anything.
-            (Err(OpenError::Source(e @ fp_sources::Error::Unsupported(_))), Some((server, t)))
-                if server.source.kind() == SourceKind::Plex && server.session.is_some() =>
-            {
-                log::info!("{label}: {e}; asking Plex to transcode");
+            (Err(OpenError::Source(e @ Error::NeedsTranscode(_))), Some((server, t))) => {
+                log::info!("{label}: {e}; asking the server to transcode");
                 return self.transcode_instead(server, t);
             }
             (Err(e), _) => return Err(e),
@@ -143,9 +140,7 @@ impl Start<'_> {
         let mut session = server.session.clone();
         let mut asked = None;
         let mut file_tracks = None;
-        // Plex would save them for its other apps too, so there only picked
-        // tracks are asked for.
-        if server.source.kind() == SourceKind::MediaBrowser
+        if server.source.track_choice() == TrackChoice::FileStreams
             && let Some(session) = &mut session
         {
             let tracks = server.source.playback_tracks(&self.video.as_entry());

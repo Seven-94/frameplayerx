@@ -3,6 +3,8 @@
 //! name an event server). From it they keep resume points, count plays and
 //! mark videos watched.
 
+use crate::{Result, Source};
+use fp_core::source::Entry;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -26,6 +28,19 @@ pub struct PlaybackTrack {
     /// Subtitles that describe sounds too (SDH).
     pub hearing_impaired: bool,
     pub selected: bool,
+}
+
+/// How a server is told which tracks a transcode has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackChoice {
+    /// It isn't: it transcodes nothing, or leaves every track in.
+    None,
+    /// By its own IDs for them ([`PlaybackTrack::id`]). It keeps them for its
+    /// other apps too, so only tracks the viewer picked are named.
+    ServerIds,
+    /// By their places in the file, for this transcode only: those that would
+    /// play from the file.
+    FileStreams,
 }
 
 /// One playback of one video, as its server knows it.
@@ -92,6 +107,30 @@ pub struct WatchEvent {
     pub paused: bool,
     /// Playback rate, 1 at normal speed.
     pub speed: f64,
+}
+
+/// [`Source::report_offline`] for a server that counts a play from its start
+/// and end alone: Jellyfin and Emby do, with when it was played.
+pub(crate) fn report_start_and_stop<S: Source + ?Sized>(
+    source: &S,
+    video: &Entry,
+    position: f64,
+) -> Result<()> {
+    let Some(session) = source.watch_session(video) else {
+        return Ok(());
+    };
+    for kind in [WatchKind::Start, WatchKind::Stop] {
+        source.report_watch(
+            &session,
+            WatchEvent {
+                kind,
+                position,
+                paused: false,
+                speed: 1.0,
+            },
+        )?;
+    }
+    Ok(())
 }
 
 /// 32 hex digits, as Jellyfin's own play session ids, different for every

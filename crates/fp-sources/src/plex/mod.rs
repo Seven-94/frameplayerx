@@ -647,6 +647,10 @@ impl Source for PlexSource {
     }
     fn open_playback(&self, location: &str, session: &WatchSession) -> Result<Arc<dyn ByteSource>> {
         self.open_resource(location, Some(session))
+            .map_err(|e| match e {
+                Error::Unsupported(why) => Error::NeedsTranscode(why),
+                e => e,
+            })
     }
     fn picture_request(&self, location: &str) -> Option<(HttpClient, String)> {
         let location = self.parse_location(location).ok()?;
@@ -679,6 +683,16 @@ impl Source for PlexSource {
     }
     fn report_watch(&self, session: &WatchSession, event: WatchEvent) -> Result<()> {
         self.timeline(session, event)
+    }
+    /// Plex doesn't count a play that starts and stops near its end.
+    fn report_offline(&self, video: &Entry, position: f64, watched: bool) -> Result<()> {
+        match self.id_of(&video.location) {
+            Some(id) if watched => self.set_played(&id, true),
+            _ => crate::watch::report_start_and_stop(self, video, position),
+        }
+    }
+    fn track_choice(&self) -> crate::TrackChoice {
+        crate::TrackChoice::ServerIds
     }
     fn playback_tracks(&self, video: &Entry) -> Result<Vec<crate::PlaybackTrack>> {
         self.source_tracks(video)
