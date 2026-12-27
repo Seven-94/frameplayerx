@@ -580,6 +580,10 @@ Frame's V4L2 decoder, and anything it can't take is decoded in software. The
 projection shader then maps each pixel of each eye onto the video, for the
 video's projection and stereo layout.
 
+- `fp-media/src/v4l2/` is the decoder: what its driver allows and needs in a file
+  for each subject, which build and are tested everywhere, and the device itself
+  in `linux/`. Its `mod.rs` explains the driver.
+
 ### HLS streams
 
 A cast address may be a playlist of small pieces (HLS). `fp-sources/src/hls.rs`
