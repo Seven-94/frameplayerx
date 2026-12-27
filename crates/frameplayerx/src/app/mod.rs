@@ -5,6 +5,7 @@ mod actions;
 mod cast;
 mod diagnostics;
 mod downloads;
+mod drives;
 mod frame;
 mod input;
 mod perf_overlay;
@@ -17,12 +18,15 @@ mod subtitle_search;
 mod subtitles;
 mod tasks;
 mod typing;
+mod updates;
 
+use drives::Drives;
 use frame::{escape, key};
 use perf_overlay::PerfOverlay;
 pub use profiles::{Handover, ProfileChange, first_app, make_app, next_app};
 use subtitles::Subtitles;
 use tasks::Job;
+use updates::Updates;
 
 use crate::input::hands_free;
 use crate::jobs::Jobs;
@@ -33,7 +37,7 @@ use crate::settings::{
     UI_SCALES, straight_down,
 };
 use crate::ui::{
-    self, Action, Browse, QuickConnect, Screen, SourcePage, SourceView, UiState, UpdateStatus, View,
+    self, Action, Browse, QuickConnect, Screen, SourcePage, SourceView, UiState, View,
 };
 use crate::world::{
     Panel, Pointer, above_floor, anchor_facing, anchor_from_head, corner_scale, flat_screen_pose,
@@ -361,24 +365,11 @@ pub struct App {
     remote_details_at: Instant,
     /// The open video's picture for the web remote, by its location.
     remote_picture: Option<(String, Option<std::path::PathBuf>)>,
-    /// Update checks and downloads, which go on when the profile changes.
-    update_jobs: Jobs<Job>,
-    update: Option<fp_updater::Update>,
-    /// Counts update checks, so a check for a channel the user has since
-    /// left is dropped.
-    update_check: u64,
-    /// The check made at start, which says when it finds a newer version,
-    /// and what it says, waiting for the library panel to show.
-    start_check: Option<u64>,
-    update_notice: Option<String>,
+    updates: Updates,
     /// Another copy was started and quit again, as this one is open: to be
     /// said once it can be read, not behind SteamVR's dashboard.
     already_open: bool,
-    /// Removable drives seen at the last check, and when that was.
-    mounts: Vec<fp_core::volume::Volume>,
-    mounts_checked: Instant,
-    /// Drives FramePlayerX has tried to mount since they were inserted.
-    mount_tried: Vec<String>,
+    drives: Drives,
     /// Feed scenes (source, URL) waiting for their details, and how many
     /// are being fetched.
     feed_queue: std::collections::VecDeque<(String, String)>,
@@ -626,18 +617,9 @@ impl App {
             last_status: None,
             remote_details_at: Instant::now(),
             remote_picture: None,
-            update_jobs: Jobs::new(),
-            update: None,
-            update_check: 0,
-            start_check: None,
-            update_notice: None,
+            updates: Updates::default(),
             already_open: false,
-            mounts: crate::platform::drives::removable_mounts(),
-            // In the past, so the first check (and mount) runs at once.
-            mounts_checked: Instant::now()
-                .checked_sub(Duration::from_secs(60))
-                .unwrap_or_else(Instant::now),
-            mount_tried: Vec::new(),
+            drives: Drives::new(),
             feed_queue: Default::default(),
             downloads_seen: 0,
             feed_busy: 0,
@@ -654,15 +636,13 @@ impl App {
             app.take_over(h);
         }
         // One under way or done goes on from the profile before.
-        let check = matches!(
-            app.ui.update,
-            UpdateStatus::Unknown | UpdateStatus::Failed(_)
-        );
+        let check = app.updates.wants_check();
+        let channel = app.settings.update_channel;
         match mode {
             Mode::Who => return app,
             Mode::Outdated => {
                 if check {
-                    app.check_updates();
+                    app.updates.check(channel);
                 }
                 return app;
             }
@@ -674,15 +654,16 @@ impl App {
         app.refresh_subtitle_account();
         app.maintain_subtitle_downloads();
         if first {
-            app.clear_old_updates();
+            app.updates.clear_old();
             app.check_last_run();
         }
         app.scan_libraries(|_| true, false, false);
         app.connect_devices();
         if check && app.settings.check_updates && fp_updater::RELEASE_PUBLIC_KEY.is_some() {
-            app.check_updates();
             if first {
-                app.start_check = Some(app.update_check);
+                app.updates.check_at_start(channel);
+            } else {
+                app.updates.check(channel);
             }
         }
         app

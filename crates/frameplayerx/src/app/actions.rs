@@ -403,8 +403,8 @@ impl App {
                     h.new_pairing_code();
                 }
             }
-            Action::CheckUpdates => self.check_updates(),
-            Action::InstallUpdate => self.install_update(),
+            Action::CheckUpdates => self.updates.check(self.settings.update_channel),
+            Action::InstallUpdate => self.updates.install(),
             Action::PlexLinkStart => self.plex_link_start(),
             Action::PlexLinkPoll { generation, pin } => self.plex_link_poll(generation, pin),
             Action::PlexConnect(config) => self.plex_connect(config),

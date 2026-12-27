@@ -122,11 +122,6 @@ pub(super) enum Job {
         u64,
         Result<Box<dyn fp_haptics::Device>, String>,
     ),
-    /// Download and install progress.
-    Update(UpdateStatus),
-    /// The result of update check number `.0`.
-    UpdateChecked(u64, UpdateStatus, Option<Box<fp_updater::Update>>),
-    Mounted(String, Result<std::path::PathBuf, String>),
     /// The answer to pairing code request number `.0`.
     QuickConnectInitiated(u64, Result<fp_sources::QuickConnectState, String>),
     /// The answer to a poll with secret `.0`.
@@ -479,91 +474,6 @@ impl App {
         });
     }
 
-    pub(super) fn check_updates(&mut self) {
-        self.ui.update = UpdateStatus::Checking;
-        self.update = None;
-        self.update_check += 1;
-        let seq = self.update_check;
-        let channel = self.settings.update_channel;
-        self.update_jobs.spawn("update-check", move || {
-            match fp_updater::check_channel(env!("CARGO_PKG_VERSION"), channel) {
-                Ok(Some(u)) => Job::UpdateChecked(
-                    seq,
-                    UpdateStatus::Available {
-                        version: u.version.to_string(),
-                        notes: u.notes.clone(),
-                    },
-                    Some(Box::new(u)),
-                ),
-                Ok(None) => Job::UpdateChecked(seq, UpdateStatus::UpToDate, None),
-                Err(fp_updater::Error::RateLimited { until }) => {
-                    Job::UpdateChecked(seq, UpdateStatus::Failed(rate_limited(until)), None)
-                }
-                Err(e) => Job::UpdateChecked(seq, UpdateStatus::Failed(e.to_string()), None),
-            }
-        });
-    }
-
-    pub(super) fn install_update(&mut self) {
-        let Some(u) = self.update.clone() else { return };
-        let tx = self.update_jobs.sender();
-        self.ui.update = UpdateStatus::Downloading {
-            done: 0,
-            total: u.artifact.size,
-        };
-        self.update_jobs.spawn("update-install", move || {
-            let install = match updatable_dir() {
-                Ok(install) => install,
-                Err(why) => return Job::Update(UpdateStatus::Failed(why)),
-            };
-            let dir = updates_dir();
-            let cancel = AtomicBool::new(false);
-            let mut last = Instant::now();
-            let r = std::fs::create_dir_all(&dir)
-                .map_err(|e| e.to_string())
-                .and_then(|_| {
-                    fp_updater::download(
-                        &u,
-                        &dir,
-                        |done, total| {
-                            if last.elapsed() > Duration::from_millis(250) {
-                                last = Instant::now();
-                                let _ =
-                                    tx.send(Job::Update(UpdateStatus::Downloading { done, total }));
-                            }
-                        },
-                        &cancel,
-                    )
-                    .map_err(|e| e.to_string())
-                })
-                .and_then(|zip| {
-                    fp_updater::install::install_expecting(&zip, &install, &u.version)
-                        .map_err(|e| e.to_string())
-                });
-            match r {
-                Ok(v) => Job::Update(UpdateStatus::Installed {
-                    version: v.to_string(),
-                }),
-                Err(e) => Job::Update(UpdateStatus::Failed(e)),
-            }
-        });
-    }
-
-    /// Deletes the downloaded updates that are installed by now.
-    pub(super) fn clear_old_updates(&self) {
-        let Ok(current) = fp_updater::Version::parse(env!("CARGO_PKG_VERSION")) else {
-            return;
-        };
-        self.jobs.spawn("update-cleanup", move || {
-            match fp_updater::clear_downloads(&updates_dir(), &current) {
-                Ok(0) => {}
-                Ok(freed) => log::info!("updates: {} MB of old downloads deleted", freed >> 20),
-                Err(e) => log::warn!("updates: old downloads stay: {e}"),
-            }
-            Job::Done
-        });
-    }
-
     /// Takes in finished background work and the metadata worker's progress.
     pub(super) fn poll_jobs(&mut self) {
         self.check_folder_play_all();
@@ -571,9 +481,7 @@ impl App {
         for job in self.jobs.poll() {
             self.on_job(job);
         }
-        for job in self.update_jobs.poll() {
-            self.on_job(job);
-        }
+        self.updates.poll();
         self.poll_worker();
         self.poll_downloads();
     }
@@ -743,27 +651,6 @@ impl App {
                     self.ui.toast(format!("{}: {e}", cfg.label()));
                 }
                 self.services.device_connected(cfg, r);
-            }
-            Job::Mounted(device, r) => match r {
-                // check_mounts announces the new drive.
-                Ok(p) => log::info!("mounted /dev/{device} at {}", p.display()),
-                Err(e) => {
-                    log::warn!("mounting /dev/{device}: {e}");
-                    self.ui
-                        .toast(tr!("drive-mount-failed", error = e.to_string()));
-                }
-            },
-            Job::Update(status) => self.ui.update = status,
-            Job::UpdateChecked(seq, status, update) => {
-                if seq == self.update_check {
-                    if let UpdateStatus::Available { version, .. } = &status
-                        && self.start_check == Some(seq)
-                    {
-                        self.update_notice = Some(tr!("update-notice", version = version.as_str()));
-                    }
-                    self.update = update.map(|u| *u);
-                    self.ui.update = status;
-                }
             }
             Job::QuickConnectInitiated(seq, r) => self.quick_connect_code(seq, r),
             Job::QuickConnectPolled(secret, r) => self.quick_connect_answer(&secret, r),
@@ -1260,63 +1147,6 @@ impl App {
         }
     }
 
-    /// Mounts cards and drives SteamOS leaves unmounted (exFAT/FAT/NTFS
-    /// microSD cards, any USB drive), once per insertion.
-    pub(super) fn mount_drives(&mut self) {
-        let drives = crate::platform::drives::unmounted_drives();
-        // Forget drives that were removed (or mounted), so they are tried
-        // again when inserted again.
-        self.mount_tried
-            .retain(|d| drives.iter().any(|u| &u.device == d));
-        for d in drives {
-            if self.mount_tried.contains(&d.device) {
-                continue;
-            }
-            log::info!("mounting /dev/{} ({})", d.device, d.fs_type);
-            self.mount_tried.push(d.device.clone());
-            self.jobs.spawn("mount", move || {
-                let r = crate::platform::drives::mount_drive(&d);
-                Job::Mounted(d.device, r)
-            });
-        }
-    }
-
-    /// Notices microSD cards and USB drives being inserted or removed.
-    pub(super) fn check_mounts(&mut self) {
-        if self.mounts_checked.elapsed() < Duration::from_secs(3) {
-            return;
-        }
-        self.mounts_checked = Instant::now();
-        self.mount_drives();
-        let now = crate::platform::drives::refresh_mounts();
-        if now == self.mounts {
-            return;
-        }
-        let added: Vec<_> = now
-            .iter()
-            .filter(|m| !self.mounts.contains(m))
-            .cloned()
-            .collect();
-        self.mounts = now;
-        if let Some(m) = added.first() {
-            let name = m.name();
-            log::info!("drive mounted: {}", m.mount.display());
-            self.ui.toast(tr!("drive-found", name = name.as_str()));
-            self.scan_libraries(|l| l.card.is_some(), false, false);
-        } else {
-            log::info!("a drive was removed");
-        }
-        self.ui.invalidate();
-        if let Some(b) = self
-            .ui
-            .folder_mut()
-            .filter(|b| b.source == crate::services::REMOVABLE_SOURCE)
-        {
-            let loc = b.location.clone();
-            self.browse(crate::services::REMOVABLE_SOURCE.into(), loc);
-        }
-    }
-
     /// Ends Steam's browser helpers holding the hardware decoder off the
     /// frame loop, then reopens the video in hardware.
     pub(super) fn free_decoder(&mut self) {
@@ -1611,44 +1441,6 @@ fn remove_from_browse(b: &mut Browse, keys: &[String], thumbs: &mut ui::thumbs::
     });
 }
 
-/// Where updates are downloaded to.
-fn updates_dir() -> std::path::PathBuf {
-    fp_core::dirs::data_dir().join("updates")
-}
-
-/// The app's folder, unless it was unpacked where the app keeps its library:
-/// an update would move that aside with the version before, and the next one
-/// delete it. On Windows updates move single files.
-fn updatable_dir() -> Result<std::path::PathBuf, String> {
-    use fp_core::dirs::{cache_dir, config_dir, data_dir};
-    let install = fp_updater::current_install_dir().map_err(|e| e.to_string())?;
-    if !cfg!(windows) && is_one_of(&install, &[config_dir(), data_dir(), cache_dir()]) {
-        let folder = install.display().to_string();
-        return Err(tr!("settings-update-in-library", folder = folder));
-    }
-    Ok(install)
-}
-
-/// Whether `dir` is one of `others`, by whatever path.
-fn is_one_of(dir: &std::path::Path, others: &[std::path::PathBuf]) -> bool {
-    let real = |p: &std::path::Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-    others.iter().any(|other| real(other) == real(dir))
-}
-
-/// Why an update check couldn't be made: GitHub turned away this network,
-/// until the local time it said.
-fn rate_limited(until: Option<u64>) -> String {
-    let time = until
-        .and_then(|t| i64::try_from(t).ok())
-        .filter(|&t| t > fp_core::time::unix_now())
-        .map(crate::platform::clock::time_at)
-        .filter(|time| !time.is_empty());
-    match time {
-        Some(time) => tr!("settings-update-rate-limited", time = time),
-        None => tr!("settings-update-rate-limited-later").to_string(),
-    }
-}
-
 #[cfg(not(windows))]
 fn show_web_page(address: &str) -> Result<(), String> {
     use std::process::Command;
@@ -1696,31 +1488,6 @@ fn show_web_page(address: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_librarys_folder_is_known_by_whatever_path() {
-        let dir = std::env::temp_dir().join(format!("fp-own-folder-{}", std::process::id()));
-        let library = dir.join("frameplayerx");
-        std::fs::create_dir_all(&library).unwrap();
-        let own = [dir.join("missing"), library.clone()];
-        assert!(is_one_of(&library, &own));
-        assert!(is_one_of(&library.join("..").join("frameplayerx"), &own));
-        assert!(!is_one_of(&dir, &own));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_rate_limit_says_when_it_ends_by_the_headsets_clock() {
-        let soon = fp_core::time::unix_now() + 600;
-        let text = rate_limited(Some(soon as u64));
-        assert!(
-            text.contains(&crate::platform::clock::time_at(soon)),
-            "{text}"
-        );
-        let later = tr!("settings-update-rate-limited-later");
-        assert_eq!(rate_limited(None), later);
-        assert_eq!(rate_limited(Some(1)), later, "already over");
-    }
 
     #[test]
     fn thumbnails_are_announced_once_after_other_messages() {

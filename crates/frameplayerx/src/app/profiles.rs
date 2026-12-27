@@ -35,16 +35,6 @@ pub struct Handover {
     surroundings: Option<(Vec3, Quat)>,
 }
 
-/// What is known of a newer version, and its download.
-struct Updates {
-    status: UpdateStatus,
-    found: Option<fp_updater::Update>,
-    jobs: Jobs<Job>,
-    check: u64,
-    start_check: Option<u64>,
-    notice: Option<String>,
-}
-
 /// The open profile's app with its `library`, going on from `handover` when
 /// another came before it.
 pub fn make_app(
@@ -160,14 +150,7 @@ impl App {
             casts,
             cast_id: self.cast.id,
             open: self.held_open.take(),
-            updates: Updates {
-                status: std::mem::take(&mut self.ui.update),
-                found: self.update.take(),
-                jobs: std::mem::take(&mut self.update_jobs),
-                check: self.update_check,
-                start_check: self.start_check,
-                notice: self.update_notice.take(),
-            },
+            updates: std::mem::take(&mut self.updates),
             anchor: self.anchor,
             surroundings: self.surroundings,
         }
@@ -186,12 +169,7 @@ impl App {
             self.evdev = Some(e);
         }
         self.ui.about = h.about;
-        self.ui.update = h.updates.status;
-        self.update = h.updates.found;
-        self.update_jobs = h.updates.jobs;
-        self.update_check = h.updates.check;
-        self.start_check = h.updates.start_check;
-        self.update_notice = h.updates.notice;
+        self.updates = h.updates;
         self.cast.id = h.cast_id;
         if let Some(req) = h.open {
             self.open(req);
@@ -554,7 +532,7 @@ mod tests {
     #[test]
     fn what_the_headset_was_at_goes_on_after_a_switch() {
         let mut app = App::new(Settings::default(), Library::open_in_memory().unwrap());
-        app.ui.update = UpdateStatus::Installed {
+        app.updates.status = ui::UpdateStatus::Installed {
             version: "9.9.9".into(),
         };
         app.cast.id = 7;
@@ -574,7 +552,10 @@ mod tests {
         );
         assert!(next.ui.opening.is_some(), "it opens for whoever was picked");
         assert_eq!(next.cast.id, 7);
-        assert!(matches!(next.ui.update, UpdateStatus::Installed { .. }));
+        assert!(matches!(
+            next.updates.status,
+            ui::UpdateStatus::Installed { .. }
+        ));
     }
 
     #[test]

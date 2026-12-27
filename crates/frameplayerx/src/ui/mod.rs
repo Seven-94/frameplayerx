@@ -1016,7 +1016,6 @@ pub struct UiState {
     pub new_device_kind: usize,
     /// Libraries being scanned, with how far each got.
     pub scans: std::collections::BTreeMap<String, String>,
-    pub update: UpdateStatus,
     pub adjust_open: bool,
     pub adjust_tab: usize,
     /// The audio and subtitles picker shows above the control bar.
@@ -1170,7 +1169,6 @@ impl Default for UiState {
             new_device: String::new(),
             new_device_kind: 0,
             scans: Default::default(),
-            update: UpdateStatus::Unknown,
             adjust_open: false,
             adjust_tab: 0,
             tracks_open: false,
@@ -1435,6 +1433,7 @@ pub struct View<'a> {
     pub devices: &'a [fp_haptics::DeviceStatus],
     /// The headset's battery, where it has one.
     pub battery: Option<crate::platform::battery::Battery>,
+    pub update: &'a UpdateStatus,
 }
 
 /// What a server said about deleting or downloading a file.

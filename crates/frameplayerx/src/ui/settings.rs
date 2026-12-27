@@ -1476,7 +1476,7 @@ fn updates(ui: &mut egui::Ui, v: &mut View) {
                     v.settings.update_channel = c;
                     // What's on offer depends on the channel: ask again.
                     if fp_updater::RELEASE_PUBLIC_KEY.is_some()
-                        && !matches!(v.state.update, U::Downloading { .. } | U::Installed { .. })
+                        && !matches!(v.update, U::Downloading { .. } | U::Installed { .. })
                     {
                         v.actions.push(Action::CheckUpdates);
                     }
@@ -1489,7 +1489,7 @@ fn updates(ui: &mut egui::Ui, v: &mut View) {
         return;
     }
     ui.add_space(6.0);
-    widgets::rows(ui, |r| match &v.state.update {
+    widgets::rows(ui, |r| match v.update {
         U::Unknown => {
             r.row(tr!("settings-update-unknown"), None, |ui| {
                 check_button(ui, v.actions);

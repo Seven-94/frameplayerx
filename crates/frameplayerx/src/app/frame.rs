@@ -602,7 +602,7 @@ impl App {
         self.services
             .set_worker_busy(self.playback.is_some() || self.ui.opening.is_some());
         self.sync_locks();
-        self.check_mounts();
+        self.check_drives();
         self.remote_events();
         let was_skipping = self.ui.skipping_damaged;
         let mut bar_changed = false;
@@ -829,7 +829,7 @@ impl App {
         let browser = (!playing && !opening_hidden) || (self.ui_visible && self.show_browser);
         self.panels[MAIN].visible = browser;
         // Said where it can be acted on, on the library panel.
-        if browser && let Some(notice) = self.update_notice.take() {
+        if browser && let Some(notice) = self.updates.take_notice() {
             self.ui.toast(notice);
         }
         self.panels[BAR].visible = playing && self.ui_visible && !self.show_browser;
@@ -1219,6 +1219,7 @@ impl App {
                 queue,
                 folder_play_all,
                 battery,
+                updates,
                 ..
             } = self;
             let folder_play_all = folder_play_all.as_ref().and_then(|scan| {
@@ -1239,6 +1240,7 @@ impl App {
                 passthrough_available,
                 devices: &devices,
                 battery: *battery,
+                update: &updates.status,
             };
             let r = panels[idx].paint(renderer, input.time, |ctx| match idx {
                 MAIN => ui::library::browser(ctx, &mut view),
