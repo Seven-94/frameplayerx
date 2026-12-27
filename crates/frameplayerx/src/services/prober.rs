@@ -92,19 +92,23 @@ impl FfmpegProber {
         }
     }
 
-    fn open(&self, location: &str) -> Result<OpenVideo, Failure> {
+    fn open(&self, video: &MediaRecord) -> Result<OpenVideo, Failure> {
         background();
-        let file = self.opener.open(location).map_err(|error| Failure {
-            error,
-            unread: true,
-        })?;
+        let location = &video.location;
+        let file = self
+            .opener
+            .open_in(Some(&video.source_id), location)
+            .map_err(|error| Failure {
+                error,
+                unread: true,
+            })?;
         let file = Arc::new(Noting {
             file,
             failed: AtomicBool::new(false),
         });
         match Grabber::open(file.clone(), location, self.busy.clone()) {
             Ok(grabber) => Ok(OpenVideo {
-                location: location.to_string(),
+                location: location.clone(),
                 grabber,
                 file,
             }),
@@ -123,37 +127,38 @@ impl FfmpegProber {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = video;
     }
 
-    /// `location` open for thumbnails: as its probe left it, or anew.
-    fn take(&self, location: &str) -> Result<OpenVideo, Failure> {
+    /// `video` open for thumbnails: as its probe left it, or anew.
+    fn take(&self, video: &MediaRecord) -> Result<OpenVideo, Failure> {
         let open = self
             .open
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         match open {
-            Some(video) if video.location == location => Ok(video),
-            _ => self.open(location),
+            Some(open) if open.location == video.location => Ok(open),
+            _ => self.open(video),
         }
     }
 
-    /// Asks `ask` of the video at `location`, and hands it back still open.
+    /// Asks `ask` of `video`, and hands it back still open.
     /// Whether one whose file couldn't be read is at fault itself, its source
     /// tells: while that doesn't answer the video is left for later, and else
     /// it is asked once more.
     fn ask<T>(
         &self,
-        location: &str,
+        video: &MediaRecord,
         ask: impl Fn(&mut Grabber) -> fp_media::Result<T>,
     ) -> fp_library::Result<(T, OpenVideo)> {
+        let location = &video.location;
         let mut again = true;
         loop {
             self.check()?;
-            let failure = match self.take(location) {
-                Ok(mut video) => match ask(&mut video.grabber) {
-                    Ok(answer) => return Ok((answer, video)),
+            let failure = match self.take(video) {
+                Ok(mut open) => match ask(&mut open.grabber) {
+                    Ok(answer) => return Ok((answer, open)),
                     Err(e) => Failure {
                         error: e.to_string(),
-                        unread: video.file.failed.load(Ordering::Relaxed),
+                        unread: open.file.failed.load(Ordering::Relaxed),
                     },
                 },
                 Err(failure) => failure,
@@ -279,9 +284,9 @@ pub(crate) fn format_by_picture(
 }
 
 impl MediaProber for FfmpegProber {
-    fn probe(&self, location: &str) -> fp_library::Result<ProbeInfo> {
+    fn probe(&self, video: &MediaRecord) -> fp_library::Result<ProbeInfo> {
         self.keep(None);
-        let (probed, video) = self.ask(location, |g| {
+        let (probed, open) = self.ask(video, |g| {
             let info = g.info();
             let v = info.video_stream();
             let (width, height) = v.map(fp_media::StreamInfo::display_size).unwrap_or((0, 0));
@@ -293,28 +298,28 @@ impl MediaProber for FfmpegProber {
                 hints: info.hints,
             })
         })?;
-        self.keep(Some(video));
+        self.keep(Some(open));
         Ok(probed)
     }
 
-    fn format_by_picture(&self, location: &str) -> fp_library::Result<Option<DetectedFormat>> {
-        let (format, video) = self.ask(location, |g| {
+    fn format_by_picture(&self, video: &MediaRecord) -> fp_library::Result<Option<DetectedFormat>> {
+        let (format, open) = self.ask(video, |g| {
             let length = g.info().duration;
             format_by_picture(g, length)
         })?;
-        self.keep(Some(video));
+        self.keep(Some(open));
         Ok(format)
     }
 
     fn thumbnail(
         &self,
-        location: &str,
+        video: &MediaRecord,
         at_seconds: f64,
         max_width: u32,
         max_height: u32,
         crop: ThumbnailCrop,
     ) -> fp_library::Result<RgbaImage> {
-        let (img, _) = self.ask(location, |g| {
+        let (img, _) = self.ask(video, |g| {
             g.grab(at_seconds, max_width, max_height, self::crop(crop))
         })?;
         Ok(RgbaImage {
@@ -371,6 +376,7 @@ mod tests {
     }
 
     struct Share {
+        id: String,
         file: &'static str,
         server: Server,
         opened: AtomicUsize,
@@ -404,7 +410,7 @@ mod tests {
 
     impl Source for Share {
         fn id(&self) -> &str {
-            "nas"
+            &self.id
         }
         fn name(&self) -> &str {
             "NAS"
@@ -445,17 +451,31 @@ mod tests {
         }
     }
 
-    /// The probe of `file` on a share, and how often it was opened.
-    fn probe(file: &'static str, server: Server) -> (fp_library::Result<ProbeInfo>, usize) {
-        let share = Arc::new(Share {
+    fn share(id: &str, file: &'static str, server: Server) -> Arc<Share> {
+        Arc::new(Share {
+            id: id.into(),
             file,
             server,
             opened: AtomicUsize::new(0),
-        });
+        })
+    }
+
+    /// The library's row of a video of `source`.
+    fn row(location: &str, source: &str) -> MediaRecord {
+        let library = fp_library::Library::open_in_memory().unwrap();
+        let video = fp_library::MediaUpsert::new(location, source);
+        let id = library.upsert(&video).unwrap().id;
+        library.get(id).unwrap().unwrap()
+    }
+
+    /// The probe of `file` on a share, and how often it was opened.
+    fn probe(file: &'static str, server: Server) -> (fp_library::Result<ProbeInfo>, usize) {
+        let share = share("nas", file, server);
         let opener = Arc::new(Opener::new());
         opener.insert_source(share.clone());
         let prober = FfmpegProber::new(opener, Arc::default());
-        let result = prober.probe(&fp_sources::location::encode("nas", "smb", "film.mp4"));
+        let film = fp_sources::location::encode("nas", "smb", "film.mp4");
+        let result = prober.probe(&row(&film, "nas"));
         (result, share.opened.load(Ordering::Relaxed))
     }
 
@@ -476,5 +496,26 @@ mod tests {
         assert!(matches!(probe("", Server::Up), (Err(Error::Probe(_)), 1)));
         // A connection that broke is made again.
         assert!(probe(CLIP, Server::Hiccup).0.unwrap().width > 0);
+    }
+    /// A scene's address is its page: any web folder opens that too, and
+    /// only the scene's own feed has the video behind it.
+    #[test]
+    fn a_scene_is_opened_through_its_own_source() {
+        const PAGE: &str = "https://feed.example/heresphere/1714";
+        let opener = Arc::new(Opener::new());
+        let others: Vec<_> = (0..9)
+            .map(|i| share(&format!("web{i}"), "", Server::Up))
+            .collect();
+        for other in &others {
+            opener.insert_source(other.clone());
+        }
+        opener.insert_source(share("feed", "h264_aac_180_LR.mp4", Server::Up));
+        let prober = FfmpegProber::new(opener, Arc::default());
+        let scene = row(PAGE, "feed");
+        assert!(prober.probe(&scene).unwrap().width > 0);
+        let picture = prober.thumbnail(&scene, 0.5, 64, 64, ThumbnailCrop::LeftEye);
+        assert!(picture.unwrap().width > 0);
+        let asked = |s: &Arc<Share>| s.opened.load(Ordering::Relaxed) > 0;
+        assert!(!others.iter().any(asked), "other sources aren't asked");
     }
 }
