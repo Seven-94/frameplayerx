@@ -22,6 +22,7 @@ mod quick_connect;
 pub(crate) mod remote;
 mod scans;
 mod seek_preview;
+mod settings_sync;
 mod sources;
 mod subtitle_search;
 mod subtitles;
@@ -36,13 +37,17 @@ use folder_play_all::FolderPlayAll;
 use frame::{escape, key};
 use opening::Opening;
 use perf_overlay::PerfOverlay;
+use profiles::Waiting;
 pub use profiles::{Handover, ProfileChange, first_app, make_app, next_app};
+use settings_sync::Applied;
 use subtitles::Subtitles;
 use tasks::Job;
+use typing::Typing;
 use updates::Updates;
 
 use crate::input::hands_free;
 use crate::jobs::Jobs;
+use crate::platform::battery;
 use crate::playback::{self, OpenRequest, Opened, Playback};
 use crate::services::{Mode, Services};
 use crate::settings::{
@@ -55,7 +60,6 @@ use crate::world::{
     follow, near_corner, on_screen, place, place_around, place_below, player_frame,
     screen_lift_deg, screen_point, turned_with_picture,
 };
-use fp_core::PlaybackStatus;
 use fp_core::format::Projection;
 use fp_core::view::BackgroundEnvironment;
 use fp_library::{Library, PlaylistId};
@@ -184,8 +188,6 @@ const PERF_LAYER: u64 = 9;
 /// hands-free, and the strips' first quad layer.
 const SCROLLED: [usize; 3] = [MAIN, ADJUST, TRACKS];
 
-/// How often the battery is read: it changes by a percent in minutes.
-const BATTERY_EVERY: Duration = Duration::from_secs(30);
 const SCROLL_LAYER: u64 = PERF_LAYER + 1;
 /// How much nearer (metres) a panel drawn under another must get before it
 /// is drawn over it instead (see `App::compose`).
@@ -206,15 +208,9 @@ const BELOW_DEG: f32 = 7.0;
 /// a quicker one shows nothing.
 const SLOW_OPEN: Duration = Duration::from_millis(500);
 
-/// How often settings that couldn't be saved are tried again.
-const SETTINGS_RETRY: Duration = Duration::from_secs(10);
-
 pub struct App {
     pub settings: Settings,
-    /// The settings last applied.
-    saved: Settings,
-    /// When saving the settings last failed; it is tried again.
-    unsaved_since: Option<Instant>,
+    applied: Applied,
     /// The latest Quick Connect pairing code request.
     quick_connect_request: u64,
     services: Services,
@@ -235,19 +231,12 @@ pub struct App {
     layer_order: Vec<u64>,
     pointer: Pointer,
     aim_steady: crate::input::stabilize::AimStabilizer,
-    /// The headset's battery, beside the clocks, and when to read it next.
-    pub battery: Option<crate::platform::battery::Battery>,
-    pub battery_due: Instant,
+    /// The headset's battery, beside the clocks.
+    pub battery: battery::Gauge,
     head_pointer: hands_free::HeadPointer,
     evdev: Option<crate::input::evdev::EvdevReader>,
     injected_km: Vec<crate::input::evdev::KmEvent>,
-    /// Composes Chinese or Japanese typed on the on-screen keyboard.
-    ime: Option<crate::input::ime::Ime>,
-    /// One that couldn't start: its keyboard is the English one from then on.
-    ime_failed: Option<crate::input::ime::Method>,
-    clipboard: crate::platform::clipboard::Clipboard,
-    /// The panel and the text field the last paste goes into.
-    pasting: Option<(usize, egui::Id)>,
+    typing: Typing,
     mouse: crate::input::mouse::MousePointer,
     km_controls: crate::input::mouse::KmControls,
     km_click: crate::input::mouse::Click,
@@ -307,11 +296,7 @@ pub struct App {
     /// The list the open video came from, for next/previous.
     /// Up next.
     queue: playback::queue::Queue,
-    last_status: Option<PlaybackStatus>,
-    /// When the web remote's details were last built.
-    remote_details_at: Instant,
-    /// The open video's picture for the web remote, by its location.
-    remote_picture: Option<(String, Option<std::path::PathBuf>)>,
+    published: remote::Published,
     updates: Updates,
     /// Another copy was started and quit again, as this one is open: to be
     /// said once it can be read, not behind SteamVR's dashboard.
@@ -324,11 +309,7 @@ pub struct App {
     restart: bool,
     /// A profile to open, or "Who's watching?", for the main loop.
     profile_change: Option<ProfileChange>,
-    /// Casts that came while "Who's watching?" showed, for the profile
-    /// opened next.
-    held_casts: Vec<fp_remote::CastEvent>,
-    /// The video FramePlayerX was started with, waiting like them.
-    held_open: Option<OpenRequest>,
+    waiting: Waiting,
 }
 
 /// A held thumbstick moving along the seek bar.
@@ -484,8 +465,7 @@ impl App {
         let scroll_strips = SCROLLED.map(|owner| scroll_strip_panel(&panels[owner]));
         let subtitle_search = subtitle_search::Service::new();
         let mut app = App {
-            saved: settings.clone(),
-            unsaved_since: None,
+            applied: Applied::new(settings.clone()),
             quick_connect_request: 0,
             settings,
             services,
@@ -507,15 +487,11 @@ impl App {
             layer_order: Vec::new(),
             pointer: Pointer::default(),
             aim_steady: Default::default(),
-            battery: crate::platform::battery::read(),
-            battery_due: Instant::now() + BATTERY_EVERY,
+            battery: battery::Gauge::new(),
             head_pointer: hands_free::HeadPointer::default(),
             evdev: None,
             injected_km: Vec::new(),
-            ime: None,
-            ime_failed: None,
-            clipboard: Default::default(),
-            pasting: None,
+            typing: Typing::default(),
             mouse: crate::input::mouse::MousePointer::default(),
             km_controls: crate::input::mouse::KmControls::default(),
             km_click: Default::default(),
@@ -551,9 +527,7 @@ impl App {
             adjust_hold: None,
             offsets: Default::default(),
             queue: Default::default(),
-            last_status: None,
-            remote_details_at: Instant::now(),
-            remote_picture: None,
+            published: remote::Published::new(),
             updates: Updates::default(),
             already_open: false,
             drives: Drives::new(),
@@ -562,8 +536,7 @@ impl App {
             quit: false,
             restart: false,
             profile_change: None,
-            held_casts: Vec::new(),
-            held_open: None,
+            waiting: Waiting::default(),
         };
         app.offsets = app.settings.panel_offsets;
         app.apply_ui_scale();
@@ -636,16 +609,6 @@ impl App {
 
     pub fn set_about(&mut self, about: Vec<(String, String)>) {
         self.ui.about = about;
-    }
-
-    /// Opens a location (path or URL) as if picked in the UI, once a profile
-    /// is open.
-    pub fn open(&mut self, req: OpenRequest) {
-        if self.ui.who.is_some() {
-            self.held_open = Some(req);
-        } else {
-            self.apply(Action::Open(req));
-        }
     }
 
     /// One line about the open video and the UI, for the preview harness.
@@ -721,218 +684,6 @@ impl App {
         }
         let pts = p.points();
         Some(p.world_point(egui::pos2(x * pts.x, y * pts.y)))
-    }
-
-    /// Saves and applies settings edited through the UI.
-    fn sync_settings(&mut self) {
-        if self.settings == self.saved {
-            if self
-                .unsaved_since
-                .is_some_and(|t| t.elapsed() > SETTINGS_RETRY)
-            {
-                self.save_settings();
-            }
-            return;
-        }
-        if self.settings.remote != self.saved.remote {
-            self.services.apply_remote(&self.settings);
-        }
-        if self.settings.haptics_enabled != self.saved.haptics_enabled
-            || self.settings.haptics != self.saved.haptics
-        {
-            self.services.set_haptics(&self.settings);
-            if self.settings.haptics_enabled && !self.saved.haptics_enabled {
-                self.connect_devices();
-            }
-        }
-        if self.settings.ui_scale != self.saved.ui_scale {
-            self.apply_ui_scale();
-        }
-        if self.settings.clock_24_hour != self.saved.clock_24_hour {
-            crate::platform::clock::set_24_hour(self.settings.clock_24_hour);
-        }
-        if self.settings.language != self.saved.language {
-            crate::i18n::set_language(&self.settings.interface_language());
-            self.services.set_remote_language();
-            // Chinese or Japanese forms of the characters they share.
-            for p in self.panels.iter_mut() {
-                ui::theme::set_fonts(&p.ctx);
-            }
-        }
-        if self.settings.keyboard != self.saved.keyboard {
-            self.ui.keyboard.english = false;
-            self.ime_failed = None;
-        }
-        if self.settings.audio_delay_ms != self.saved.audio_delay_ms
-            && let Some(p) = &mut self.playback
-        {
-            p.audio_delay_ms = self.settings.audio_delay_ms;
-            p.apply_timing();
-        }
-        if self.settings.image_cache_mb != self.saved.image_cache_mb {
-            self.services.images.set_limit(self.settings.image_cache_mb);
-        }
-        if (self.settings.make_thumbnails, self.settings.resume_frames)
-            != (self.saved.make_thumbnails, self.saved.resume_frames)
-        {
-            self.services.set_worker_options(&self.settings);
-        }
-        if self.settings.default_view.comfort_focus != self.saved.default_view.comfort_focus {
-            self.panels[ADJUST].request_repaint();
-        }
-        self.saved = self.settings.clone();
-        self.save_settings();
-    }
-
-    /// Writes the settings. A failure is shown once and tried again every
-    /// [`SETTINGS_RETRY`] until it works.
-    fn save_settings(&mut self) {
-        // "Who's watching?" is nobody's: what changes there lasts until a
-        // profile opens.
-        if self.ui.who.is_some() {
-            return;
-        }
-        match self.settings.save_open() {
-            Ok(()) => self.unsaved_since = None,
-            Err(e) => {
-                if self.unsaved_since.is_none() {
-                    log::warn!("saving settings: {e}");
-                    self.ui
-                        .toast(tr!("error-save-settings", error = e.to_string()));
-                }
-                self.unsaved_since = Some(Instant::now());
-            }
-        }
-    }
-
-    fn remote_events(&mut self) {
-        for ev in self.services.remote_events() {
-            match ev {
-                // Nothing plays before someone is picked.
-                fp_remote::RemoteEvent::Command(_) if self.ui.who.is_some() => {}
-                fp_remote::RemoteEvent::Command(c) => self.player_command(c),
-                fp_remote::RemoteEvent::Cast(c) => self.cast_event(c),
-                fp_remote::RemoteEvent::Text(t) => {
-                    // Typed on the phone: into whichever panel has a focused field.
-                    if let Some(p) = self
-                        .panels
-                        .iter_mut()
-                        .find(|p| p.visible && p.wants_keyboard())
-                    {
-                        p.push(egui::Event::Text(t));
-                    } else if self.settings.watch_history {
-                        // A search of what was watched.
-                        self.ui.history.search = t;
-                        self.ui.screen = Screen::History;
-                        self.ui.close_details_on(Screen::History);
-                        self.ui.invalidate();
-                        self.show_browser = true;
-                        self.ui_visible = true;
-                    }
-                }
-            }
-        }
-    }
-
-    /// What a remote asks of whatever plays.
-    fn player_command(&mut self, c: fp_core::PlayerCommand) {
-        use fp_core::PlayerCommand as C;
-        let a = match c {
-            C::Open { location } => Action::Open(OpenRequest {
-                location,
-                ..Default::default()
-            }),
-            C::Play => {
-                if let Some(p) = &self.playback {
-                    p.player.play();
-                }
-                return;
-            }
-            C::Pause => {
-                if let Some(p) = &self.playback {
-                    p.player.pause();
-                }
-                return;
-            }
-            C::TogglePause => Action::TogglePause,
-            C::Seek { position } => Action::Seek(position),
-            C::SeekRelative { delta } => Action::SeekRelative(delta),
-            C::SetSpeed { speed } => Action::SetSpeed(speed),
-            C::Stop => Action::ClosePlayback,
-            C::Recenter => Action::Recenter,
-            C::SetVolume { volume } => {
-                self.ui.unmute_volume = None;
-                Action::SetVolume(volume as f32)
-            }
-            C::ToggleMute => {
-                self.toggle_mute();
-                return;
-            }
-            C::Previous => Action::StepQueue(-1),
-            C::Next => Action::StepQueue(1),
-            C::SelectAudio { stream } => Action::SelectAudio(stream),
-            C::SelectSubtitles { track } => {
-                use crate::playback::subtitles::Pick;
-                Action::SelectSubtitles(match track {
-                    None => Pick::Off,
-                    Some(fp_core::SubtitleTrack::Stream(i)) => Pick::Stream(i),
-                    Some(fp_core::SubtitleTrack::File(i)) => Pick::File(i),
-                })
-            }
-            C::PlayQueued { index } => Action::QueueJump(index),
-            // Set, not flipped: a tap the phone sends twice
-            // doesn't undo itself.
-            C::SetLoopVideo { on } => {
-                self.settings.loop_video = on;
-                return;
-            }
-            C::SetAutoplay { on } => {
-                self.settings.autoplay = on;
-                return;
-            }
-            C::SetLoopPlaylist { on } => {
-                self.settings.loop_playlist = on;
-                return;
-            }
-        };
-        self.apply(a);
-    }
-
-    /// Publishes playback status to remotes and the haptics engine.
-    fn publish_status(&mut self) {
-        let Some(p) = &self.playback else {
-            // Once, so remotes and haptics stop following the closed video.
-            if self.last_status.take().is_some() {
-                let idle = PlaybackStatus {
-                    sampled_at_ms: fp_core::time::now_ms(),
-                    ..Default::default()
-                };
-                if let Some(h) = self.services.haptics() {
-                    h.set_status(idle.clone());
-                }
-                if let Some(r) = &self.services.remote {
-                    r.publish(&idle);
-                }
-            }
-            return;
-        };
-        let s = p.status();
-        let changed = match &self.last_status {
-            Some(prev) => {
-                fp_remote::significant_change(prev, &s, s.sampled_at_ms)
-                    || s.sampled_at_ms.saturating_sub(prev.sampled_at_ms) > 1000
-            }
-            None => true,
-        };
-        if changed {
-            if let Some(h) = self.services.haptics() {
-                h.set_status(s.clone());
-            }
-            if let Some(r) = &self.services.remote {
-                r.publish(&s);
-            }
-            self.last_status = Some(s);
-        }
     }
 
     /// Another copy was started, and quit as this one is open.

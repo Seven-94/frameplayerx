@@ -14,6 +14,14 @@ pub enum ProfileChange {
     Who,
 }
 
+/// What came while "Who's watching?" showed, for the profile opened next.
+#[derive(Default)]
+pub(super) struct Waiting {
+    casts: Vec<fp_remote::CastEvent>,
+    /// The video FramePlayerX was started with.
+    open: Option<OpenRequest>,
+}
+
 /// What goes on from one app to the next: the headset's, not a profile's.
 pub struct Handover {
     /// The phone remote, script players' API and casting, with why they
@@ -21,13 +29,10 @@ pub struct Handover {
     pub(super) remote: (Option<fp_remote::RemoteHub>, Option<String>),
     evdev: Option<crate::input::evdev::EvdevReader>,
     about: Vec<(String, String)>,
-    /// Casts that came while "Who's watching?" showed, and the question
-    /// about a new device that wasn't answered.
-    casts: Vec<fp_remote::CastEvent>,
+    /// With the question about a new device that wasn't answered.
+    waiting: Waiting,
     /// The video last cast: the remote goes on asking how it is.
     cast_id: u64,
-    /// The video FramePlayerX was started with, while nobody was picked.
-    open: Option<OpenRequest>,
     updates: Updates,
     /// Where the panels and the surroundings are in the room: they stay
     /// there, rather than coming to where the head points to switch.
@@ -131,11 +136,11 @@ impl App {
 
     /// Takes what the next app goes on with, before this one shuts down.
     pub fn hand_over(&mut self) -> Handover {
-        let mut casts = std::mem::take(&mut self.held_casts);
+        let mut waiting = std::mem::take(&mut self.waiting);
         if let Some(ask) = self.ui.cast_ask.take()
             && let Ok(address) = ask.address.parse()
         {
-            casts.push(fp_remote::CastEvent::Ask {
+            waiting.casts.push(fp_remote::CastEvent::Ask {
                 media: ask.media,
                 address,
             });
@@ -147,9 +152,8 @@ impl App {
             ),
             evdev: self.evdev.take(),
             about: std::mem::take(&mut self.ui.about),
-            casts,
+            waiting,
             cast_id: self.cast.id,
-            open: self.held_open.take(),
             updates: std::mem::take(&mut self.updates),
             anchor: self.anchor,
             surroundings: self.surroundings,
@@ -171,10 +175,10 @@ impl App {
         self.ui.about = h.about;
         self.updates = h.updates;
         self.cast.id = h.cast_id;
-        if let Some(req) = h.open {
+        if let Some(req) = h.waiting.open {
             self.open(req);
         }
-        for c in h.casts {
+        for c in h.waiting.casts {
             self.cast_event(c);
         }
     }
@@ -445,6 +449,16 @@ impl App {
         self.ui.profiles = profiles::list();
     }
 
+    /// Opens a location (path or URL) as if picked in the UI, once a profile
+    /// is open.
+    pub fn open(&mut self, req: OpenRequest) {
+        if self.ui.who.is_some() {
+            self.waiting.open = Some(req);
+        } else {
+            self.apply(Action::Open(req));
+        }
+    }
+
     /// A cast that comes while nobody's profile is open waits for one.
     pub(super) fn hold_cast(
         &mut self,
@@ -453,7 +467,7 @@ impl App {
         if self.ui.who.is_none() {
             return Some(event);
         }
-        self.held_casts.push(event);
+        self.waiting.casts.push(event);
         None
     }
 }
@@ -544,7 +558,7 @@ mod tests {
         assert!(who.ui.opening.is_none(), "nobody is watching yet");
         assert_eq!(who.cast.id, 7);
         let handover = who.hand_over();
-        assert!(handover.open.is_some());
+        assert!(handover.waiting.open.is_some());
         let next = App::handed(
             Settings::default(),
             Library::open_in_memory().unwrap(),

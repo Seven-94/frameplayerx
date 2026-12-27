@@ -1000,7 +1000,7 @@ mod tests {
             });
             for command in out.platform_output.commands {
                 if let egui::OutputCommand::CopyText(text) = command {
-                    app.clipboard.copy(text);
+                    app.typing.copy(text);
                 }
             }
             typed.clone()

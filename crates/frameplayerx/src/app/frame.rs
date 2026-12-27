@@ -574,14 +574,9 @@ impl App {
     /// Background work, remote commands and saving the open video's state.
     fn update(&mut self) {
         self.poll_jobs();
-        if Instant::now() >= self.battery_due {
-            self.battery_due = Instant::now() + BATTERY_EVERY;
-            let battery = crate::platform::battery::read();
-            if battery != self.battery {
-                self.battery = battery;
-                self.panels[MAIN].request_repaint();
-                self.panels[CLOCK].request_repaint();
-            }
+        if self.battery.poll() {
+            self.panels[MAIN].request_repaint();
+            self.panels[CLOCK].request_repaint();
         }
         if let Some(p) = &mut self.playback {
             p.repeat_part();
@@ -1241,7 +1236,7 @@ impl App {
                 actions: &mut actions,
                 passthrough_available,
                 devices: &devices,
-                battery: *battery,
+                battery: battery.shows,
                 update: &updates.status,
             };
             let r = panels[idx].paint(renderer, input.time, |ctx| match idx {
@@ -1266,7 +1261,7 @@ impl App {
         }
         for panel in &mut self.panels {
             if let Some(text) = panel.copied.take() {
-                self.clipboard.copy(text);
+                self.typing.copy(text);
             }
         }
         // A strip's keys follow its panel's lists, so it paints after it.
