@@ -450,7 +450,7 @@ impl App {
             }
             Action::ShowControls => {
                 self.ui_visible = true;
-                self.last_activity = Instant::now();
+                self.activity.note();
             }
             Action::PlayUpNext => {
                 if let Some(i) = self.up_next_after_credits() {

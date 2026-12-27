@@ -2,6 +2,8 @@
 //! turns controller input into UI events and playback commands each frame.
 
 mod actions;
+mod activity;
+mod aiming;
 mod cast;
 mod catalogs;
 mod deleting;
@@ -13,6 +15,7 @@ mod folder_play_all;
 mod frame;
 mod haptics;
 mod input;
+mod keys_and_mouse;
 mod locks;
 mod opening;
 mod panels;
@@ -32,10 +35,14 @@ mod typing;
 mod updates;
 mod worker;
 
+use activity::Activity;
+use aiming::Aiming;
 use drives::Drives;
 use feeds::Feeds;
 use folder_play_all::FolderPlayAll;
 use frame::{escape, key};
+use input::Gestures;
+use keys_and_mouse::KeysAndMouse;
 use opening::Opening;
 use panels::{ADJUST, BAR, CLOCK, KEYBOARD, MAIN, PERF, Panels, SKIP, TOAST, TRACKS, WAKE};
 use perf_overlay::PerfOverlay;
@@ -47,7 +54,6 @@ use tasks::Job;
 use typing::Typing;
 use updates::Updates;
 
-use crate::input::hands_free;
 use crate::jobs::Jobs;
 use crate::platform::battery;
 use crate::playback::{self, OpenRequest, Opened, Playback};
@@ -170,19 +176,11 @@ pub struct App {
     perf: PerfOverlay,
     subs: Subtitles,
     pointer: Pointer,
-    aim_steady: crate::input::stabilize::AimStabilizer,
+    aiming: Aiming,
     /// The headset's battery, beside the clocks.
     pub battery: battery::Gauge,
-    head_pointer: hands_free::HeadPointer,
-    evdev: Option<crate::input::evdev::EvdevReader>,
-    injected_km: Vec<crate::input::evdev::KmEvent>,
+    km: KeysAndMouse,
     typing: Typing,
-    mouse: crate::input::mouse::MousePointer,
-    km_controls: crate::input::mouse::KmControls,
-    km_click: crate::input::mouse::Click,
-    /// The head can point, as the panels last heard: with hands-free
-    /// navigation, or Point with your head and something to click with.
-    head_ui: bool,
     pub playback: Option<Playback>,
     opening: Opening,
     /// When Steam's browser helpers were last ended.
@@ -199,17 +197,9 @@ pub struct App {
     cinema: frame::Cinema,
     reanchor: bool,
     ui_visible: bool,
-    /// The held thumbstick is moving along the seek bar.
-    stick_scrub: Option<StickScrub>,
     show_browser: bool,
-    last_activity: Instant,
-    /// Each hand's ray direction when it last counted as moving.
-    activity_aim: [Option<Vec3>; 2],
-    controls: crate::input::controls::Controls,
-    /// Yaw/pitch when a dome drag began.
-    drag_start: Option<(f32, f32)>,
-    /// A flat screen's yaw and height when a move began.
-    move_start: Option<(f32, f32)>,
+    activity: Activity,
+    gestures: Gestures,
     /// A flat screen's corner held by a grip, resizing it.
     screen_resize: Option<ScreenResize>,
     /// The bracket to show at a flat screen's corner: its pose, shape,
@@ -250,15 +240,6 @@ pub struct App {
     /// A profile to open, or "Who's watching?", for the main loop.
     profile_change: Option<ProfileChange>,
     waiting: Waiting,
-}
-
-/// A held thumbstick moving along the seek bar.
-struct StickScrub {
-    /// The video's [`Opening::seq`].
-    open: u64,
-    /// Whether the controls, and the library over them, showed before.
-    controls: bool,
-    browser: bool,
 }
 
 /// A panel held by a grip: which panel and hand, and where the hand pointed
@@ -345,16 +326,10 @@ impl App {
             perf: PerfOverlay::new(),
             subs: Subtitles::new(),
             pointer: Pointer::default(),
-            aim_steady: Default::default(),
+            aiming: Aiming::default(),
             battery: battery::Gauge::new(),
-            head_pointer: hands_free::HeadPointer::default(),
-            evdev: None,
-            injected_km: Vec::new(),
+            km: KeysAndMouse::default(),
             typing: Typing::default(),
-            mouse: crate::input::mouse::MousePointer::default(),
-            km_controls: crate::input::mouse::KmControls::default(),
-            km_click: Default::default(),
-            head_ui: false,
             playback: None,
             opening: Opening::new(),
             decoder_freed_at: None,
@@ -368,13 +343,9 @@ impl App {
             cinema: frame::Cinema::default(),
             reanchor: true,
             ui_visible: true,
-            stick_scrub: None,
             show_browser: true,
-            last_activity: Instant::now(),
-            activity_aim: [None; 2],
-            controls: Default::default(),
-            drag_start: None,
-            move_start: None,
+            activity: Activity::new(),
+            gestures: Gestures::default(),
             screen_resize: None,
             corner_cue: None,
             corner_hover: None,
@@ -434,21 +405,6 @@ impl App {
             }
         }
         app
-    }
-
-    /// Starts reading keyboards, mice and gamepads from `/dev/input/event*`
-    /// (called in `headset::run`, left off in unit tests and `--preview` so host
-    /// typing never leaks into scripted runs).
-    pub fn enable_evdev(&mut self) {
-        let reader = crate::input::evdev::EvdevReader::new();
-        self.ui.km_status = reader.status();
-        self.evdev = Some(reader);
-    }
-
-    /// Queues a synthetic keyboard, mouse or gamepad event (for `--preview`
-    /// and tests).
-    pub fn push_km(&mut self, event: crate::input::evdev::KmEvent) {
-        self.injected_km.push(event);
     }
 
     /// Settings › Interface size, on every panel.

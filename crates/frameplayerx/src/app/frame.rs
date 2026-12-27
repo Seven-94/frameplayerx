@@ -224,7 +224,7 @@ impl App {
                     self.offsets.raised[slot] =
                         (d.raised + rise(distance, from, to)).clamp(-distance, distance);
                 }
-                self.last_activity = Instant::now();
+                self.activity.note();
             }
         }
         let f = &mut self.offsets.further[slot];
@@ -334,8 +334,7 @@ impl App {
         let Some(mut r) = self.screen_resize else {
             // Shown only while nothing else is being moved, with a tick as
             // the laser comes onto a corner.
-            let moving =
-                self.panel_drag.is_some() || self.drag_start.is_some() || self.move_start.is_some();
+            let moving = self.panel_drag.is_some() || self.gestures.moves_picture();
             let active = self.pointer.active;
             let hover = (!moving && self.pointer.screen_reach[active].is_some())
                 .then(|| geometry.zip(near(&hands[active])))
@@ -401,7 +400,7 @@ impl App {
             p.settings.screen_distance = d;
             self.corner_cue = Some((pose, shape, r.corner, true));
         }
-        self.last_activity = Instant::now();
+        self.activity.note();
         self.screen_resize = Some(r);
         grip
     }
@@ -417,81 +416,12 @@ impl App {
         }
         if input.recentred {
             self.recenter();
-            self.mouse.reseed_on_recenter();
-            self.aim_steady.reset();
+            self.aiming.recentred();
         }
-        let reach = [0, 1].map(|i| self.pointer.reach(i));
-        self.aim_steady.apply(&mut input.hands, reach, input.dt);
-        // A tracked hand's grip is how far its fingers curl, as they do to
-        // point: it doesn't grab.
-        for hand in input.hands.iter_mut().filter(|h| h.tracked) {
-            hand.squeeze = 0.0;
-        }
-        crate::input::controls::pull_triggers(&mut input.hands, &self.settings.controls);
-        let mut km_events = Vec::new();
-        if let Some(reader) = &mut self.evdev {
-            km_events = reader.poll(!input.unfocused);
-            let status = reader.status();
-            if self.ui.km_status != status {
-                self.ui.km_status = status;
-                self.panels[MAIN].request_repaint();
-            }
-        }
-        if !self.injected_km.is_empty() {
-            let queued = std::mem::take(&mut self.injected_km);
-            if !input.unfocused {
-                km_events.extend(queued);
-            }
-        }
-        let settings = &self.settings.keyboard_mouse;
-        let hands_free = self.settings.hands_free;
-        let status = &self.ui.km_status;
-        let head_ui =
-            hands_free || (settings.point_with_head && (status.keys || status.gamepad.is_some()));
-        self.km_click = if self.ui.km_listening.is_some() {
-            Default::default()
-        } else {
-            let typing = self.keyboard_target().is_some();
-            // The press that brings the dot back from the mouse clicks
-            // nothing: what it would land on wasn't being pointed at.
-            if head_ui && !hands_free && self.mouse.give_up_dot(&km_events, typing) {
-                self.head_pointer.take_over();
-                self.km_controls.drop_click();
-                Default::default()
-            } else {
-                self.km_controls.click(&km_events, settings, typing)
-            }
-        };
-        self.mouse.click(self.km_click, &mut km_events);
-        let mouse_frame = self.mouse.begin_frame(
-            &input.hands,
-            &km_events,
-            self.settings.keyboard_mouse.pointer_speed,
-            self.settings.keyboard_mouse.natural_scroll,
-        );
-        if head_ui != self.head_ui {
-            self.head_ui = head_ui;
-            for panel in self.panels.iter_mut() {
-                hands_free::set_enabled(&panel.ctx, head_ui);
-                panel.request_repaint();
-            }
-        }
-        // Hands-free, nothing but time gives the dot back from the mouse.
-        let mouse_points = mouse_frame.busy || (mouse_frame.active && !hands_free);
-        let head = self.head_pointer.aim(
-            input.head_aim.filter(|_| head_ui),
-            &input.hands,
-            self.pointer.pressed().is_some()
-                || self.panel_drag.is_some()
-                || self.mouse.is_dragging_panel()
-                || mouse_points,
-            input.dt,
-        );
-        // A click where a controller's dot is, or with none of the three
-        // pointing, is a trigger pulled.
-        if self.km_click.held && head.is_none() && !mouse_frame.active {
-            input.hands[self.pointer.active].trigger = 1.0;
-        }
+        self.steady_hands(&mut input);
+        let mut km_events = self.read_devices(input.unfocused);
+        let aimed = self.aim(&mut input, &mut km_events);
+        let head = aimed.head;
         let anchor = self.anchor(&input);
         let eye = input.head.map(|h| h.0).unwrap_or(anchor.w_axis.truncate());
         self.update_visibility();
@@ -502,7 +432,7 @@ impl App {
         // With a keyboard connected, Show keyboard stands in its place.
         self.panels[KEYBOARD].visible = kb_target.is_some();
         self.place_panels(anchor, kb_target);
-        self.panels[WAKE].visible = hands_free
+        self.panels[WAKE].visible = self.settings.hands_free
             && self.playback.is_some()
             && !self.ui_visible
             && head.is_some_and(|h| {
@@ -510,7 +440,7 @@ impl App {
             });
         self.panels.show_strips(head.is_some());
         let mut buzz = Vec::new();
-        let head_hit = self.route_input(&input, anchor, head, mouse_frame, &km_events, &mut buzz);
+        let head_hit = self.route_input(&input, anchor, aimed, &km_events, &mut buzz);
         self.panels[KEYBOARD].visible = self.keyboard_target().is_some();
         // Where the compositor draws the rays, it draws the hands' dot too.
         let dot_apart = input.layers && self.pointer.rays_shown && self.pointer.hands_point();
@@ -820,7 +750,7 @@ impl App {
             && !self.ui.adjust_open
             && !self.ui.tracks_open
             && !self.show_browser
-            && self.last_activity.elapsed().as_secs_f32() > self.settings.auto_hide_secs
+            && self.activity.idle_for().as_secs_f32() > self.settings.auto_hide_secs
         {
             self.ui_visible = false;
         }
@@ -966,92 +896,12 @@ impl App {
         further_slot(panel).map_or(1.0, |i| 1.0 + self.offsets.further[i])
     }
 
-    /// Pointer rays (or with `head`, the head's, or the mouse's) to panel
-    /// events, grips moving panels, and controller / keyboard commands, adding
-    /// the haptic pulses to play to `buzz`; returns the panel and point the
-    /// head's dot is on.
-    fn route_input(
+    pub(super) fn move_panel_with_mouse(
         &mut self,
-        input: &FrameInput,
+        grab: Option<usize>,
+        ray_rot: Quat,
         anchor: Mat4,
-        head: Option<(Vec3, Quat)>,
-        mouse_frame: crate::input::mouse::MouseFrame,
-        km_events: &[crate::input::evdev::KmEvent],
-        buzz: &mut Vec<(usize, f32, i64)>,
-    ) -> Option<(usize, egui::Pos2)> {
-        self.pointer.rays_shown = self.panels.any_ui();
-        self.corner_cue = None;
-        self.pointer.screen_reach = [None; 2];
-        let pressing = self.head_pointer.send_click(&mut self.panels.pointable());
-        if let Some(head) = head {
-            self.mouse.deactivate();
-            let hit = self
-                .pointer
-                .route_head(&mut self.panels.pointable(), head, !pressing);
-            let click_outside = self.km_click.pressed && hit.is_none();
-            self.controller(input, hit.is_some(), (click_outside, None), anchor, buzz);
-            self.keyboard_and_mouse(input, km_events, Vec::new(), hit.is_some(), 0.0, buzz);
-            return hit;
-        }
-        if mouse_frame.active {
-            let default_target = if self.panels[MAIN].visible {
-                Some(self.panels[MAIN].pose)
-            } else if self.panels[BAR].visible {
-                Some(self.panels[BAR].pose)
-            } else {
-                None
-            };
-            let ray = self.mouse.ray(anchor, default_target);
-            let routed = self.pointer.route_mouse(
-                &mut self.panels.pointable(),
-                ray,
-                mouse_frame.left_transition,
-                mouse_frame.alt_held,
-                mouse_frame.wheel_lines,
-            );
-            self.move_panel_with_mouse(routed.grab, ray.1, anchor);
-            let over_ui = routed.over_ui || self.mouse.is_dragging_panel();
-            if mouse_frame.busy && over_ui {
-                self.last_activity = Instant::now();
-            }
-            let mut outside_cmds = Vec::new();
-            self.mouse.update_outside_drag(
-                mouse_frame.left_transition,
-                over_ui,
-                self.playback.is_some(),
-                self.screen_movable(),
-                &mut outside_cmds,
-            );
-            self.controller(input, over_ui, (false, None), anchor, buzz);
-            self.keyboard_and_mouse(
-                input,
-                km_events,
-                outside_cmds,
-                over_ui,
-                mouse_frame.raw_wheel_dy,
-                buzz,
-            );
-            return None;
-        }
-        let routed = self
-            .pointer
-            .route(&mut self.panels.pointable(), &input.hands, input.dt);
-        self.move_panels(routed.grab, &input.hands, anchor, input.dt, buzz);
-        if let Some(hand) = routed.pressed {
-            buzz.push((hand, 0.2, 8));
-        }
-        let grip_outside =
-            self.resize_screen(routed.grip_outside, &input.hands, anchor, input.dt, buzz);
-        let over_ui = routed.over_ui || self.panel_drag.is_some() || self.screen_resize.is_some();
-        let outside = (routed.click_outside, grip_outside);
-        self.controller(input, over_ui, outside, anchor, buzz);
-        // A gamepad's stick isn't for what a controller put down points at.
-        let over_ui = over_ui && self.head_pointer.controllers_used();
-        self.keyboard_and_mouse(input, km_events, Vec::new(), over_ui, 0.0, buzz);
-        None
-    }
-
-    fn move_panel_with_mouse(&mut self, grab: Option<usize>, ray_rot: Quat, anchor: Mat4) {
+    ) {
         let room = anchor.to_scale_rotation_translation().1;
         let rotation = |m: Mat4| m.to_scale_rotation_translation().1;
         let beside_bar = rotation(self.player_anchor(anchor));
@@ -1086,7 +936,7 @@ impl App {
             };
             Some((target, start))
         });
-        let (updated, ended) = self.mouse.update_panel_drag(grab, ray_rot, frame_of);
+        let (updated, ended) = self.aiming.mouse.update_panel_drag(grab, ray_rot, frame_of);
         if let Some((panel, to)) = updated {
             match panel {
                 MAIN => self.offsets.main = to,
@@ -1094,35 +944,9 @@ impl App {
                 PERF => self.offsets.perf = to,
                 _ => self.offsets.bar = to,
             }
-            self.last_activity = Instant::now();
+            self.activity.note();
         } else if ended {
             self.settings.panel_offsets = self.offsets;
-        }
-    }
-
-    /// Presses what the head's dot is on (`hit`) at a click and, hands-free,
-    /// counts its hold there, now that the panel's pass has seen it. A hold
-    /// or a press there keeps the controls up, as does the dot moving on them
-    /// when nothing counts holds.
-    fn hold_head(&mut self, head: Option<(Vec3, Quat)>, hit: Option<(usize, egui::Pos2)>, dt: f32) {
-        let panels = &mut self.panels.pointable();
-        let Some(head) = head else {
-            self.head_pointer.reset(panels);
-            return;
-        };
-        let clicked = hit.filter(|_| self.km_click.pressed);
-        if let Some(hit) = clicked {
-            self.head_pointer.press(panels, head, hit);
-        }
-        let used = if self.settings.hands_free {
-            let secs = self.settings.hands_free_hold_secs;
-            self.head_pointer.hold(panels, head, hit, dt, secs) || self.head_pointer.holding()
-        } else {
-            self.head_pointer.reset(panels);
-            self.head_pointer.moved(head) && hit.is_some()
-        };
-        if clicked.is_some() || used {
-            self.last_activity = Instant::now();
         }
     }
 

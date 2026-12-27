@@ -188,7 +188,7 @@ impl App {
                     self.pause_unwatched();
                 }
                 self.cast_opened(true);
-                self.last_activity = Instant::now();
+                self.activity.note();
                 self.subs.new_video();
                 self.ui.invalidate();
                 self.find_next_episode();

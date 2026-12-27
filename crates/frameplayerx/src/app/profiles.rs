@@ -150,7 +150,7 @@ impl App {
                 self.services.remote.take(),
                 self.services.remote_error.take(),
             ),
-            evdev: self.evdev.take(),
+            evdev: self.km.reader.take(),
             about: std::mem::take(&mut self.ui.about),
             waiting,
             cast_id: self.cast.id,
@@ -170,7 +170,7 @@ impl App {
         }
         if let Some(e) = h.evdev {
             self.ui.km_status = e.status();
-            self.evdev = Some(e);
+            self.km.reader = Some(e);
         }
         self.ui.about = h.about;
         self.updates = h.updates;
