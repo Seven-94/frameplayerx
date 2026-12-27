@@ -1,6 +1,22 @@
-//! The source and media crates' errors in the interface's language. The
+//! Why a video didn't open, and the source and media crates' errors, in the
+//! interface's language. The
 //! crates word them in English for the log; what a server, a file or a
 //! library said inside one is kept as it was said.
+
+use crate::services::OpenError;
+
+pub fn open(e: &OpenError) -> String {
+    match e {
+        OpenError::NoSource => tr!("open-no-source").to_string(),
+        OpenError::NotInserted => tr!("open-not-inserted").to_string(),
+        OpenError::File { path, error, .. } => format!("{path}: {error}"),
+        OpenError::Subtitle(e) => e.to_string(),
+        OpenError::Source(e) | OpenError::AnySource(e) => source(e),
+        OpenError::Transcode(said) => said.clone(),
+        OpenError::Player(e) => media(e),
+        OpenError::Of(name, e) => format!("{name}: {}", open(e)),
+    }
+}
 
 pub fn source(e: &fp_sources::Error) -> String {
     use fp_sources::Error as E;
@@ -75,5 +91,33 @@ pub fn media(e: &fp_media::Error) -> String {
         E::Audio(message) => tr!("error-audio", error = message.as_str()),
         E::Io(io) => tr!("error-io", error = io.to_string()),
         E::Interrupted => tr!("error-interrupted").to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_video_that_does_not_open_says_why_and_whether_it_is_gone() {
+        let not_found = || fp_sources::Error::NotFound("film.mp4".into());
+        let gone = OpenError::Source(not_found());
+        assert_eq!(open(&gone), source(&not_found()));
+        assert!(gone.gone());
+        // A location of no source in particular: others may still have it.
+        assert!(!OpenError::AnySource(not_found()).gone());
+
+        let deleted = |gone| OpenError::File {
+            path: "/videos/film.mp4".into(),
+            error: std::io::ErrorKind::NotFound.into(),
+            gone,
+        };
+        assert!(open(&deleted(true)).starts_with("/videos/film.mp4: "));
+        assert!(deleted(true).gone() && !deleted(false).gone());
+
+        // What it is of goes in front.
+        let refused = OpenError::Transcode("HTTP 500".into()).of("Film (1080p)");
+        assert_eq!(open(&refused), "Film (1080p): HTTP 500");
+        assert!(deleted(true).of("Film").gone() && !refused.gone());
     }
 }

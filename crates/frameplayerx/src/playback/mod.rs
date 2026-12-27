@@ -169,13 +169,13 @@ impl OpenRequest {
     }
 
     /// A persistent resource can only be opened through its embedded owner.
-    pub(crate) fn bound_source_id(&self) -> Result<Option<String>, String> {
+    pub(crate) fn bound_source_id(&self) -> Result<Option<String>, OpenError> {
         if !fp_sources::is_source_location(&self.location) {
             return Ok(self.source_id.clone());
         }
-        let owner = fp_sources::location_owner(&self.location).ok_or(tr!("open-no-source"))?;
+        let owner = fp_sources::location_owner(&self.location).ok_or(OpenError::NoSource)?;
         if self.source_id.as_deref().is_some_and(|id| id != owner) {
-            return Err(tr!("open-no-source").into());
+            return Err(OpenError::NoSource);
         }
         Ok(Some(owner))
     }
@@ -538,29 +538,27 @@ pub fn open(
     library: &Library,
     settings: &Settings,
     reports: &Reports,
-) -> Result<Opened, String> {
+) -> Result<Opened, OpenError> {
     let asked = req.clone();
-    open_request(req, None, opener, library, settings, reports)
-        .or_else(|e| {
-            let Some((was, entry)) = e
-                .gone
-                .then(|| crate::services::follow::find(opener, library, &asked))
-                .flatten()
-            else {
-                return Err(e);
-            };
-            log::info!("gone from where it was: opening {}", entry.location);
-            let now = OpenRequest {
-                location: entry.location.clone(),
-                entry: Some(entry),
-                // The other file's tracks.
-                source_audio: None,
-                source_subtitle: None,
-                ..asked
-            };
-            open_request(now, Some(was), opener, library, settings, reports)
-        })
-        .map_err(|e| e.message)
+    open_request(req, None, opener, library, settings, reports).or_else(|e| {
+        let Some((was, entry)) = e
+            .gone()
+            .then(|| crate::services::follow::find(opener, library, &asked))
+            .flatten()
+        else {
+            return Err(e);
+        };
+        log::info!("gone from where it was: opening {}", entry.location);
+        let now = OpenRequest {
+            location: entry.location.clone(),
+            entry: Some(entry),
+            // The other file's tracks.
+            source_audio: None,
+            source_subtitle: None,
+            ..asked
+        };
+        open_request(now, Some(was), opener, library, settings, reports)
+    })
 }
 
 /// Opens `req` where it says. `was`: the video asked for, whose file is gone
@@ -598,7 +596,7 @@ fn open_request(
             e
         }),
         (Some(e), Some(src)) if fp_sources::is_source_location(&e.location) => {
-            Some(src.details(e).map_err(|e| OpenError::from(&e))?)
+            Some(src.details(e).map_err(OpenError::Source)?)
         }
         (Some(e), Some(src)) => Some(src.details(e).unwrap_or_else(|_| e.clone())),
         // From the library or home: a server's details still carry the
@@ -613,7 +611,7 @@ fn open_request(
             let e = Entry::new(title, req.location.clone(), EntryKind::Video);
             let details = src.details(&e);
             if fp_sources::is_source_location(&req.location) {
-                Some(details.map_err(|e| OpenError::from(&e))?)
+                Some(details.map_err(OpenError::Source)?)
             } else {
                 details.ok()
             }
@@ -623,9 +621,9 @@ fn open_request(
     if let Some(entry) = &entry
         && fp_sources::is_source_location(&entry.location)
     {
-        let owner = fp_sources::location_owner(&entry.location).ok_or(tr!("open-no-source"))?;
+        let owner = fp_sources::location_owner(&entry.location).ok_or(OpenError::NoSource)?;
         if req.source_id.as_deref() != Some(owner.as_str()) {
-            return Err(tr!("open-no-source").into());
+            return Err(OpenError::NoSource);
         }
     }
     let location = entry
@@ -914,8 +912,8 @@ fn open_request(
     // (and so seek), else from the beginning.
     let file_tracks = std::cell::RefCell::new(None);
     let transcoded = |t: &TranscodeTarget| {
-        let fail = |e: String| OpenError::from(format!("{label} ({}): {e}", t.label));
-        let src = source.clone().ok_or_else(|| fail("no server".into()))?;
+        let fail = |e: OpenError| e.of(format!("{label} ({})", t.label));
+        let src = source.clone().ok_or_else(|| fail(OpenError::NoSource))?;
         let mut session = source_session.clone();
         let mut asked = None;
         // Plex would save them for its other apps too, so there only picked
@@ -955,7 +953,7 @@ fn open_request(
             restart = restart_at(src, &location, t, Some(session.clone()));
             stream = restart(first);
         }
-        let stream = stream.map_err(fail)?;
+        let stream = stream.map_err(|e| fail(OpenError::Transcode(e)))?;
         let config = PlayerConfig {
             timeline: Some(fp_media::Timeline {
                 start: first,
@@ -964,7 +962,7 @@ fn open_request(
             }),
             ..player_config(settings, 0.0, record.as_ref())
         };
-        open_player(stream, config, asked).map_err(|e| fail(crate::errors::media(&e)))
+        open_player(stream, config, asked).map_err(|e| fail(OpenError::Player(e)))
     };
     let asked = req
         .transcode
@@ -997,7 +995,7 @@ fn open_request(
                             log::info!("{label}: {e}; asking Plex to transcode");
                             Ok(Err(t.clone()))
                         }
-                        _ => Err(OpenError::from(&e)),
+                        _ => Err(OpenError::Source(e)),
                     },
                 },
                 _ => match &download {
@@ -1030,15 +1028,11 @@ fn open_request(
                         instead(t).map_err(failed)?
                     }
                     (Err(e), _) => {
-                        let e = crate::errors::media(&e);
+                        let e = OpenError::Player(e);
                         // This is logged, and reports know only the
                         // library's names to hide.
-                        let e = if req.cast {
-                            e.to_string()
-                        } else {
-                            format!("{label}: {e}")
-                        };
-                        return Err(failed(e.into()));
+                        let e = if req.cast { e } else { e.of(&*label) };
+                        return Err(failed(e));
                     }
                 },
                 Err(t) => instead(t).map_err(failed)?,
@@ -3644,7 +3638,7 @@ pub(crate) mod tests {
         server: Arc<Unplayable>,
         quality: Quality,
         transcode: Option<&str>,
-    ) -> Result<Opened, String> {
+    ) -> Result<Opened, OpenError> {
         let opener = Opener::new();
         opener.insert_source(server);
         let mut entry = Entry::new("Film", "mb:http://s#item=1", EntryKind::Video);

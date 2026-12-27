@@ -1,6 +1,7 @@
 //! Background work's results, handed to what asked for them.
 
 use super::*;
+use crate::services::OpenError;
 use crate::ui::QueueAction;
 
 pub(super) type PlexLink = Option<(
@@ -20,7 +21,7 @@ pub(super) type PlexSwitch = Result<
 >;
 
 pub(super) enum Job {
-    Opened(u64, Box<Result<Opened, String>>),
+    Opened(u64, Box<Result<Opened, OpenError>>),
     Listed {
         source: String,
         location: Option<String>,

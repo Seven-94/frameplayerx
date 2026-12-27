@@ -345,6 +345,7 @@ mod tests {
     use super::*;
     use crate::playback::watch::Reports;
     use crate::playback::{self, Opened};
+    use crate::services::OpenError;
     use crate::settings::Settings;
     use fp_core::sync::lock;
     use fp_sources::{
@@ -547,7 +548,7 @@ mod tests {
             fp_core::local::location(&self.dir.join(name)).unwrap()
         }
 
-        fn open(&self, source: &str, location: &str, entry: bool) -> Result<Opened, String> {
+        fn open(&self, source: &str, location: &str, entry: bool) -> Result<Opened, OpenError> {
             let settings = Settings {
                 hardware_decoding: false,
                 haptics_enabled: false,

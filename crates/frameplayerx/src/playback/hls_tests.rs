@@ -350,7 +350,7 @@ fn a_cast_stream_plays_whatever_sources_there_are() {
             ..Default::default()
         };
         let playback = open(request, &opener, &library, &settings, &Reports::start())
-            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"))
             .playback;
         assert_eq!(playback.player.can_seek(), skips, "{name}");
         playback.close(&library);
