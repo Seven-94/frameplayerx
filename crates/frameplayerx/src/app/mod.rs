@@ -17,7 +17,7 @@ mod tasks;
 mod typing;
 
 use frame::{escape, key};
-pub use profiles::{Handover, ProfileChange};
+pub use profiles::{Handover, ProfileChange, first_app, make_app, next_app};
 use tasks::Job;
 
 use crate::input::hands_free;
@@ -730,7 +730,7 @@ impl App {
     }
 
     /// Starts reading keyboards, mice and gamepads from `/dev/input/event*`
-    /// (called in `run_xr`, left off in unit tests and `--preview` so host
+    /// (called in `headset::run`, left off in unit tests and `--preview` so host
     /// typing never leaks into scripted runs).
     pub fn enable_evdev(&mut self) {
         let reader = crate::input::evdev::EvdevReader::new();

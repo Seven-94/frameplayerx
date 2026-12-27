@@ -70,9 +70,10 @@
 //! | `fade-lights L0 L1 FRAMES` | smooth eased house-lights transition |
 //! | `record-start FILE [FPS]` / `record-stop` | pipe supersampled frames into `ffmpeg` |
 
+use crate::Error;
 use crate::app::{App, FrameInput};
+use crate::cli::Args;
 use crate::platform::audio_outputs::{AudioOutput, AudioOutputs};
-use crate::{Args, Error};
 use fp_render::capture::OffscreenEyes;
 use fp_render::math::{Fov, projection, view};
 use fp_render::{EyeView, Gpu, Renderer};
@@ -1178,7 +1179,7 @@ impl Sim {
                 if arg.is_empty() {
                     return Err("open needs a location".into());
                 }
-                let loc = crate::location(arg);
+                let loc = crate::cli::location(arg);
                 self.app.open(crate::playback::OpenRequest {
                     location: loc,
                     ..Default::default()
@@ -1750,7 +1751,7 @@ impl Sim {
                     None,
                 )?;
                 let old = std::mem::replace(&mut self.app, stand_in);
-                let next = crate::next_app(old, &mut self.renderer, change)?;
+                let next = crate::app::next_app(old, &mut self.renderer, change)?;
                 std::mem::replace(&mut self.app, next).shutdown();
                 self.app.repaint_all();
                 self.run_frames(3)?;
@@ -2128,10 +2129,10 @@ pub fn run(args: &Args, out: &Path) -> Result<(), Error> {
     std::fs::create_dir_all(out)?;
     let gpu = Arc::new(Gpu::headless()?);
     let renderer = Renderer::new(gpu.clone(), ash::vk::Format::R8G8B8A8_SRGB)?;
-    crate::allow_hardware(&renderer);
+    crate::headset::allow_hardware(&renderer);
     let size = args.size.unwrap_or(1024);
     let eyes = OffscreenEyes::new(&renderer, size, size)?;
-    let mut app = crate::make_app(
+    let mut app = crate::app::make_app(
         crate::settings::Settings::load(&crate::settings::Settings::path()),
         fp_library::Library::open_default(),
         None,
@@ -2150,7 +2151,7 @@ pub fn run(args: &Args, out: &Path) -> Result<(), Error> {
     ]);
     if let Some(o) = &args.open {
         app.open(crate::playback::OpenRequest {
-            location: crate::location(o),
+            location: crate::cli::location(o),
             ..Default::default()
         });
     }

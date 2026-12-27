@@ -14,5 +14,6 @@ pub mod linux;
 #[cfg(target_arch = "x86_64")]
 pub mod pc;
 pub mod running;
+pub mod steamvr;
 #[cfg(windows)]
 pub mod win;

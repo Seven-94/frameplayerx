@@ -1574,7 +1574,7 @@ fn check_button(ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     }
 }
 
-/// What the app tells About about the headset at start (main.rs), in the
+/// What the app tells About about the headset at start (`headset::run`), in the
 /// interface's language.
 fn about_text(text: &str) -> &str {
     match text {
