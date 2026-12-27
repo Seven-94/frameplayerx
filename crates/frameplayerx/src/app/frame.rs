@@ -7,6 +7,9 @@ use crate::wording::display_title;
 use fp_media::audio::surround;
 use fp_render::{CinemaParams, CinemaRoom};
 
+/// How long a toast stays over the video.
+const VIDEO_TOAST_SECS: f32 = 3.0;
+
 /// The cinema round a flat video: whether it showed last frame, and its
 /// house lights.
 pub(super) struct Cinema {
@@ -468,7 +471,7 @@ impl App {
         );
         if head_ui != self.head_ui {
             self.head_ui = head_ui;
-            for panel in &mut self.panels {
+            for panel in self.panels.iter_mut() {
                 hands_free::set_enabled(&panel.ctx, head_ui);
                 panel.request_repaint();
             }
@@ -502,22 +505,16 @@ impl App {
         self.panels[WAKE].visible = hands_free
             && self.playback.is_some()
             && !self.ui_visible
-            && head.is_some_and(|h| looks_near(h, &self.panels[WAKE], WAKE_REVEAL_DEG));
-        for (strip, &owner) in self.scroll_strips.iter_mut().zip(&SCROLLED) {
-            let owner = &self.panels[owner];
-            strip.visible =
-                head.is_some() && owner.visible && !hands_free::lists(&owner.ctx).is_empty();
-        }
+            && head.is_some_and(|h| {
+                panels::looks_near(h, &self.panels[WAKE], panels::WAKE_REVEAL_DEG)
+            });
+        self.panels.show_strips(head.is_some());
         let mut buzz = Vec::new();
         let head_hit = self.route_input(&input, anchor, head, mouse_frame, &km_events, &mut buzz);
         self.panels[KEYBOARD].visible = self.keyboard_target().is_some();
         // Where the compositor draws the rays, it draws the hands' dot too.
         let dot_apart = input.layers && self.pointer.rays_shown && self.pointer.hands_point();
-        for p in pointable(
-            &mut self.panels,
-            &mut self.perf.panel,
-            &mut self.scroll_strips,
-        ) {
+        for p in self.panels.pointable() {
             p.set_dot_apart(dot_apart);
         }
         let opening = self.opening.seq();
@@ -528,8 +525,13 @@ impl App {
             hover.filter(|_| opening == self.opening.seq()),
         );
         self.hold_head(head, head_hit, input.dt);
-        self.perf
-            .update(self.playback.as_ref(), &self.settings, renderer, &input);
+        self.perf.update(
+            &mut self.panels.perf,
+            self.playback.as_ref(),
+            &self.settings,
+            renderer,
+            &input,
+        );
         let (frame, video, passthrough) = self.video(renderer, &input, anchor);
         let (quads, layers) = self.compose(&input, eye);
         FrameOutput {
@@ -897,35 +899,11 @@ impl App {
         self.panels[WAKE].pose = place_around(
             self.player_turned(anchor, [0.0; 2], true),
             0.0,
-            -WAKE_DOWN_DEG,
-            WAKE_DISTANCE,
+            -panels::WAKE_DOWN_DEG,
+            panels::WAKE_DISTANCE,
             0.0,
         );
-        // Each scroll strip's left edge meets its panel's body, which stops
-        // short of the panel's edge by the room for its shadow.
-        for (strip, &owner) in self.scroll_strips.iter_mut().zip(&SCROLLED) {
-            let owner = &self.panels[owner];
-            let metres_per_pt = owner.size.x / owner.points().x;
-            let body = owner.size.x / 2.0 - ui::widgets::SHADOW_ROOM.right as f32 * metres_per_pt;
-            let x = body + strip.size.x / 2.0;
-            strip.pose = owner.pose * Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
-        }
-        self.panels[TRACKS].pose = above_bar(&self.panels[BAR], &self.panels[TRACKS]);
-        self.panels[CLOCK].pose = clock_pose(&self.panels[BAR], &self.panels[CLOCK]);
-        self.panels[SKIP].pose = skip_pose(
-            &self.panels[BAR],
-            self.panels[TRACKS]
-                .visible
-                .then(|| self.panels[TRACKS].size.y),
-            &self.panels[SKIP],
-        );
-        // Above the picker and Skip, when they show.
-        let above = [TRACKS, SKIP]
-            .iter()
-            .filter(|&&i| self.panels[i].visible)
-            .map(|&i| self.panels[i].size.y)
-            .reduce(|a, b| a + b);
-        self.panels[TOAST].pose = toast_pose(&self.panels[BAR], above, &self.panels[TOAST]);
+        self.panels.place_on_bar();
         let adjust_k = self.nearer_or_further(ADJUST);
         let adjust_d = ADJUST_DISTANCE * adjust_k;
         // Moved straight up or down, the bar takes it along too.
@@ -965,23 +943,20 @@ impl App {
         let start = perf_start_yaw(
             self.panels[MAIN].size.x,
             self.panels[BAR].size.x,
-            self.perf.panel.size.x,
+            self.panels.perf.size.x,
         );
         let [py, pp] = self.offsets.perf;
         let perf_k = self.nearer_or_further(PERF);
         let perf_d = PERF_DISTANCE * perf_k;
         let perf_lift = perf_up - straight_down(PERF_DISTANCE);
-        self.perf.panel.pose = place_around(anchor, start + py, pp, perf_d, perf_lift * perf_k);
+        self.panels.perf.pose = place_around(anchor, start + py, pp, perf_d, perf_lift * perf_k);
 
+        self.panels.place_strips();
         let (offsets, kb_on_bar) = (self.offsets, kb_target == Some(TRACKS));
-        for (i, p) in self.panels.iter_mut().enumerate() {
-            p.set_distance_factor(panel_distance_factor(&offsets, i, kb_on_bar));
-        }
-        for (strip, &owner) in self.scroll_strips.iter_mut().zip(&SCROLLED) {
-            strip.set_distance_factor(panel_distance_factor(&offsets, owner, kb_on_bar));
-        }
-        self.perf
-            .panel
+        self.panels
+            .set_distance_factors(|i| panel_distance_factor(&offsets, i, kb_on_bar));
+        self.panels
+            .perf
             .set_distance_factor(self.nearer_or_further(PERF));
     }
 
@@ -1004,25 +979,15 @@ impl App {
         km_events: &[crate::input::evdev::KmEvent],
         buzz: &mut Vec<(usize, f32, i64)>,
     ) -> Option<(usize, egui::Pos2)> {
-        self.pointer.rays_shown = self.any_ui();
+        self.pointer.rays_shown = self.panels.any_ui();
         self.corner_cue = None;
         self.pointer.screen_reach = [None; 2];
-        let pressing = self.head_pointer.send_click(&mut pointable(
-            &mut self.panels,
-            &mut self.perf.panel,
-            &mut self.scroll_strips,
-        ));
+        let pressing = self.head_pointer.send_click(&mut self.panels.pointable());
         if let Some(head) = head {
             self.mouse.deactivate();
-            let hit = self.pointer.route_head(
-                &mut pointable(
-                    &mut self.panels,
-                    &mut self.perf.panel,
-                    &mut self.scroll_strips,
-                ),
-                head,
-                !pressing,
-            );
+            let hit = self
+                .pointer
+                .route_head(&mut self.panels.pointable(), head, !pressing);
             let click_outside = self.km_click.pressed && hit.is_none();
             self.controller(input, hit.is_some(), (click_outside, None), anchor, buzz);
             self.keyboard_and_mouse(input, km_events, Vec::new(), hit.is_some(), 0.0, buzz);
@@ -1038,11 +1003,7 @@ impl App {
             };
             let ray = self.mouse.ray(anchor, default_target);
             let routed = self.pointer.route_mouse(
-                &mut pointable(
-                    &mut self.panels,
-                    &mut self.perf.panel,
-                    &mut self.scroll_strips,
-                ),
+                &mut self.panels.pointable(),
                 ray,
                 mouse_frame.left_transition,
                 mouse_frame.alt_held,
@@ -1072,15 +1033,9 @@ impl App {
             );
             return None;
         }
-        let routed = self.pointer.route(
-            &mut pointable(
-                &mut self.panels,
-                &mut self.perf.panel,
-                &mut self.scroll_strips,
-            ),
-            &input.hands,
-            input.dt,
-        );
+        let routed = self
+            .pointer
+            .route(&mut self.panels.pointable(), &input.hands, input.dt);
         self.move_panels(routed.grab, &input.hands, anchor, input.dt, buzz);
         if let Some(hand) = routed.pressed {
             buzz.push((hand, 0.2, 8));
@@ -1150,11 +1105,7 @@ impl App {
     /// or a press there keeps the controls up, as does the dot moving on them
     /// when nothing counts holds.
     fn hold_head(&mut self, head: Option<(Vec3, Quat)>, hit: Option<(usize, egui::Pos2)>, dt: f32) {
-        let panels = &mut pointable(
-            &mut self.panels,
-            &mut self.perf.panel,
-            &mut self.scroll_strips,
-        );
+        let panels = &mut self.panels.pointable();
         let Some(head) = head else {
             self.head_pointer.reset(panels);
             return;
@@ -1259,32 +1210,12 @@ impl App {
         if painted[SKIP] {
             self.panels[SKIP].solid = skip_card;
         }
-        for panel in &mut self.panels {
+        for panel in self.panels.iter_mut() {
             if let Some(text) = panel.copied.take() {
                 self.typing.copy(text);
             }
         }
-        // A strip's keys follow its panel's lists, so it paints after it.
-        for (strip, &owner) in self.scroll_strips.iter_mut().zip(&SCROLLED) {
-            if painted[owner] {
-                strip.request_repaint();
-            }
-            if !strip.needs_paint() {
-                continue;
-            }
-            let lists = hands_free::lists(&self.panels[owner].ctx);
-            let mut asked = None;
-            let r = strip.paint(renderer, input.time, |ctx| {
-                asked = ui::widgets::scroll_strip(ctx, &lists);
-            });
-            if let Err(e) = r {
-                log::error!("painting a scroll strip: {e}");
-            }
-            if let Some((list, dir)) = asked {
-                hands_free::scroll(&self.panels[owner].ctx, list, dir);
-                self.panels[owner].request_repaint();
-            }
-        }
+        self.panels.paint_strips(renderer, input.time, painted);
         for a in actions {
             self.apply(a);
         }
@@ -1499,12 +1430,7 @@ impl App {
     fn compose(&mut self, input: &FrameInput, eye: Vec3) -> (Vec<QuadDraw>, Vec<LayerDraw>) {
         let mut quads = Vec::new();
         quads.extend(self.subs.quads(input.dt));
-        for p in self
-            .panels
-            .iter_mut()
-            .chain([&mut self.perf.panel])
-            .chain(&mut self.scroll_strips)
-        {
+        for p in self.panels.every() {
             p.update_fade(input.dt);
         }
         // Draw the compact preview into the eyes. An XR quad layer would
@@ -1517,25 +1443,8 @@ impl App {
                 quads.push(q);
             }
         }
-        let strips = (SCROLL_LAYER..).zip(&self.scroll_strips);
-        let mut order: Vec<(u64, &Panel)> = self
-            .panels
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (i as u64, p))
-            .chain([(PERF_LAYER, &self.perf.panel)])
-            .chain(strips)
-            .filter(|(_, p)| p.shown())
-            .collect();
-        let distance = |p: &Panel| (p.pose.w_axis.truncate() - eye).length();
-        let keys = back_to_front(
-            &self.layer_order,
-            order.iter().map(|(key, p)| (*key, distance(p))).collect(),
-        );
-        order.sort_by_key(|(key, _)| keys.iter().position(|k| k == key));
-        self.layer_order = keys;
         let mut layers = Vec::new();
-        for (key, p) in order {
+        for (key, p) in self.panels.back_to_front(eye) {
             match p.id {
                 // Fully shown: the compositor draws it. Fading: drawn into
                 // the eyes, where opacity works.
@@ -1549,7 +1458,7 @@ impl App {
                 _ => quads.extend(p.quad()),
             }
         }
-        let any_ui = self.any_ui();
+        let any_ui = self.panels.any_ui();
         if input.layers {
             layers.extend(self.pointer.ray_layers(eye, any_ui));
         } else {
@@ -1559,15 +1468,6 @@ impl App {
             quads.extend(corner_bracket(pose, shape, corner, held, eye));
         }
         (quads, layers)
-    }
-
-    /// A panel that the rays are drawn for is up. The toast and the
-    /// performance overlay don't count: they stay up while you watch.
-    fn any_ui(&self) -> bool {
-        self.panels
-            .iter()
-            .enumerate()
-            .any(|(i, p)| i != TOAST && p.visible)
     }
 }
 
@@ -1585,81 +1485,6 @@ pub(super) fn key(key: egui::Key) -> egui::Event {
         repeat: false,
         modifiers: egui::Modifiers::NONE,
     }
-}
-
-/// What a pointer can land on, in the order of its panel indices: the
-/// panels up to the toast, which rays pass through as they do the clock, the
-/// performance overlay at [`PERF`], then the scroll strips and Skip.
-pub(super) fn pointable<'a>(
-    panels: &'a mut [Panel; 9],
-    perf: &'a mut Panel,
-    strips: &'a mut [Panel; 3],
-) -> [&'a mut Panel; 11] {
-    let [a, b, c, d, e, wake, _toast, _clock, skip] = panels;
-    let [s0, s1, s2] = strips;
-    [a, b, c, d, e, wake, perf, s0, s1, s2, skip]
-}
-
-/// The head (`head`, its position and turn) points within `deg` degrees of
-/// the middle of `panel`.
-fn looks_near((pos, rot): (Vec3, Quat), panel: &Panel, deg: f32) -> bool {
-    let to = (panel.pose.w_axis.truncate() - pos).normalize_or_zero();
-    (rot * Vec3::NEG_Z).angle_between(to) < deg.to_radians()
-}
-
-/// Where the audio and subtitles picker goes: on the control bar's plane,
-/// right on top of it, its right edge over the end of what the bar holds.
-/// Its bottom edge meets the top of the bar's body, so neither panel covers
-/// the other's controls.
-fn above_bar(bar: &Panel, picker: &Panel) -> Mat4 {
-    let room = ui::widgets::SHADOW_ROOM;
-    // Metres per point of each.
-    let b = bar.size.x / bar.points().x;
-    let p = picker.size.x / picker.points().x;
-    let top = bar.size.y / 2.0 - room.top as f32 * b;
-    let right = bar.size.x / 2.0 - (room.right as f32 + ui::player::BAR_MARGIN as f32) * b;
-    let x = right + room.right as f32 * p - picker.size.x / 2.0;
-    let y = top + picker.size.y / 2.0;
-    bar.pose * Mat4::from_translation(Vec3::new(x, y, 0.0))
-}
-
-/// Where the clock goes: on the control bar's plane, its bottom edge on the
-/// top of the bar's body and its pill's left edge over the start of what the
-/// bar holds.
-fn clock_pose(bar: &Panel, clock: &Panel) -> Mat4 {
-    let room = ui::widgets::SHADOW_ROOM;
-    // Metres per point of each.
-    let b = bar.size.x / bar.points().x;
-    let c = clock.size.x / clock.points().x;
-    let top = bar.size.y / 2.0 - room.top as f32 * b;
-    let left = -bar.size.x / 2.0 + (room.left as f32 + ui::player::BAR_MARGIN as f32) * b;
-    let x = left - room.left as f32 * c + clock.size.x / 2.0;
-    let y = top + clock.size.y / 2.0;
-    bar.pose * Mat4::from_translation(Vec3::new(x, y, 0.0))
-}
-
-/// Where Skip intro, Skip credits and Up next go: on the control bar's
-/// plane, its bottom edge on the top of the bar's body, or `above` it by the
-/// open audio and subtitles picker, and its card's right edge over the end
-/// of what the bar holds.
-fn skip_pose(bar: &Panel, above: Option<f32>, skip: &Panel) -> Mat4 {
-    let room = ui::widgets::SHADOW_ROOM;
-    // Metres per point of each.
-    let b = bar.size.x / bar.points().x;
-    let k = skip.size.x / skip.points().x;
-    let top = bar.size.y / 2.0 - room.top as f32 * b + above.unwrap_or(0.0);
-    let right = bar.size.x / 2.0 - (room.right as f32 + ui::player::BAR_MARGIN as f32) * b;
-    let x = right + room.right as f32 * k - skip.size.x / 2.0;
-    let y = top + skip.size.y / 2.0;
-    bar.pose * Mat4::from_translation(Vec3::new(x, y, 0.0))
-}
-
-/// Centred above the control bar's body, and above the picker, `above` metres
-/// tall, when it is open.
-fn toast_pose(bar: &Panel, above: Option<f32>, toast: &Panel) -> Mat4 {
-    let room = ui::widgets::SHADOW_ROOM.top as f32 * bar.size.x / bar.points().x;
-    let y = bar.size.y / 2.0 - room + above.unwrap_or(0.0) + toast.size.y / 2.0;
-    bar.pose * Mat4::from_translation(Vec3::new(0.0, y, 0.0))
 }
 
 /// How far a held panel can be pushed back or pulled in, as a share of its
@@ -1779,34 +1604,6 @@ fn panel_distance_factor(
     slot.map_or(1.0, |i| 1.0 + offsets.further[i])
 }
 
-/// Layer keys back to front, given each panel's distance from the eye: the
-/// furthest first, so nearer panels cover further ones. Panels about as far
-/// away keep `last`'s order, and one that has just appeared (a toast, the
-/// keyboard) goes in among them by its distance. SteamVR shows a layer's
-/// new picture a frame after its new place, so two trading places (the
-/// library and the performance overlay, as the head moved) flashed one's
-/// picture where the other is.
-fn back_to_front(last: &[u64], mut far: Vec<(u64, f32)>) -> Vec<u64> {
-    far.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let mut kept: Vec<(u64, f32)> = last
-        .iter()
-        .filter_map(|k| far.iter().find(|(key, _)| key == k).copied())
-        .collect();
-    let holds = kept.iter().enumerate().all(|(i, &(_, a))| {
-        kept[i + 1..]
-            .iter()
-            .all(|&(_, b)| a + LAYER_ORDER_SLACK >= b)
-    });
-    if !holds {
-        return far.into_iter().map(|(key, _)| key).collect();
-    }
-    for &(key, d) in far.iter().filter(|(key, _)| !last.contains(key)) {
-        let at = kept.iter().position(|&(_, b)| b < d).unwrap_or(kept.len());
-        kept.insert(at, (key, d));
-    }
-    kept.into_iter().map(|(key, _)| key).collect()
-}
-
 /// Degrees left of forward where the performance overlay starts: just clear of
 /// the library panel and the control bar, given their widths and its own.
 fn perf_start_yaw(library: f32, bar: f32, perf: f32) -> f32 {
@@ -1895,51 +1692,6 @@ mod tests {
         let l = listener(None, true, Mat4::from_quat(turn), Vec3::ZERO, turn);
         let ahead = Quat::from_array(l.rotation) * Vec3::NEG_Z;
         assert!(ahead.dot(Vec3::NEG_Z) > 0.999, "{ahead}");
-    }
-
-    #[test]
-    fn layers_go_furthest_first() {
-        assert_eq!(back_to_front(&[], vec![(0, 1.0), (9, 1.5)]), [9, 0]);
-    }
-
-    #[test]
-    fn layers_about_as_far_away_keep_their_order() {
-        // The overlay now a little further than the library, as the head moved.
-        assert_eq!(back_to_front(&[0, 9], vec![(0, 1.47), (9, 1.5)]), [0, 9]);
-    }
-
-    #[test]
-    fn layers_trade_places_once_clearly_nearer() {
-        assert_eq!(back_to_front(&[0, 9], vec![(0, 1.0), (9, 1.5)]), [9, 0]);
-    }
-
-    #[test]
-    fn a_new_layer_goes_in_by_its_distance_and_the_rest_keep_their_order() {
-        assert_eq!(
-            back_to_front(&[0], vec![(0, 1.47), (9, 1.5), (3, 0.9)]),
-            [9, 0, 3]
-        );
-        // A toast appearing doesn't swap the library and the overlay.
-        assert_eq!(
-            back_to_front(&[0, 9], vec![(0, 1.47), (9, 1.5), (5, 1.0)]),
-            [0, 9, 5]
-        );
-    }
-
-    #[test]
-    fn the_dot_shows_wherever_show_controls_does() {
-        let mut wake = growing_panel(WAKE_PX, WAKE_PX[0] as f32 * BAR_M_PER_PX, 1.25);
-        wake.set_scale(*UI_SCALES.start());
-        wake.pose = Mat4::from_translation(Vec3::new(0.0, 0.0, -WAKE_DISTANCE));
-        wake.visible = true;
-        for way in 0..16 {
-            let way = Quat::from_rotation_z(way as f32 * std::f32::consts::TAU / 16.0);
-            let tilt = Quat::from_rotation_x((WAKE_REVEAL_DEG - 0.1).to_radians());
-            let head = (Vec3::ZERO, way * tilt);
-            assert!(looks_near(head, &wake, WAKE_REVEAL_DEG));
-            let hit = Pointer::default().route_head(&mut [&mut wake], head, true);
-            assert!(hit.is_some(), "{way:?}");
-        }
     }
 
     #[test]
@@ -2147,72 +1899,23 @@ mod tests {
     }
 
     #[test]
-    fn a_toast_sits_above_the_bar_and_any_picker() {
-        let mut bar = growing_panel(BAR_PX, BAR_PX[0] as f32 * BAR_M_PER_PX, 1.25);
-        let mut toast = growing_panel([1100, 90], 1100.0 * BAR_M_PER_PX, 1.25);
-        bar.pose = place(Mat4::IDENTITY, 0.0, 1.05, -0.32, 22.0);
-        let height = |pose: Mat4| bar.pose.inverse().transform_point3(pose.w_axis.truncate());
-        toast.pose = toast_pose(&bar, None, &toast);
-        let alone = height(toast.pose);
-        assert!(alone.x.abs() < 1e-5, "centred: {alone}");
-        assert!(
-            alone.y - toast.size.y / 2.0 > 0.0,
-            "clear of the bar's middle"
-        );
-        let with_picker = height(toast_pose(&bar, Some(0.5), &toast));
-        assert!((with_picker.y - alone.y - 0.5).abs() < 1e-5);
-    }
-
-    #[test]
     fn the_performance_overlay_starts_in_view_and_clear_of_the_other_panels() {
         let half = |width: f32, distance: f32| (width / 2.0 / distance).atan().to_degrees();
-        let library = floating_panel([1600, 1000], 1.8, 1.25);
         for scale in [0.8, 1.0, 1.5] {
-            let mut bar = growing_panel(BAR_PX, BAR_PX[0] as f32 * BAR_M_PER_PX, 1.25);
-            let mut perf = PerfOverlay::new().panel;
-            bar.set_scale(scale);
-            perf.set_scale(scale);
-            let yaw = perf_start_yaw(library.size.x, bar.size.x, perf.size.x);
-            let inner = yaw - half(perf.size.x, PERF_DISTANCE);
-            assert!(inner > half(library.size.x, 1.5), "{scale}: {inner}");
-            assert!(inner > half(bar.size.x, 1.05), "{scale}: {inner}");
+            let mut panels = Panels::new();
+            for p in panels.every() {
+                p.set_scale(scale);
+            }
+            let widths = [&panels[MAIN], &panels[BAR], &panels.perf].map(|p| p.size.x);
+            let [library, bar, perf] = widths;
+            let yaw = perf_start_yaw(library, bar, perf);
+            let inner = yaw - half(perf, PERF_DISTANCE);
+            assert!(inner > half(library, 1.5), "{scale}: {inner}");
+            assert!(inner > half(bar, 1.05), "{scale}: {inner}");
             if scale == 1.0 {
-                let outer = yaw + half(perf.size.x, PERF_DISTANCE);
+                let outer = yaw + half(perf, PERF_DISTANCE);
                 assert!(outer < 55.0, "{outer}° is beyond the edge of the view");
             }
-        }
-    }
-
-    #[test]
-    fn the_picker_sits_on_the_bar_without_covering_it() {
-        for scale in [1.0, 1.4] {
-            let mut bar = growing_panel(BAR_PX, BAR_PX[0] as f32 * BAR_M_PER_PX, 1.25);
-            let mut picker = growing_panel([850, 560], 850.0 * BAR_M_PER_PX, 1.25);
-            bar.set_scale(scale);
-            picker.set_scale(scale);
-            bar.pose = place(Mat4::IDENTITY, 0.0, 1.05, -0.32, 22.0);
-            picker.pose = above_bar(&bar, &picker);
-            let room = ui::widgets::SHADOW_ROOM;
-            let pts = bar.points();
-            let bar_top = bar.world_point(egui::pos2(pts.x / 2.0, room.top as f32));
-            let picker_pts = picker.points();
-            let picker_bottom = picker.world_point(egui::pos2(picker_pts.x / 2.0, picker_pts.y));
-            // In the same plane, the picker's bottom edge on the bar's body's
-            // top one, and its body's right end over the end of the bar's
-            // content.
-            let axis = |v: Vec3| bar.pose.transform_vector3(v);
-            assert!(axis(Vec3::Z).abs_diff_eq(picker.pose.transform_vector3(Vec3::Z), 1e-5));
-            assert!((bar_top - picker_bottom).dot(axis(Vec3::Z)).abs() < 1e-5);
-            let gap = (picker_bottom - bar_top).dot(axis(Vec3::Y));
-            assert!(gap.abs() < 1e-4, "{scale}: {gap}");
-            let margin = room.right as f32 + ui::player::BAR_MARGIN as f32;
-            let content_end = bar.world_point(egui::pos2(pts.x - margin, pts.y / 2.0));
-            let body_end = picker.world_point(egui::pos2(
-                picker_pts.x - room.right as f32,
-                picker_pts.y / 2.0,
-            ));
-            let off = (content_end - body_end).dot(axis(Vec3::X));
-            assert!(off.abs() < 1e-4, "{scale}: {off}");
         }
     }
 }

@@ -1,7 +1,7 @@
 //! The open video's subtitles: on a panel in the room, or for ASS and SSA
 //! ones drawn onto a flat picture.
 
-use super::panel;
+use super::panels::panel;
 use crate::jobs::Jobs;
 use crate::playback::styled_subtitles::StyledSubtitles;
 use crate::playback::{self, Playback};

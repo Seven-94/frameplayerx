@@ -2,6 +2,7 @@
 //! one tile. Its panel is hidden between hovers, so pointing at the seek bar
 //! again doesn't build it anew, and released when the video closes.
 
+use super::panels::panel;
 use super::*;
 use crate::ui::player::SeekHover;
 use crate::ui::{theme, widgets};

@@ -15,6 +15,7 @@ mod haptics;
 mod input;
 mod locks;
 mod opening;
+mod panels;
 mod perf_overlay;
 mod plex;
 mod profiles;
@@ -36,6 +37,7 @@ use feeds::Feeds;
 use folder_play_all::FolderPlayAll;
 use frame::{escape, key};
 use opening::Opening;
+use panels::{ADJUST, BAR, CLOCK, KEYBOARD, MAIN, PERF, Panels, SKIP, TOAST, TRACKS, WAKE};
 use perf_overlay::PerfOverlay;
 use profiles::Waiting;
 pub use profiles::{Handover, ProfileChange, first_app, make_app, next_app};
@@ -140,64 +142,6 @@ pub struct FrameOutput {
     pub restart: bool,
 }
 
-const MAIN: usize = 0;
-const BAR: usize = 1;
-const ADJUST: usize = 2;
-const KEYBOARD: usize = 3;
-/// The audio and subtitles picker, above the control bar.
-const TRACKS: usize = 4;
-/// Show controls, below the picture while the control bar is hidden: with
-/// hands-free navigation there is no trigger to bring the bar back.
-const WAKE: usize = 5;
-/// How far down it is: about where the bar starts, and clear of what you
-/// watch, as a default screen's bottom edge is about 23° down and a cinema's
-/// screen may stand well above you.
-const WAKE_DOWN_DEG: f32 = 36.0;
-/// Metres away.
-const WAKE_DISTANCE: f32 = 1.05;
-/// Show controls shows only while the head points this close to it, so it is
-/// out of sight while you watch.
-const WAKE_REVEAL_DEG: f32 = 10.0;
-/// Its panel, mostly clear, reaches as far as that at the smallest interface
-/// size too: wherever the key shows, so does the dot to bring onto it.
-const WAKE_PX: [u32; 2] = [560, 560];
-/// A toast over the video, above where the control bar sits. Nothing to point
-/// at, so the rays pass through it and don't show for it.
-const TOAST: usize = 6;
-/// The time of day and when the video ends, above the control bar's left end
-/// and shown with it. Nothing to point at, like the toast.
-const CLOCK: usize = 7;
-/// The clock pill's widest, in points.
-const CLOCK_PTS: f32 = 440.0;
-/// Skip intro, Skip credits or Up next, above the control bar's right end
-/// while the server's markers offer one, with the bar shown or not.
-const SKIP: usize = 8;
-/// How long a toast stays over the video.
-const VIDEO_TOAST_SECS: f32 = 3.0;
-/// The control bar's body in pixels.
-const BAR_PX: [u32; 2] = [1400, 268];
-/// Metres per pixel of the control bar and of the picker on it.
-const BAR_M_PER_PX: f32 = 1.2 / 1400.0;
-/// The audio and subtitles picker's body in pixels: as wide as what the
-/// control bar holds (inside its margins, of points 1.25 pixels each), so
-/// that the picker can reach from end to end of it.
-const PICKER_PX: [u32; 2] = [BAR_PX[0] - 2 * ui::player::BAR_MARGIN as u32 * 5 / 4, 560];
-/// The performance overlay's quad layer (the panels' are their indices).
-const PERF_LAYER: u64 = 9;
-/// The panels with a strip of keys beside them that scroll their lists
-/// hands-free, and the strips' first quad layer.
-const SCROLLED: [usize; 3] = [MAIN, ADJUST, TRACKS];
-
-const SCROLL_LAYER: u64 = PERF_LAYER + 1;
-/// How much nearer (metres) a panel drawn under another must get before it
-/// is drawn over it instead (see `App::compose`).
-const LAYER_ORDER_SLACK: f32 = 0.1;
-/// A scroll strip's width in points: two keys and the room round them (see
-/// `ui::widgets::scroll_strip`).
-const SCROLL_STRIP_PTS: f32 = 120.0;
-/// The performance overlay's place when routing input: after the panels that
-/// take it, which the toast doesn't.
-const PERF: usize = TOAST;
 /// How far below where you face the browse panel sits, degrees: what is in
 /// front of you is a little below eye level (the panel's top bar, Quit
 /// among it, is then about level with your eyes). It stands upright there,
@@ -221,14 +165,10 @@ pub struct App {
     /// The Up next card's pictures: a panel draws only textures loaded into
     /// its own context.
     skip_thumbs: ui::thumbs::Thumbs,
-    panels: [Panel; 9],
+    panels: Panels,
     seek_preview: Option<seek_preview::SeekPreview>,
-    /// Beside each of [`SCROLLED`], in that order.
-    scroll_strips: [Panel; 3],
     perf: PerfOverlay,
     subs: Subtitles,
-    /// The panels' quad layers last frame, back to front.
-    layer_order: Vec<u64>,
     pointer: Pointer,
     aim_steady: crate::input::stabilize::AimStabilizer,
     /// The headset's battery, beside the clocks.
@@ -349,65 +289,6 @@ struct ScreenResize {
     steady: crate::input::controls::Steady,
 }
 
-fn panel(px: [u32; 2], width_m: f32, ppp: f32) -> Panel {
-    let size = Vec2::new(width_m, width_m * px[1] as f32 / px[0] as f32);
-    Panel::new(px, size, ppp)
-}
-
-/// A panel whose body is `px` pixels and `width_m` wide, floating with
-/// room round it for its shadow (ui::widgets::SHADOW_ROOM) at the same
-/// scale.
-/// A [`floating_panel`] with a fixed layout (the control bar, the
-/// keyboard), which grows with Settings › Interface size: its texture is
-/// fine enough for the largest size from the start.
-fn growing_panel(px: [u32; 2], width_m: f32, ppp: f32) -> Panel {
-    let s = *UI_SCALES.end();
-    let px = px.map(|n| (n as f32 * s).round() as u32);
-    floating_panel(px, width_m, ppp * s).growing()
-}
-
-/// The clock's panel, growing with the control bar at its scale: room round
-/// the pill for its shadow, but below, where the bar is.
-fn clock_panel() -> Panel {
-    let room = ui::widgets::SHADOW_ROOM;
-    let pts = [
-        CLOCK_PTS + (room.left + room.right) as f32,
-        room.top as f32 + ui::player::CLOCK_HEIGHT + ui::player::CLOCK_GAP,
-    ];
-    let ppp = 1.25 * *UI_SCALES.end();
-    let px = pts.map(|n| (n * ppp).round() as u32);
-    panel(px, pts[0] * 1.25 * BAR_M_PER_PX, ppp).growing()
-}
-
-/// The strip of scroll keys beside `owner`: as tall as it, with points the
-/// same size, so each key sits level with its list. Wide enough for the
-/// largest interface size, unless the owner grows instead.
-fn scroll_strip_panel(owner: &Panel) -> Panel {
-    let most = if owner.grows() { 1.0 } else { *UI_SCALES.end() };
-    let width = (SCROLL_STRIP_PTS * owner.ppp * most).round() as u32;
-    let metres_per_px = owner.base_size().x / owner.px[0] as f32;
-    let strip = Panel::new(
-        [width, owner.px[1]],
-        Vec2::new(width as f32 * metres_per_px, owner.base_size().y),
-        owner.ppp,
-    );
-    if owner.grows() {
-        strip.growing()
-    } else {
-        strip
-    }
-}
-
-fn floating_panel(px: [u32; 2], width_m: f32, ppp: f32) -> Panel {
-    let room = ui::widgets::SHADOW_ROOM;
-    let extra = [
-        ((room.left + room.right) as f32 * ppp).round() as u32,
-        ((room.top + room.bottom) as f32 * ppp).round() as u32,
-    ];
-    let full = [px[0] + extra[0], px[1] + extra[1]];
-    panel(full, width_m * full[0] as f32 / px[0] as f32, ppp)
-}
-
 impl App {
     pub fn new(settings: Settings, library: Library) -> App {
         App::build(settings, library, Mode::Open, None)
@@ -443,26 +324,6 @@ impl App {
         let thumbs = ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone(), 3);
         let skip_thumbs =
             ui::thumbs::Thumbs::new(services.opener.clone(), services.images.clone(), 1);
-        let mut panels = [
-            floating_panel([1600, 1000], 1.8, 1.25),
-            growing_panel(BAR_PX, BAR_PX[0] as f32 * BAR_M_PER_PX, 1.25),
-            floating_panel([900, 1020], 0.75, 1.25),
-            growing_panel([1200, 540], 1.0, 1.25),
-            // As fine as the bar it sits on, and growing with it.
-            growing_panel(PICKER_PX, PICKER_PX[0] as f32 * BAR_M_PER_PX, 1.25),
-            // As fine as the bar it stands in for.
-            growing_panel(WAKE_PX, WAKE_PX[0] as f32 * BAR_M_PER_PX, 1.25),
-            growing_panel([1100, 90], 1100.0 * BAR_M_PER_PX, 1.25),
-            clock_panel(),
-            growing_panel([760, 240], 760.0 * BAR_M_PER_PX, 1.25),
-        ];
-        panels[BAR].refresh = Some(Duration::from_millis(250));
-        panels[ADJUST].refresh = Some(Duration::from_millis(1000));
-        panels[TRACKS].refresh = Some(Duration::from_millis(1000));
-        panels[TOAST].refresh = Some(Duration::from_millis(100));
-        panels[CLOCK].refresh = Some(Duration::from_millis(1000));
-        panels[MAIN].refresh = Some(Duration::from_millis(1000));
-        let scroll_strips = SCROLLED.map(|owner| scroll_strip_panel(&panels[owner]));
         let subtitle_search = subtitle_search::Service::new();
         let mut app = App {
             applied: Applied::new(settings.clone()),
@@ -479,12 +340,10 @@ impl App {
             thumbs,
             worker_told: false,
             skip_thumbs,
-            panels,
+            panels: Panels::new(),
             seek_preview: None,
-            scroll_strips,
             perf: PerfOverlay::new(),
             subs: Subtitles::new(),
-            layer_order: Vec::new(),
             pointer: Pointer::default(),
             aim_steady: Default::default(),
             battery: battery::Gauge::new(),
@@ -598,10 +457,9 @@ impl App {
             .settings
             .ui_scale
             .clamp(*UI_SCALES.start(), *UI_SCALES.end());
-        for p in self.panels.iter_mut().chain(&mut self.scroll_strips) {
+        for p in self.panels.every() {
             p.set_scale(scale);
         }
-        self.perf.panel.set_scale(scale);
         if let Some(preview) = self.seek_preview.as_mut() {
             preview.panel.set_scale(scale);
         }
@@ -638,50 +496,24 @@ impl App {
         }
     }
 
-    /// World position of a fractional point on a visible panel (tests).
-    fn panel_index(name: &str) -> Option<usize> {
-        Some(match name {
-            "main" => MAIN,
-            "bar" => BAR,
-            "adjust" => ADJUST,
-            "keyboard" => KEYBOARD,
-            "tracks" => TRACKS,
-            "wake" => WAKE,
-            "toast" => TOAST,
-            "clock" => CLOCK,
-            "skip" => SKIP,
-            _ => return None,
-        })
-    }
-
     /// Repaints every panel next frame (the preview changed the UI state).
     pub fn repaint_all(&mut self) {
-        for p in self.panels.iter_mut().chain(&mut self.scroll_strips) {
-            p.request_repaint();
-        }
+        self.panels.request_repaint();
     }
 
     /// The renderer's image of a visible panel, for preview screenshots.
     pub fn panel_id(&self, name: &str) -> Option<fp_render::PanelId> {
         let p = match name {
             "subs" => &self.subs.panel,
-            "perf" => &self.perf.panel,
-            "scroll" => &self.scroll_strips[0],
             "seek-preview" => &self.seek_preview.as_ref()?.panel,
-            _ => &self.panels[Self::panel_index(name)?],
+            _ => self.panels.named(name)?,
         };
         p.visible.then_some(p.id).flatten()
     }
 
+    /// World position of a fractional point on a visible panel.
     pub fn panel_point(&self, name: &str, x: f32, y: f32) -> Option<Vec3> {
-        let p = match name {
-            "perf" => &self.perf.panel,
-            "scroll" => &self.scroll_strips[0],
-            _ => &self.panels[Self::panel_index(name)?],
-        };
-        if !p.visible {
-            return None;
-        }
+        let p = self.panels.named(name).filter(|p| p.visible)?;
         let pts = p.points();
         Some(p.world_point(egui::pos2(x * pts.x, y * pts.y)))
     }

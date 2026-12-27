@@ -1,6 +1,6 @@
 //! The performance overlay: its panel, its sampler and what it shows.
 
-use super::{FrameInput, panel};
+use super::{FrameInput, panels};
 use crate::perf::{Monitor, Readings, VideoNote};
 use crate::playback::Playback;
 use crate::settings::{Settings, UI_SCALES};
@@ -13,7 +13,6 @@ use std::time::Instant;
 const PERF_WIDTH_M: f32 = 0.47;
 
 pub(super) struct PerfOverlay {
-    pub(super) panel: Panel,
     /// The sampler and the readings, while it shows.
     monitor: Option<Monitor>,
     readings: Option<Readings>,
@@ -23,7 +22,6 @@ pub(super) struct PerfOverlay {
 impl PerfOverlay {
     pub(super) fn new() -> Self {
         Self {
-            panel: perf_panel(),
             monitor: None,
             readings: None,
             shown: Default::default(),
@@ -42,13 +40,14 @@ impl PerfOverlay {
     /// any other reason can't change a number.
     pub(super) fn update(
         &mut self,
+        panel: &mut Panel,
         playback: Option<&Playback>,
         settings: &Settings,
         renderer: &mut Renderer,
         input: &FrameInput,
     ) {
         if !settings.perf_overlay {
-            self.panel.visible = false;
+            panel.visible = false;
             self.monitor = None;
             self.readings = None;
             return;
@@ -82,30 +81,30 @@ impl PerfOverlay {
                     }),
                     sample,
                 };
-                self.panel.request_repaint();
+                panel.request_repaint();
             }
         }
-        self.panel.visible = true;
-        if !self.panel.needs_paint() {
+        panel.visible = true;
+        if !panel.needs_paint() {
             return;
         }
         let shown = &self.shown;
         let mut card = None;
-        let painted = self.panel.paint(renderer, input.time, |ctx| {
+        let painted = panel.paint(renderer, input.time, |ctx| {
             card = Some(ui::perf::overlay(ctx, shown));
         });
         if let Err(e) = painted {
             log::error!("performance overlay: {e}");
         }
-        self.panel.solid = card;
+        panel.solid = card;
     }
 }
 
 /// Fine enough for the largest interface size, like the control bar.
-fn perf_panel() -> Panel {
+pub(super) fn panel() -> Panel {
     let finest = *UI_SCALES.end();
     let px = ui::perf::PANEL_PTS.map(|n| (n as f32 * finest).round() as u32);
-    let mut perf = panel(px, PERF_WIDTH_M, finest).growing();
+    let mut perf = panels::panel(px, PERF_WIDTH_M, finest).growing();
     perf.display_only = true;
     perf
 }

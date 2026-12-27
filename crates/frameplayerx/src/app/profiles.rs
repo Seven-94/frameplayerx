@@ -185,11 +185,7 @@ impl App {
 
     /// Frees what this app's panels hold in `renderer`.
     pub fn release_panels(&mut self, renderer: &mut Renderer) {
-        let panels = self
-            .panels
-            .iter_mut()
-            .chain(&mut self.scroll_strips)
-            .chain([&mut self.subs.panel, &mut self.perf.panel]);
+        let panels = self.panels.every().chain([&mut self.subs.panel]);
         for p in panels {
             if let Some(id) = p.id.take() {
                 renderer.destroy_panel(id);
