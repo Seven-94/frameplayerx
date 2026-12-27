@@ -417,6 +417,26 @@ medians.
 
 ## The app
 
+### Where its code is
+
+In `crates/frameplayerx/src`, one folder for each part:
+
+| Folder | What's in it |
+|---|---|
+| `headset/` | The loop in the headset: a frame's input in, its pictures out |
+| `headless/` | What runs without a headset: the preview, and tests of decoding and skipping |
+| `app/` | `App`, which owns everything below and carries out each `Action` |
+| `ui/` | The pages and panels, drawn with egui |
+| `input/` | Controllers, hands, gaze, gamepads, keyboards and mice |
+| `playback/` | The open video: its tracks, subtitles, queue and progress |
+| `services/` | What runs as long as the app does: sources, the library's worker, downloads, picture caches |
+| `platform/` | What each system does its own way, with Windows in `win/`, Linux on a PC in `linux/` and both PCs in `pc/` |
+
+Something new goes in the folder for what it is about, and one a system does its
+own way goes in `platform/`, however few lines it is. What several crates need
+goes in `fp-core`, which already has the clock (`time`), writing a file whole
+(`files`) and names in order (`text`).
+
 ### The loop
 
 One loop owns the OpenXR session and the Vulkan device. Each frame it reads the
