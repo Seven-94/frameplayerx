@@ -72,7 +72,6 @@ impl App {
                 Ok(()) => Job::Done,
                 Err(e) => Job::Toast(tr!("download-remove-failed", error = e)),
             });
-        self.ui.download_armed = None;
     }
 
     pub(super) fn retry_download(&mut self, id: fp_library::MediaId) {

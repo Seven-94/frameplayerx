@@ -414,7 +414,7 @@ fn download_row(ui: &mut egui::Ui, v: &mut View, row: &Row) {
                             services: v.services,
                             actions: v.actions,
                         };
-                        armed_remove(ui, &mut parts, d, idle, icon);
+                        remove_button(ui, &mut parts, d, idle, icon);
                         if d.state == DownloadState::Failed
                             && widgets::button(
                                 ui,
@@ -568,37 +568,25 @@ pub(super) fn button(ui: &mut egui::Ui, mut p: Parts, req: &OpenRequest, title: 
                 Some(progress) if progress.media_id == d.media_id => under_way(&progress),
                 _ => tr!("download-waiting").to_string(),
             };
-            armed_remove(ui, &mut p, &d, &label, icons::DOWNLOAD_SIMPLE);
+            remove_button(ui, &mut p, &d, &label, icons::DOWNLOAD_SIMPLE);
         }
         DownloadState::Done => {
-            armed_remove(ui, &mut p, &d, tr!("download-remove"), icons::TRASH);
+            remove_button(ui, &mut p, &d, tr!("download-remove"), icons::TRASH);
         }
     }
 }
 
 /// `idle`, which pressed once asks to remove the download, and pressed
 /// again does.
-fn armed_remove(ui: &mut egui::Ui, p: &mut Parts, d: &Download, idle: &str, icon: &str) {
-    let key = d.media_id.to_string();
-    let before = p
-        .state
-        .download_armed
-        .as_ref()
-        .filter(|(k, _)| *k == key)
-        .map(|&(_, at)| at);
-    let mut at = before;
+fn remove_button(ui: &mut egui::Ui, p: &mut Parts, d: &Download, idle: &str, icon: &str) {
     let confirm = if d.state == DownloadState::Done {
         tr!("download-remove-confirm")
     } else {
         tr!("download-cancel-confirm")
     };
-    let confirmed = super::confirm_button(ui, &mut at, idle, confirm, |ui, label, kind| {
-        widgets::button(ui, Some(icon), label, kind)
-    });
-    if at != before {
-        p.state.download_armed = at.map(|at| (key, at));
-    }
-    if confirmed {
+    let draw = |ui: &mut egui::Ui, label: &str, kind| widgets::button(ui, Some(icon), label, kind);
+    let removing = &mut p.state.download_removing;
+    if removing.button(ui, d.media_id, idle, confirm, draw) {
         p.actions.push(Action::RemoveDownload(d.media_id));
     }
 }

@@ -670,9 +670,9 @@ fn add_form(ui: &mut egui::Ui, v: &mut View) {
 /// Remove source, which asks again: pressed once it turns red as
 /// "Remove it?" for 4 seconds. Whether it was pressed again.
 fn remove_button(ui: &mut egui::Ui, f: &mut SourceForm) -> bool {
-    super::confirm_button(
+    f.removing.button(
         ui,
-        &mut f.remove_armed,
+        (),
         tr!("source-remove"),
         tr!("source-remove-confirm"),
         |ui, label, kind| {

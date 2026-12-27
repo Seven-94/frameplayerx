@@ -1796,10 +1796,6 @@ fn presets_list(
     presets: &mut Vec<fp_core::view::Preset>,
     state: &mut super::UiState,
 ) {
-    let armed = state
-        .preset_delete_armed
-        .filter(|(_, at)| at.elapsed().as_secs_f32() < 4.0)
-        .map(|(i, _)| i);
     let (mut delete, mut renamed) = (None, false);
     widgets::rows(ui, |r| {
         for (i, preset) in presets.iter_mut().enumerate() {
@@ -1822,17 +1818,14 @@ fn presets_list(
                     }
                 }
                 _ => {
-                    let (label, kind) = if armed == Some(i) {
-                        (tr!("adjust-preset-delete-confirm"), Kind::Danger)
-                    } else {
-                        (tr!("adjust-preset-delete"), Kind::Secondary)
-                    };
-                    if widgets::button(ui, Some(icons::TRASH), label, kind).clicked() {
-                        if armed == Some(i) {
-                            delete = Some(i);
-                        } else {
-                            state.preset_delete_armed = Some((i, std::time::Instant::now()));
-                        }
+                    if state.preset_deleting.button(
+                        ui,
+                        i,
+                        tr!("adjust-preset-delete"),
+                        tr!("adjust-preset-delete-confirm"),
+                        |ui, label, kind| widgets::button(ui, Some(icons::TRASH), label, kind),
+                    ) {
+                        delete = Some(i);
                     }
                     if widgets::button(
                         ui,
@@ -1848,13 +1841,8 @@ fn presets_list(
             });
         }
     });
-    if armed.is_some() {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(500));
-    }
     if let Some(i) = delete {
         presets.remove(i);
-        state.preset_delete_armed = None;
         state.preset_renaming = None;
     }
     if renamed {

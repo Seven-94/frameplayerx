@@ -144,28 +144,16 @@ fn playlist(ui: &mut egui::Ui, v: &mut View, id: PlaylistId) {
         .iter()
         .map(|e| crate::playback::OpenRequest::of_record(&e.record))
         .collect();
-    let armed = v
-        .state
-        .delete_armed
-        .is_some_and(|t| t.elapsed().as_secs_f32() < 4.0);
     let facts = tr!("count-videos", count = entries.len());
     let back = page::header(ui, &p.name, Some(&facts), |ui| {
-        let (label, kind) = if armed {
-            (tr!("playlists-delete-confirm"), Kind::Danger)
-        } else {
-            (tr!("playlists-delete"), Kind::Secondary)
-        };
-        if widgets::button_sized(ui, Some(icons::TRASH), label, kind, 44.0).clicked() {
-            if armed {
-                v.actions.push(Action::DeletePlaylist(id));
-                v.state.delete_armed = None;
-            } else {
-                v.state.delete_armed = Some(std::time::Instant::now());
-            }
-        }
-        if armed {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(500));
+        if v.state.playlist_deleting.button(
+            ui,
+            id,
+            tr!("playlists-delete"),
+            tr!("playlists-delete-confirm"),
+            |ui, label, kind| widgets::button_sized(ui, Some(icons::TRASH), label, kind, 44.0),
+        ) {
+            v.actions.push(Action::DeletePlaylist(id));
         }
         if widgets::button_sized(
             ui,

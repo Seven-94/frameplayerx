@@ -766,29 +766,18 @@ fn history(ui: &mut egui::Ui, v: &mut View) {
                 .color(theme::TEXT),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let armed = v
-                .state
-                .clear_armed
-                .is_some_and(|t| t.elapsed().as_secs_f32() < 4.0);
-            let label = if armed {
-                tr!("library-clear-confirm")
-            } else {
-                tr!("library-clear-history")
-            };
-            let kind = if armed { Kind::Danger } else { Kind::Secondary };
             if v.state.history.total > 0
-                && widgets::button_sized(ui, Some(icons::TRASH), label, kind, 44.0).clicked()
+                && v.state.clearing.button(
+                    ui,
+                    (),
+                    tr!("library-clear-history"),
+                    tr!("library-clear-confirm"),
+                    |ui, label, kind| {
+                        widgets::button_sized(ui, Some(icons::TRASH), label, kind, 44.0)
+                    },
+                )
             {
-                if armed {
-                    v.actions.push(Action::ClearHistory);
-                    v.state.clear_armed = None;
-                } else {
-                    v.state.clear_armed = Some(std::time::Instant::now());
-                }
-            }
-            if armed {
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(500));
+                v.actions.push(Action::ClearHistory);
             }
             let paused = v.settings.history_paused;
             let (icon, label) = if paused {

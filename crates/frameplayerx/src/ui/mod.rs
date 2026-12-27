@@ -3,6 +3,7 @@
 //! as an [`Action`] for the app to apply.
 
 pub mod catalog;
+pub mod confirm;
 pub mod controller_map;
 pub mod crash;
 pub mod depth;
@@ -35,6 +36,7 @@ pub mod widgets;
 
 use crate::playback::OpenRequest;
 use crate::settings::HapticDeviceConfig;
+use confirm::Confirm;
 use fp_core::format::VideoFormat;
 use fp_core::source::Entry;
 use fp_library::{MediaId, PlaylistId, Query};
@@ -826,9 +828,7 @@ pub struct SourceForm {
     pub use_quick_connect: bool,
     pub quick_connect: QuickConnect,
     pub plex: plex::Connect,
-    /// Remove source was pressed once: pressing again within 4 seconds
-    /// removes the source.
-    pub remove_armed: Option<std::time::Instant>,
+    pub removing: Confirm,
 }
 
 /// Signing in to a Jellyfin/Emby server with Quick Connect.
@@ -876,7 +876,7 @@ impl Default for SourceForm {
             use_quick_connect: true,
             quick_connect: QuickConnect::Idle,
             plex: plex::Connect::default(),
-            remove_armed: None,
+            removing: Confirm::default(),
         }
     }
 }
@@ -964,9 +964,7 @@ pub struct UiState {
     pub interface_languages_open: bool,
     pub keyboards_open: bool,
     pub history: LibraryGrid,
-    /// "Clear history" was pressed once: pressing again within a few
-    /// seconds clears it.
-    pub clear_armed: Option<std::time::Instant>,
+    pub clearing: Confirm,
     /// Watch history was switched off while it held something: the warning
     /// that it will all be deleted shows until it is confirmed or cancelled.
     pub history_off_asked: bool,
@@ -984,15 +982,13 @@ pub struct UiState {
     /// A new playlist's name, or the open one's while it is renamed.
     pub playlist_name: String,
     pub renaming: bool,
-    /// Delete was pressed once on the open playlist: pressing again within
-    /// a few seconds deletes it.
-    pub delete_armed: Option<std::time::Instant>,
+    /// Deleting a playlist, the open one.
+    pub playlist_deleting: Confirm<PlaylistId>,
     /// The adjust panel lists the presets to rename or delete.
     pub presets_editing: bool,
     /// The preset being renamed, with the name as typed.
     pub preset_renaming: Option<(usize, String)>,
-    /// Delete was pressed once on this preset, as for playlists.
-    pub preset_delete_armed: Option<(usize, std::time::Instant)>,
+    pub preset_deleting: Confirm<usize>,
     /// Videos being added to a playlist (the picker shows instead of the
     /// screen).
     pub picking: Option<Picking>,
@@ -1037,9 +1033,8 @@ pub struct UiState {
     pub whats_new: Option<crate::whats_new::WhatsNew>,
     /// Send diagnostics, from Settings › About.
     pub diagnostics: Option<diagnostics::Form>,
-    /// The file whose Delete file was pressed once, and when: a second
-    /// press within 4 seconds deletes it.
-    pub delete_file_armed: Option<(String, std::time::Instant)>,
+    /// Delete file, by the file's location.
+    pub file_deleting: Confirm<String>,
     /// The file being deleted.
     pub deleting: Option<String>,
     /// Whether files may be deleted, as their servers answered.
@@ -1049,8 +1044,8 @@ pub struct UiState {
     pub download_checks: std::collections::HashMap<(String, String), ServerCheck>,
     /// Videos whose Download was pressed, until their download is noted.
     pub download_asked: std::collections::HashSet<String>,
-    /// The download whose Cancel or Remove was pressed once, and when.
-    pub download_armed: Option<(String, std::time::Instant)>,
+    /// Cancelling or removing a download.
+    pub download_removing: Confirm<MediaId>,
     /// How many downloads each source has, as read at a generation of the
     /// downloads with these sources hidden.
     pub download_counts: Option<(
@@ -1091,8 +1086,8 @@ pub struct UiState {
     pub who: Option<profiles::Who>,
     /// Adding or changing a profile, in Settings › Profiles.
     pub profile_form: Option<profiles::ProfileForm>,
-    /// The profile whose Delete was pressed once, and when.
-    pub profile_delete_armed: Option<(String, std::time::Instant)>,
+    /// Deleting a profile, by id.
+    pub profile_deleting: Confirm<String>,
     /// The pictures of the open profile's media server accounts, as they
     /// came ([`Action::AccountPictures`]).
     pub account_pictures: Vec<profiles::AccountPicture>,
@@ -1141,7 +1136,7 @@ impl Default for UiState {
             interface_languages_open: false,
             keyboards_open: false,
             history: LibraryGrid::history(),
-            clear_armed: None,
+            clearing: Confirm::default(),
             history_off_asked: false,
             home: None,
             home_server: None,
@@ -1152,10 +1147,10 @@ impl Default for UiState {
             playlist_items: None,
             playlist_name: String::new(),
             renaming: false,
-            delete_armed: None,
+            playlist_deleting: Confirm::default(),
             presets_editing: false,
             preset_renaming: None,
-            preset_delete_armed: None,
+            preset_deleting: Confirm::default(),
             picking: None,
             up_next: None,
             source: None,
@@ -1180,12 +1175,12 @@ impl Default for UiState {
             crash: None,
             whats_new: None,
             diagnostics: None,
-            delete_file_armed: None,
+            file_deleting: Confirm::default(),
             deleting: None,
             delete_checks: Default::default(),
             download_checks: Default::default(),
             download_asked: Default::default(),
-            download_armed: None,
+            download_removing: Confirm::default(),
             download_counts: None,
             open_error: None,
             opening: None,
@@ -1204,7 +1199,7 @@ impl Default for UiState {
             profile: Default::default(),
             who: None,
             profile_form: None,
-            profile_delete_armed: None,
+            profile_deleting: Confirm::default(),
             account_pictures: Vec::new(),
         }
     }
@@ -1488,53 +1483,13 @@ pub(super) fn delete_button(ui: &mut egui::Ui, state: &mut UiState, location: &s
         });
         return false;
     }
-    let before = state
-        .delete_file_armed
-        .as_ref()
-        .filter(|(l, _)| l == location)
-        .map(|&(_, at)| at);
-    let mut at = before;
-    let confirmed = confirm_button(
+    state.file_deleting.button(
         ui,
-        &mut at,
+        location.to_string(),
         tr!("delete-file"),
         tr!("delete-file-confirm"),
         |ui, label, kind| widgets::button(ui, Some(icons::TRASH), label, kind),
-    );
-    // Only a press changes it, and makes it this video's.
-    if at != before {
-        state.delete_file_armed = at.map(|at| (location.to_string(), at));
-    }
-    confirmed
-}
-
-/// How long a button that asks again waits for its second press.
-const CONFIRM_WINDOW: std::time::Duration = std::time::Duration::from_secs(4);
-
-/// A button that asks again: pressed once, at `armed`, it shows `confirm`
-/// in red for [`CONFIRM_WINDOW`]. Whether it was pressed again in that time.
-pub(super) fn confirm_button(
-    ui: &mut egui::Ui,
-    armed: &mut Option<std::time::Instant>,
-    idle: &str,
-    confirm: &str,
-    button: impl FnOnce(&mut egui::Ui, &str, widgets::Kind) -> egui::Response,
-) -> bool {
-    let left = armed.and_then(|at| CONFIRM_WINDOW.checked_sub(at.elapsed()));
-    let on = left.is_some_and(|d| !d.is_zero());
-    let (label, kind) = if on {
-        (confirm, widgets::Kind::Danger)
-    } else {
-        (idle, widgets::Kind::Secondary)
-    };
-    let pressed = button(ui, label, kind).clicked();
-    if let Some(left) = left.filter(|_| on) {
-        ui.ctx().request_repaint_after(left);
-    }
-    if pressed {
-        *armed = (!on).then(std::time::Instant::now);
-    }
-    pressed && on
+    )
 }
 
 #[cfg(test)]

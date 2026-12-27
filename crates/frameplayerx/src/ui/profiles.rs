@@ -389,12 +389,6 @@ pub fn settings_page(ui: &mut egui::Ui, v: &mut View) {
             .color(theme::TEXT_2),
     );
     ui.add_space(6.0);
-    let armed = v
-        .state
-        .profile_delete_armed
-        .as_ref()
-        .filter(|(_, t)| t.elapsed().as_secs_f32() < 4.0)
-        .map(|(id, _)| id.clone());
     let profiles = v.state.profiles.clone();
     widgets::rows(ui, |r| {
         for (i, p) in profiles.iter().enumerate() {
@@ -437,36 +431,31 @@ pub fn settings_page(ui: &mut egui::Ui, v: &mut View) {
                         let deletable = !p.is_first() && !open;
                         if deletable {
                             let id = p.id.clone().unwrap_or_default();
-                            let is_armed = armed.as_deref() == Some(id.as_str());
-                            let (label, kind) = if is_armed {
-                                (tr!("profiles-delete-confirm"), Kind::Danger)
-                            } else {
-                                (tr!("profiles-delete"), Kind::Secondary)
+                            let label = tr!("profiles-delete");
+                            let draw = |ui: &mut egui::Ui, label: &str, kind| {
+                                widgets::button_sized(ui, Some(icons::TRASH), label, kind, 44.0)
+                                    .tip(tr!("profiles-delete-desc"))
                             };
-                            if widgets::button_sized(ui, Some(icons::TRASH), label, kind, 44.0)
-                                .tip(tr!("profiles-delete-desc"))
-                                .clicked()
-                            {
-                                if crate::profiles::asks_pin(&v.state.profile, p) {
+                            if crate::profiles::asks_pin(&v.state.profile, p) {
+                                // Its PIN is what confirms it.
+                                if draw(ui, label, Kind::Secondary).clicked() {
                                     v.state.profile_form = Some(ProfileForm {
                                         editing: Some(i),
                                         deleting: true,
                                         ..ProfileForm::default()
                                     });
-                                } else if is_armed {
-                                    v.actions.push(Action::DeleteProfile {
-                                        id,
-                                        pin: String::new(),
-                                    });
-                                    v.state.profile_delete_armed = None;
-                                } else {
-                                    v.state.profile_delete_armed =
-                                        Some((id, std::time::Instant::now()));
                                 }
-                            }
-                            if is_armed {
-                                ui.ctx()
-                                    .request_repaint_after(std::time::Duration::from_millis(500));
+                            } else if v.state.profile_deleting.button(
+                                ui,
+                                id.clone(),
+                                label,
+                                tr!("profiles-delete-confirm"),
+                                draw,
+                            ) {
+                                v.actions.push(Action::DeleteProfile {
+                                    id,
+                                    pin: String::new(),
+                                });
                             }
                         }
                         let changeable = crate::profiles::may_change(&v.state.profile, p);
