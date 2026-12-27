@@ -404,6 +404,8 @@ mod tests {
         scan(&lib, dir.path(), "videos");
         let before = at(&lib, &old).unwrap();
         watch(&lib, &before, 42.0);
+        let last_played = at(&lib, &old).unwrap().last_played;
+        assert!(last_played.is_some());
         lib.set_rating(before.id, 4).unwrap();
         lib.add_marker(before.id, 5.0, "the tram").unwrap();
         let playlist = lib.create_playlist("Trips").unwrap();
@@ -422,10 +424,7 @@ mod tests {
         let after = at(&lib, &new).unwrap();
         assert_eq!(after.title, "Lisbon");
         assert_eq!((after.rating, after.resume_position), (4, 42.0));
-        assert_eq!(
-            after.last_played,
-            lib.history(9).unwrap()[0].started_at.into()
-        );
+        assert_eq!(after.last_played, last_played);
         assert_eq!(lib.history(9).unwrap()[0].media_id, after.id);
         assert_eq!(lib.markers(after.id).unwrap()[0].name, "the tram");
         assert_eq!(lib.playlist_items(playlist).unwrap()[0].record.id, after.id);

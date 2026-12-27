@@ -1,8 +1,9 @@
 //! Settings changed through the interface: applying them, and saving them.
+//! And what else the Settings page asks for.
 
-use super::{ADJUST, App};
+use super::{ADJUST, App, Job};
 use crate::settings::Settings;
-use crate::ui;
+use crate::ui::{self, SettingsAction};
 use std::time::{Duration, Instant};
 
 /// How often settings that couldn't be saved are tried again.
@@ -25,6 +26,47 @@ impl Applied {
 }
 
 impl App {
+    pub(super) fn settings_action(&mut self, a: SettingsAction) {
+        match a {
+            SettingsAction::SetAudioOutput(output) => {
+                self.settings.audio_device = "default".into();
+                self.settings.audio_output = output;
+                if let Some(p) = self.player() {
+                    p.set_audio_output(self.settings.audio_backend());
+                }
+            }
+            SettingsAction::ClearImageCache => {
+                // Pictures on screen load again from their servers.
+                self.thumbs.forget_remote();
+                self.skip_thumbs.forget_remote();
+                let images = self.services.images.clone();
+                // A full cache is thousands of files: not on this thread.
+                self.jobs.spawn("clear-images", move || {
+                    let mb = images.clear().div_ceil(1 << 20);
+                    Job::Toast(tr!("toast-image-cache-cleared", mb = mb))
+                });
+            }
+            SettingsAction::AddHapticDevice(cfg) => {
+                if !self.settings.haptic_devices.contains(&cfg) {
+                    self.settings.haptic_devices.push(cfg.clone());
+                }
+                self.connect_device(cfg);
+            }
+            SettingsAction::RemoveHapticDevice(i) => {
+                if i < self.settings.haptic_devices.len() {
+                    let cfg = self.settings.haptic_devices.remove(i);
+                    self.services.remove_device(&cfg);
+                }
+            }
+            SettingsAction::ReconnectHapticDevices => {
+                self.services.remove_devices();
+                self.connect_devices();
+            }
+            SettingsAction::CheckUpdates => self.updates.check(self.settings.update_channel),
+            SettingsAction::InstallUpdate => self.updates.install(),
+        }
+    }
+
     /// Saves and applies settings edited through the UI.
     pub(super) fn sync_settings(&mut self) {
         if self.settings == self.applied.settings {
@@ -93,7 +135,7 @@ impl App {
     fn save_settings(&mut self) {
         // "Who's watching?" is nobody's: what changes there lasts until a
         // profile opens.
-        if self.ui.who.is_some() {
+        if self.ui.profiles.who.is_some() {
             return;
         }
         match self.settings.save_open() {

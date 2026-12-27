@@ -2,7 +2,7 @@
 
 use super::{App, Job as AppJob, OpenRequest, playback};
 use crate::playback::subtitles::{self, Pick};
-use crate::ui::subtitle_search::{Action, ResultFile, Search, is_download};
+use crate::ui::subtitle_search::{ResultFile, Search, SubtitleSearchAction, is_download};
 use fp_core::source::{Entry, EntryKind, FileSource, SubtitleFlags};
 use fp_library::{
     MediaAttachmentTarget, MediaId, NewUserSubtitle, OriginalSubtitleSignature, SubtitleStore,
@@ -94,28 +94,28 @@ impl App {
         });
     }
 
-    pub(super) fn subtitle_search_action(&mut self, action: Action) {
+    pub(super) fn subtitle_search_action(&mut self, action: SubtitleSearchAction) {
         match action {
-            Action::Open => self.open_subtitle_search(),
-            Action::Close => self.back_from_subtitle_search(),
-            Action::Submit => self.search_subtitles(),
-            Action::TitleOnly => {
+            SubtitleSearchAction::Open => self.open_subtitle_search(),
+            SubtitleSearchAction::Close => self.back_from_subtitle_search(),
+            SubtitleSearchAction::Submit => self.search_subtitles(),
+            SubtitleSearchAction::TitleOnly => {
                 if let Some(search) = &mut self.ui.subtitle_search {
                     search.manual = true;
                 }
                 self.search_subtitles();
             }
-            Action::RestoreIdentification => {
+            SubtitleSearchAction::RestoreIdentification => {
                 if let Some(search) = &mut self.ui.subtitle_search {
                     search.manual = false;
                     search.submitted = None;
                 }
                 self.search_subtitles();
             }
-            Action::Use(file) => self.download_subtitle(file),
-            Action::SignIn => self.subtitle_account_job(false),
-            Action::SignOut => self.subtitle_account_job(true),
-            Action::Remove => self.remove_subtitle_download(),
+            SubtitleSearchAction::Use(file) => self.download_subtitle(file),
+            SubtitleSearchAction::SignIn => self.subtitle_account_job(false),
+            SubtitleSearchAction::SignOut => self.subtitle_account_job(true),
+            SubtitleSearchAction::Remove => self.remove_subtitle_download(),
         }
         self.repaint_all();
     }
@@ -278,7 +278,7 @@ impl App {
         // Only this explicit action can index a previously unindexed video.
         let Some(media) = p
             .record_id
-            .or_else(|| super::actions::media_of(&library, &p.request))
+            .or_else(|| super::library::media_of(&library, &p.request))
         else {
             search.error = Some(Error::Storage);
             return;
@@ -455,7 +455,7 @@ impl App {
 
     fn subtitle_panel_current(&self) -> bool {
         self.ui.subtitle_search.is_some()
-            && self.ui.tracks_open
+            && self.ui.tracks.open
             && self.ui_visible
             && !self.show_browser
             && self

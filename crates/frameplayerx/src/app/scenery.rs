@@ -133,7 +133,7 @@ impl App {
         let has_aurora = flat_or_none && self.wants_aurora(shown.map(|s| s.environment));
         let (state, has_frame) = match &self.playback {
             Some(p) if has_aurora || dims_room => (p.player.state(), frame.is_some()),
-            _ if self.ui.opening.is_some() => (PlayerState::Buffering, false),
+            _ if self.ui.opening.title.is_some() => (PlayerState::Buffering, false),
             _ => (PlayerState::Ended, false),
         };
         let dim_secs = self.settings.house_lights.dim_secs;

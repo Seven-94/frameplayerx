@@ -3,6 +3,7 @@
 use super::*;
 use crate::input::controls::{Cmd, Context, Controls};
 use crate::playback::NextAudio;
+use crate::ui::{AdjustAction, LibraryAction, PlayerAction, TrackAction};
 
 /// What the controllers are in the middle of.
 #[derive(Default)]
@@ -81,7 +82,7 @@ impl App {
     ) {
         let playing = self.playback.is_some();
         match c {
-            Cmd::TogglePause => self.apply(Action::TogglePause),
+            Cmd::TogglePause => self.apply(PlayerAction::TogglePause),
             Cmd::Back => self.back(),
             Cmd::Menu => {
                 if playing {
@@ -92,13 +93,15 @@ impl App {
                 }
             }
             Cmd::Seek(dir) => {
-                self.apply(Action::SeekRelative(self.settings.seek_step * dir as f64));
+                self.apply(PlayerAction::SeekRelative(
+                    self.settings.seek_step * dir as f64,
+                ));
                 buzz.push((self.pointer.active, 0.15, 10));
             }
             Cmd::Scrub(push) => self.stick_scrub(push, input.dt, buzz),
             Cmd::ScrubEnd => self.end_stick_scrub(),
             Cmd::Frame(dir) => {
-                self.apply(Action::StepFrame(dir > 0));
+                self.apply(PlayerAction::StepFrame(dir > 0));
                 buzz.push((self.pointer.active, 0.15, 10));
             }
             Cmd::Skip(dir) => {
@@ -107,7 +110,7 @@ impl App {
                 } else {
                     tr!("toast-minus-minute")
                 });
-                self.apply(Action::SeekRelative(60.0 * dir as f64));
+                self.apply(PlayerAction::SeekRelative(60.0 * dir as f64));
                 buzz.push((if dir > 0 { 1 } else { 0 }, 0.2, 14));
             }
             Cmd::Pitch(d) => {
@@ -125,8 +128,8 @@ impl App {
             Cmd::Volume(d) => {
                 if let Some(p) = &self.playback {
                     let v = (p.player.volume() + d).clamp(0.0, 1.5);
-                    self.ui.unmute_volume = None;
-                    self.apply(Action::SetVolume(v));
+                    self.ui.bar.unmute_volume = None;
+                    self.apply(PlayerAction::SetVolume(v));
                     let percent = format!("{:.0}", v * 100.0);
                     self.ui.toast(tr!("toast-volume", percent = percent));
                 }
@@ -136,7 +139,7 @@ impl App {
                 if !input.passthrough_available {
                     self.ui.toast(tr!("toast-no-room"));
                 } else if let Some(f) = self.playback.as_ref().and_then(Playback::mask_toggled) {
-                    self.apply(Action::SetFormat(Some(f)));
+                    self.apply(AdjustAction::SetFormat(Some(f)));
                     self.ui.toast(if f.alpha_packed {
                         tr!("toast-room-mask")
                     } else {
@@ -157,8 +160,8 @@ impl App {
                 }
             }
             Cmd::ToggleAdjust => {
-                self.ui.adjust_open = !self.ui.adjust_open;
-                if self.ui.adjust_open {
+                self.ui.adjust.open = !self.ui.adjust.open;
+                if self.ui.adjust.open {
                     self.ui_visible = true;
                     self.show_browser = false;
                 }
@@ -186,14 +189,14 @@ impl App {
             Cmd::Next => self.step_queue(1),
             Cmd::Previous => self.step_queue(-1),
             Cmd::Chapter(dir) => self.step_chapter(dir),
-            Cmd::Bookmark => self.apply(Action::AddBookmark),
+            Cmd::Bookmark => self.apply(PlayerAction::AddBookmark),
             Cmd::AddStar => self.add_star(),
             Cmd::ToggleSubtitles => self.toggle_subtitles(),
             Cmd::NextAudio => self.next_audio(),
             Cmd::ToggleTracks => {
                 if self.playback.is_some() {
-                    self.ui.tracks_open = !self.ui.tracks_open;
-                    if self.ui.tracks_open {
+                    self.ui.tracks.open = !self.ui.tracks.open;
+                    if self.ui.tracks.open {
                         self.ui_visible = true;
                         self.show_browser = false;
                     }
@@ -217,7 +220,7 @@ impl App {
                         .find(|&s| s < now - 1e-3)
                         .unwrap_or(SPEEDS[0])
                 };
-                self.apply(Action::SetSpeed(next));
+                self.apply(PlayerAction::SetSpeed(next));
                 let formatted = format!("{next:.2}");
                 let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
                 self.ui.toast(tr!("toast-speed", speed = trimmed));
@@ -416,12 +419,12 @@ impl App {
         };
         let vol = p.player.volume();
         if vol <= 0.001 {
-            let v = self.ui.unmute_volume.take().unwrap_or(1.0);
-            self.apply(Action::SetVolume(v));
+            let v = self.ui.bar.unmute_volume.take().unwrap_or(1.0);
+            self.apply(PlayerAction::SetVolume(v));
             self.ui.toast(tr!("toast-sound-on"));
         } else {
-            self.ui.unmute_volume = Some(vol);
-            self.apply(Action::SetVolume(0.0));
+            self.ui.bar.unmute_volume = Some(vol);
+            self.apply(PlayerAction::SetVolume(0.0));
             self.ui.toast(tr!("toast-muted"));
         }
     }
@@ -434,26 +437,26 @@ impl App {
             return;
         }
         let playing = self.playback.is_some();
-        if playing && self.ui.tracks_open && self.ui_visible && !self.show_browser {
+        if playing && self.ui.tracks.open && self.ui_visible && !self.show_browser {
             if self.ui.subtitle_search.is_some() {
                 self.back_from_subtitle_search();
             } else {
-                self.ui.tracks_open = false;
+                self.ui.tracks.open = false;
             }
-        } else if playing && self.ui.adjust_open && self.ui_visible && !self.show_browser {
-            self.ui.adjust_open = false;
+        } else if playing && self.ui.adjust.open && self.ui_visible && !self.show_browser {
+            self.ui.adjust.open = false;
         } else if (!playing || self.show_browser) && self.ui.details_here().is_some() {
-            self.ui.details = None;
-        } else if (!playing || self.show_browser) && self.ui.source_form.is_some() {
-            self.ui.source_form = None;
-        } else if (!playing || self.show_browser) && self.ui.pin_form.is_some() {
-            self.ui.pin_form = None;
+            self.ui.details.open = None;
+        } else if (!playing || self.show_browser) && self.ui.sources.form.is_some() {
+            self.ui.sources.form = None;
+        } else if (!playing || self.show_browser) && self.ui.sources.pin_form.is_some() {
+            self.ui.sources.pin_form = None;
         } else if (!playing || self.show_browser)
             && self.ui.screen == Screen::Sources
-            && self.ui.source.is_some()
+            && self.ui.sources.open.is_some()
         {
             // Up a folder, back a page, or out of the source.
-            if let Some(a) = self.ui.source_back() {
+            if let Some(a) = self.ui.sources.back() {
                 self.apply(a);
             }
         } else if playing && self.show_browser {
@@ -469,36 +472,9 @@ impl App {
         } else if self.ui.screen != Screen::Home {
             self.ui.screen = Screen::Home;
             self.ui.invalidate();
-            self.ui.refresh_home();
+            self.ui.home.refresh();
         }
         self.activity.note();
-    }
-
-    /// Next/previous video in the list the current one was opened from;
-    /// round to the other end when Up next loops.
-    pub(super) fn step_queue(&mut self, dir: i32) {
-        if self.queue.items.len() < 2 {
-            self.ui.toast(tr!("player-no-other-videos"));
-            return;
-        }
-        match self.queue.neighbour(dir, self.settings.loop_playlist) {
-            Some(i) => self.play_queued(i),
-            None => self.ui.toast(if dir > 0 {
-                tr!("player-last-video")
-            } else {
-                tr!("player-first-video")
-            }),
-        }
-    }
-
-    /// Plays the video at `i` in Up next, saying where it is in the list.
-    pub(super) fn play_queued(&mut self, i: usize) {
-        let Some(req) = self.queue.jump(i).cloned() else {
-            return;
-        };
-        let (at, of) = (i + 1, self.queue.items.len());
-        self.ui.toast(tr!("toast-queue-position", at = at, of = of));
-        self.open_request(req);
     }
 
     /// The next or previous chapter or bookmark; within a few seconds of
@@ -520,11 +496,11 @@ impl App {
         };
         match to.cloned() {
             Some(m) => {
-                self.apply(Action::Seek(m.time));
+                self.apply(PlayerAction::Seek(m.time));
                 self.ui.toast(m.name);
             }
             None if dir < 0 => {
-                self.apply(Action::Seek(0.0));
+                self.apply(PlayerAction::Seek(0.0));
                 self.ui.toast(tr!("toast-beginning"));
             }
             None => self.ui.toast(tr!("toast-last-chapter")),
@@ -543,7 +519,7 @@ impl App {
         if showing != playback::subtitles::Pick::Off {
             p.last_subtitles = Some(showing);
         }
-        self.apply(Action::SelectSubtitles(pick));
+        self.apply(TrackAction::Subtitles(pick));
         self.ui.toast(match title {
             Some(t) => tr!("toast-subtitles", title = t),
             None => tr!("toast-subtitles-off").to_string(),
@@ -563,16 +539,16 @@ impl App {
                 controls: self.ui_visible,
                 browser: self.show_browser,
             });
-            self.ui.scrub = Some(p.player.position());
+            self.ui.bar.scrub = Some(p.player.position());
             buzz.push((self.pointer.active, 0.15, 10));
         } else if self.gestures.scrub.as_ref().map(|s| s.open) != Some(self.opening.seq()) {
             // Another video began under it: that one plays on.
-            self.ui.scrub = None;
+            self.ui.bar.scrub = None;
             return;
         }
-        let at = self.ui.scrub.unwrap_or_else(|| p.player.position());
+        let at = self.ui.bar.scrub.unwrap_or_else(|| p.player.position());
         let moved = scrub_speed(push, duration) * dt as f64;
-        self.ui.scrub = Some((at + moved).clamp(0.0, duration));
+        self.ui.bar.scrub = Some((at + moved).clamp(0.0, duration));
         self.ui_visible = true;
         self.show_browser = false;
         self.panels[BAR].request_repaint();
@@ -584,12 +560,12 @@ impl App {
         let Some(s) = self.gestures.scrub.take() else {
             return;
         };
-        let at = self.ui.scrub.take();
+        let at = self.ui.bar.scrub.take();
         if s.open == self.opening.seq() && self.playback.is_some() {
             self.ui_visible = s.controls;
             self.show_browser = s.browser;
             if let Some(at) = at {
-                self.apply(Action::Seek(at));
+                self.apply(PlayerAction::Seek(at));
             }
         }
     }
@@ -598,8 +574,8 @@ impl App {
     fn next_audio(&mut self) {
         let Some(p) = &self.playback else { return };
         let (action, track) = match p.next_audio() {
-            Some(NextAudio::Stream(i, name)) => (Action::SelectAudio(i), name),
-            Some(NextAudio::Source(id, name)) => (Action::SelectSourceAudio(id), name),
+            Some(NextAudio::Stream(i, name)) => (TrackAction::Audio(i), name),
+            Some(NextAudio::Source(id, name)) => (TrackAction::SourceAudio(id), name),
             None => {
                 self.ui.toast(tr!("toast-no-other-audio"));
                 return;
@@ -620,7 +596,7 @@ impl App {
             0 => tr!("toast-rating-none").to_string(),
             n => tr!("toast-rating", stars = n),
         });
-        self.apply(Action::SetRating(id, rating));
+        self.apply(LibraryAction::SetRating(id, rating));
     }
 }
 

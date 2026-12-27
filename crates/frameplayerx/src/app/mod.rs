@@ -3,6 +3,7 @@
 
 mod actions;
 mod activity;
+mod adjust;
 mod aiming;
 mod cast;
 mod catalogs;
@@ -13,17 +14,22 @@ mod drives;
 mod feeds;
 mod flat_screen;
 mod folder_play_all;
+mod folders;
 mod frame;
 mod haptics;
 mod input;
 mod keys_and_mouse;
+mod library;
 mod locks;
 mod opening;
 mod panels;
 mod perf_overlay;
 mod placement;
+mod player;
+mod playlists;
 mod plex;
 mod profiles;
+mod queue;
 mod quick_connect;
 pub(crate) mod remote;
 mod scans;
@@ -34,6 +40,7 @@ mod sources;
 mod subtitle_search;
 mod subtitles;
 mod tasks;
+mod tracks;
 mod typing;
 mod updates;
 mod worker;
@@ -69,7 +76,7 @@ use crate::settings::{SCREEN_HEIGHT_MAX, SCREEN_WIDTH, Settings, UI_SCALES};
 use crate::ui::{self, Action, Browse, Screen, SourcePage, SourceView, UiState, View};
 use crate::world::{Panel, Pointer};
 use fp_core::format::Projection;
-use fp_library::{Library, PlaylistId};
+use fp_library::Library;
 use fp_media::{PlayerState, VideoFrame};
 use fp_render::{QuadDraw, Renderer, VideoParams};
 use fp_xr::Hand;
@@ -183,9 +190,7 @@ impl App {
             services,
             ui: UiState {
                 outdated,
-                who: (mode == Mode::Who).then(Default::default),
-                profiles: crate::profiles::list(),
-                profile: crate::profiles::current(),
+                profiles: ui::profiles::State::read((mode == Mode::Who).then(Default::default)),
                 ..UiState::default()
             },
             thumbs,
@@ -281,14 +286,14 @@ impl App {
     }
 
     pub fn set_about(&mut self, about: Vec<(String, String)>) {
-        self.ui.about = about;
+        self.ui.settings_page.about = about;
     }
 
     /// One line about the open video and the UI, for the preview harness.
     pub fn status_line(&self) -> String {
         let ui = format!(
             "ui_visible={} browser={} adjust={} tracks={}",
-            self.ui_visible, self.show_browser, self.ui.adjust_open, self.ui.tracks_open
+            self.ui_visible, self.show_browser, self.ui.adjust.open, self.ui.tracks.open
         );
         match &self.playback {
             Some(p) => format!(

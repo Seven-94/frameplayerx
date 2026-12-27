@@ -1,17 +1,176 @@
 //! The browser panel: navigation, home, watch history, video details, and
 //! the library grid the history and the headset's own videos share.
 
+use super::confirm::Confirm;
 use super::page::{self, Card};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, FormatFilter, HomeRows, HomeServer, LibraryGrid, Screen, View, icons};
+use super::{Action, CatalogAction, DeleteAction, QueueAction, Screen, View, catalog, icons};
 use crate::playback::OpenRequest;
 use crate::wording::{
     display_title, evidence_label, fmt_date, fmt_size, fmt_time, format_label, format_short,
 };
 use egui::{Align, Align2, Color32, Layout, RichText, Sense, Vec2};
 use fp_core::format::{DetectedFormat, Evidence, VideoFormat};
-use fp_library::{MediaRecord, Sort};
+use fp_library::{MediaId, MediaRecord, ProjectionKind, Query, Sort, StereoFilter};
+
+/// Changes to the library's videos and the watch history.
+#[derive(Clone, Debug)]
+pub enum LibraryAction {
+    SetFavorite(MediaId, bool),
+    SetRating(MediaId, u8),
+    SetFormat(MediaId, Option<VideoFormat>),
+    RemoveFromHistory(MediaId),
+    ClearHistory,
+    /// Stops keeping a watch history, deleting what it holds.
+    TurnOffHistory,
+}
+
+/// Home's page.
+#[derive(Default)]
+pub struct Home {
+    /// Its rows, as last read.
+    pub rows: Option<HomeRows>,
+    pub server: Option<HomeServer>,
+}
+
+impl Home {
+    /// It reads its rows afresh when next drawn.
+    pub fn refresh(&mut self) {
+        self.rows = None;
+        if let Some(h) = &mut self.server {
+            h.stale = true;
+        }
+    }
+}
+
+/// The server chosen for Home, on a page of its own there.
+pub struct HomeServer {
+    pub source: String,
+    pub view: catalog::CatalogView,
+    /// To be asked for its rows again when Home is next drawn, which shows
+    /// the old ones until it answers.
+    pub stale: bool,
+}
+
+pub struct HomeRows {
+    pub continue_watching: Vec<MediaRecord>,
+    /// The last video watched, for the banner when nothing is half-watched.
+    pub last_watched: Option<MediaRecord>,
+    pub favorites: Vec<MediaRecord>,
+}
+
+/// Watch history's page.
+pub struct History {
+    pub grid: LibraryGrid,
+    clearing: Confirm,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self {
+            grid: LibraryGrid::history(),
+            clearing: Confirm::default(),
+        }
+    }
+}
+
+/// A video's own page.
+#[derive(Default)]
+pub struct Details {
+    /// The video whose page is open, and the tab it shows on.
+    pub open: Option<(Screen, MediaId)>,
+    /// The video whose format drawer is open there.
+    pub format_drawer: Option<MediaId>,
+}
+
+/// Format filter chips in the library.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormatFilter {
+    All,
+    Flat,
+    Vr180,
+    Vr360,
+    Fisheye,
+}
+
+/// A searchable, filterable, sortable grid of library videos: the watch
+/// history, or the videos on the headset.
+pub struct LibraryGrid {
+    /// What every query keeps (watched only, some sources).
+    pub base: Query,
+    pub search: String,
+    pub sort: Sort,
+    pub favorites_only: bool,
+    pub format_filter: FormatFilter,
+    pub stereo_only: bool,
+    pub page_size: usize,
+    /// The part of the results that is loaded, `page_size` long.
+    pub window: page::Window,
+    /// Results; `None` when they must be re-queried.
+    pub results: Option<Vec<MediaRecord>>,
+    pub total: usize,
+}
+
+impl LibraryGrid {
+    pub fn new(base: Query, sort: Sort) -> LibraryGrid {
+        LibraryGrid {
+            base,
+            search: String::new(),
+            sort,
+            favorites_only: false,
+            format_filter: FormatFilter::All,
+            stereo_only: false,
+            page_size: 48,
+            window: Default::default(),
+            results: None,
+            total: 0,
+        }
+    }
+
+    /// Everything played, most recent first.
+    pub fn history() -> LibraryGrid {
+        let base = Query {
+            watched_only: true,
+            ..Default::default()
+        };
+        LibraryGrid::new(base, Sort::LastPlayed)
+    }
+
+    /// A library's videos, newest first.
+    pub fn of(source: &str) -> LibraryGrid {
+        let base = Query {
+            sources: vec![source.to_string()],
+            ..Default::default()
+        };
+        LibraryGrid::new(base, Sort::Added)
+    }
+
+    pub fn query(&self) -> Query {
+        use ProjectionKind as P;
+        let projections = match self.format_filter {
+            FormatFilter::All => vec![],
+            FormatFilter::Flat => vec![P::Flat],
+            FormatFilter::Vr180 => vec![P::Equirect180],
+            FormatFilter::Vr360 => vec![P::Equirect360, P::Eac],
+            FormatFilter::Fisheye => vec![P::Fisheye],
+        };
+        Query {
+            text: self.search.trim().to_string(),
+            favorites_only: self.favorites_only,
+            projections,
+            stereo: self.stereo_only.then_some(StereoFilter::Stereo),
+            sort: if self.search.trim().is_empty() {
+                self.sort
+            } else {
+                Sort::Relevance
+            },
+            limit: Some(self.page_size),
+            offset: self.window.first,
+            ..self.base.clone()
+        }
+    }
+}
 
 /// Page margin left and right of the content.
 const MARGIN: i8 = 28;
@@ -54,7 +213,7 @@ pub fn browser(ctx: &egui::Context, v: &mut View) {
                 super::settings::outdated(ui, v);
                 return;
             }
-            if v.state.who.is_some() {
+            if v.state.profiles.who.is_some() {
                 super::profiles::who(ui, v);
                 return;
             }
@@ -70,7 +229,7 @@ pub fn browser(ctx: &egui::Context, v: &mut View) {
                 super::diagnostics::page(ui, v);
                 return;
             }
-            if v.state.picking.is_some() {
+            if v.state.playlists.picking.is_some() {
                 super::playlists::picker(ui, v);
                 return;
             }
@@ -243,7 +402,7 @@ fn nav(ui: &mut egui::Ui, v: &mut View) {
         if !v.settings.watch_history {
             tabs.retain(|&(s, ..)| s != Screen::History);
         }
-        if v.state.outdated || v.state.who.is_some() {
+        if v.state.outdated || v.state.profiles.who.is_some() {
             tabs.clear();
         }
         // At a large interface size the labels would run into the buttons
@@ -269,7 +428,7 @@ fn nav(ui: &mut egui::Ui, v: &mut View) {
             if v.playback.is_some() { 326.0 } else { 176.0 } + clock.size().x + 8.0 + battery;
         let labelled = ui.available_width() >= labels + right;
         for (s, icon, label) in tabs {
-            let selected = v.state.screen == s && v.state.picking.is_none();
+            let selected = v.state.screen == s && v.state.playlists.picking.is_none();
             if widgets::nav_tab(ui, icon, label, selected, labelled).clicked() {
                 v.state.press_tab(s);
             }
@@ -319,8 +478,8 @@ fn nav(ui: &mut egui::Ui, v: &mut View) {
 /// Opening, an error, or a recent message: a floating pill at the bottom.
 fn status_toast(ctx: &egui::Context, v: &mut View) {
     let toast = v.state.current_toast().map(str::to_string);
-    let err = v.state.open_error.clone();
-    let opening = v.state.opening.clone();
+    let err = v.state.opening.error.clone();
+    let opening = v.state.opening.title.clone();
     if toast.is_none() && err.is_none() && opening.is_none() {
         return;
     }
@@ -328,7 +487,7 @@ fn status_toast(ctx: &egui::Context, v: &mut View) {
         if let Some(o) = opening {
             ui.spinner();
             let title = display_title(&o);
-            widgets::toast_text(ui, &v.state.opening_text(&title));
+            widgets::toast_text(ui, &v.state.opening.text(&title));
         } else if let Some(e) = err {
             ui.label(
                 RichText::new(icons::WARNING_CIRCLE)
@@ -338,7 +497,7 @@ fn status_toast(ctx: &egui::Context, v: &mut View) {
             widgets::toast_text(ui, &tr!("library-could-not-open", error = e.as_str()));
             if widgets::button_sized(ui, None, tr!("library-dismiss"), Kind::Ghost, 36.0).clicked()
             {
-                v.state.open_error = None;
+                v.state.opening.error = None;
             }
         } else if let Some(t) = toast {
             widgets::toast_line(ui, &t);
@@ -346,13 +505,13 @@ fn status_toast(ctx: &egui::Context, v: &mut View) {
     });
 }
 
-pub(crate) fn open_record(r: &MediaRecord) -> Action {
-    Action::Open(OpenRequest::of_record(r))
+pub(crate) fn open_record(r: &MediaRecord) -> QueueAction {
+    QueueAction::Play(OpenRequest::of_record(r))
 }
 
 /// Every video of `g`'s search and filters, in its order, for Play all.
 pub(super) fn play_all(v: &View, g: &LibraryGrid) -> Vec<OpenRequest> {
-    let q = fp_library::Query {
+    let q = Query {
         limit: None,
         offset: 0,
         ..g.query()
@@ -511,7 +670,7 @@ fn hero(ui: &mut egui::Ui, v: &mut View, rows: &HomeRows) {
 fn server_on_home(v: &View) -> Option<(String, String)> {
     let id = v.settings.home_server.as_deref()?;
     if v.settings.watch_history
-        || crate::pin::locked(&v.settings.source_pins, &v.state.unlocked_sources, id)
+        || crate::pin::locked(&v.settings.source_pins, &v.state.sources.unlocked, id)
     {
         return None;
     }
@@ -523,14 +682,14 @@ fn server_on_home(v: &View) -> Option<(String, String)> {
 /// The rows of the server chosen for Home, which is asked for them the first
 /// time and whenever they are stale.
 fn home_server(ui: &mut egui::Ui, v: &mut View) {
-    let shown = v.state.home_server.take();
+    let shown = v.state.home.server.take();
     let Some((source, name)) = server_on_home(v) else {
         return;
     };
     let mut h = match shown.filter(|h| h.source == source) {
         Some(h) => h,
         None => HomeServer {
-            view: super::catalog::CatalogView::new(v.state.next_seq()),
+            view: catalog::CatalogView::new(v.state.sources.next_seq()),
             source,
             stale: true,
         },
@@ -538,22 +697,22 @@ fn home_server(ui: &mut egui::Ui, v: &mut View) {
     if std::mem::take(&mut h.stale)
         && let Some(p) = h.view.pages.first()
     {
-        v.actions.push(Action::Catalog {
+        v.actions.push(CatalogAction::Load {
             source: h.source.clone(),
             seq: p.seq,
             load: crate::services::catalog::Load::Front { retry: false },
         });
     }
-    super::catalog::home_server(ui, v, &h.source, &name, &mut h.view);
-    v.state.home_server = Some(h);
+    catalog::home_server(ui, v, &h.source, &name, &mut h.view);
+    v.state.home.server = Some(h);
 }
 
 fn home(ui: &mut egui::Ui, v: &mut View) {
     let history = v.settings.watch_history;
-    if v.state.home.is_none() {
+    if v.state.home.rows.is_none() {
         let lib = &v.services.library;
         let favorites = lib
-            .search(&fp_library::Query {
+            .search(&Query {
                 favorites_only: true,
                 sort: Sort::LastPlayed,
                 limit: Some(20),
@@ -561,7 +720,7 @@ fn home(ui: &mut egui::Ui, v: &mut View) {
             })
             .unwrap_or_default();
         let last_watched = lib
-            .search(&fp_library::Query {
+            .search(&Query {
                 watched_only: true,
                 sort: Sort::LastPlayed,
                 limit: Some(1),
@@ -575,13 +734,13 @@ fn home(ui: &mut egui::Ui, v: &mut View) {
         } else {
             Vec::new()
         };
-        v.state.home = Some(HomeRows {
+        v.state.home.rows = Some(HomeRows {
             continue_watching,
             last_watched,
             favorites,
         });
     }
-    let Some(rows) = v.state.home.take() else {
+    let Some(rows) = v.state.home.rows.take() else {
         return;
     };
     page::scroll(ui, "home", |ui| {
@@ -609,7 +768,7 @@ fn home(ui: &mut egui::Ui, v: &mut View) {
         // row to scroll through sideways.
         super::sources::source_row(ui, v, !history);
     });
-    v.state.home = Some(rows);
+    v.state.home.rows = Some(rows);
 }
 
 /// Format, 3D and favourite chips and the search field over a library
@@ -766,29 +925,18 @@ fn history(ui: &mut egui::Ui, v: &mut View) {
                 .color(theme::TEXT),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let armed = v
-                .state
-                .clear_armed
-                .is_some_and(|t| t.elapsed().as_secs_f32() < 4.0);
-            let label = if armed {
-                tr!("library-clear-confirm")
-            } else {
-                tr!("library-clear-history")
-            };
-            let kind = if armed { Kind::Danger } else { Kind::Secondary };
-            if v.state.history.total > 0
-                && widgets::button_sized(ui, Some(icons::TRASH), label, kind, 44.0).clicked()
+            if v.state.history.grid.total > 0
+                && v.state.history.clearing.button(
+                    ui,
+                    (),
+                    tr!("library-clear-history"),
+                    tr!("library-clear-confirm"),
+                    |ui, label, kind| {
+                        widgets::button_sized(ui, Some(icons::TRASH), label, kind, 44.0)
+                    },
+                )
             {
-                if armed {
-                    v.actions.push(Action::ClearHistory);
-                    v.state.clear_armed = None;
-                } else {
-                    v.state.clear_armed = Some(std::time::Instant::now());
-                }
-            }
-            if armed {
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(500));
+                v.actions.push(LibraryAction::ClearHistory);
             }
             let paused = v.settings.history_paused;
             let (icon, label) = if paused {
@@ -819,7 +967,7 @@ fn history(ui: &mut egui::Ui, v: &mut View) {
             .color(theme::TEXT_2),
         );
     }
-    let mut g = std::mem::replace(&mut v.state.history, LibraryGrid::history());
+    let mut g = std::mem::replace(&mut v.state.history.grid, LibraryGrid::history());
     grid_page(
         ui,
         v,
@@ -853,15 +1001,15 @@ fn history(ui: &mut egui::Ui, v: &mut View) {
             );
         },
     );
-    v.state.history = g;
+    v.state.history.grid = g;
 }
 
 /// The size of a video's picture on its details page.
 const DETAILS_PICTURE: Vec2 = Vec2::new(512.0, 288.0);
 
-fn details(ui: &mut egui::Ui, v: &mut View, id: fp_library::MediaId) {
+fn details(ui: &mut egui::Ui, v: &mut View, id: MediaId) {
     let Some(r) = v.services.library.get(id).ok().flatten() else {
-        v.state.details = None;
+        v.state.details.open = None;
         return;
     };
     egui::ScrollArea::vertical()
@@ -872,7 +1020,7 @@ fn details(ui: &mut egui::Ui, v: &mut View, id: fp_library::MediaId) {
             if widgets::button(ui, Some(icons::ARROW_LEFT), tr!("common-back"), Kind::Ghost)
                 .clicked()
             {
-                v.state.details = None;
+                v.state.details.open = None;
             }
             ui.add_space(12.0);
             ui.horizontal_top(|ui| {
@@ -914,13 +1062,13 @@ fn details(ui: &mut egui::Ui, v: &mut View, id: fp_library::MediaId) {
                     )
                     .clicked()
                     {
-                        v.state.format_drawer = Some(r.id);
+                        v.state.details.format_drawer = Some(r.id);
                     }
                 });
                 rows.row(tr!("library-file"), Some(&location), |_| {});
             });
             let src = (!r.source_id.is_empty()).then_some(r.source_id.as_str());
-            let can_delete = super::can_delete_entry(v, src, &r.location);
+            let can_delete = super::delete_file::can_delete_entry(v, src, &r.location);
             {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
@@ -940,11 +1088,11 @@ fn details(ui: &mut egui::Ui, v: &mut View, id: fp_library::MediaId) {
                         )
                         .clicked()
                     {
-                        v.actions.push(Action::RemoveFromHistory(r.id));
-                        v.state.details = None;
+                        v.actions.push(LibraryAction::RemoveFromHistory(r.id));
+                        v.state.details.open = None;
                     }
-                    if can_delete && super::delete_button(ui, v.state, &r.location) {
-                        v.actions.push(Action::DeleteFile(super::DeleteTarget {
+                    if can_delete && super::delete_file::delete_button(ui, v.state, &r.location) {
+                        v.actions.push(DeleteAction::Delete(super::DeleteTarget {
                             title: r.title.clone(),
                             location: r.location.clone(),
                             source_id: src.map(str::to_owned),
@@ -955,7 +1103,7 @@ fn details(ui: &mut egui::Ui, v: &mut View, id: fp_library::MediaId) {
             }
             ui.add_space(24.0);
         });
-    let mut open = v.state.format_drawer == Some(r.id);
+    let mut open = v.state.details.format_drawer == Some(r.id);
     if open {
         // Wide enough for each row of formats on one line.
         let width = super::player::format_list_width(ui, true) + page::DRAWER_MARGIN;
@@ -975,18 +1123,18 @@ fn details(ui: &mut egui::Ui, v: &mut View, id: fp_library::MediaId) {
                     detected.format = v.settings.default_format;
                 }
                 if super::player::automatic_row(ui, Some(r.user_format.is_none()), &detected) {
-                    v.actions.push(Action::SetUserFormat(r.id, None));
+                    v.actions.push(LibraryAction::SetFormat(r.id, None));
                 }
                 let current = r.user_format.unwrap_or(detected.format);
                 let fisheye = v.settings.fisheye_start;
                 if let Some(f) = super::player::format_list(ui, &current, true, fisheye) {
-                    v.actions.push(Action::SetUserFormat(r.id, Some(f)));
+                    v.actions.push(LibraryAction::SetFormat(r.id, Some(f)));
                 }
             },
             "",
         );
         if !open {
-            v.state.format_drawer = None;
+            v.state.details.format_drawer = None;
         }
     }
 }
@@ -1041,10 +1189,10 @@ fn details_side(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) {
                 Kind::Secondary,
             )
             .clicked()
-            && let Action::Open(mut req) = open_record(r)
+            && let QueueAction::Play(mut req) = open_record(r)
         {
             req.start_at = Some(0.0);
-            v.actions.push(Action::Open(req));
+            v.actions.push(QueueAction::Play(req));
         }
         let heart = if r.favorite {
             tr!("feed-favorite")
@@ -1052,7 +1200,8 @@ fn details_side(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) {
             tr!("feed-add-favorite")
         };
         if widgets::chip_icon(ui, Some(icons::HEART), heart, r.favorite).clicked() {
-            v.actions.push(Action::SetFavorite(r.id, !r.favorite));
+            v.actions
+                .push(LibraryAction::SetFavorite(r.id, !r.favorite));
         }
     });
     ui.add_space(4.0);
@@ -1062,7 +1211,7 @@ fn details_side(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) {
     });
     ui.add_space(4.0);
     if let Some(stars) = widgets::stars(ui, f32::from(r.rating)) {
-        v.actions.push(Action::SetRating(r.id, stars));
+        v.actions.push(LibraryAction::SetRating(r.id, stars));
     }
     if !r.tags.is_empty() {
         ui.label(RichText::new(r.tags.join("  ·  ")).color(theme::TEXT_2));
@@ -1093,5 +1242,26 @@ fn details_side(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) {
             RichText::new(format!("{}  {}", icons::WARNING, tr!("library-missing")))
                 .color(theme::WARN),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grids_keep_their_base_query() {
+        let mut g = LibraryGrid::history();
+        g.search = "beach".into();
+        g.format_filter = FormatFilter::Vr180;
+        let q = g.query();
+        assert!(q.watched_only);
+        assert_eq!(q.text, "beach");
+        assert_eq!(q.sort, Sort::Relevance);
+        assert_eq!(q.projections, [ProjectionKind::Equirect180]);
+        let movies = LibraryGrid::of("movies").query();
+        assert!(!movies.watched_only);
+        assert_eq!(movies.sources, ["movies"]);
+        assert_eq!(movies.sort, Sort::Added);
     }
 }

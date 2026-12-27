@@ -4,16 +4,50 @@
 use super::{App, Job};
 use crate::playback::OpenRequest;
 use crate::services::catalog::{self, Load};
-use crate::ui::{self, Screen, SourcePage, SourceView};
+use crate::ui::{self, CatalogAction, Screen, SourcePage, SourceView};
 use std::time::Duration;
 
 impl App {
+    pub(super) fn catalog_action(&mut self, a: CatalogAction) {
+        match a {
+            CatalogAction::Load { source, seq, load } => {
+                self.catalog_job(source, seq, load, Duration::ZERO);
+            }
+            CatalogAction::PlayAll {
+                source,
+                query,
+                from,
+            } => self.catalog_play_all(source, query, from),
+            CatalogAction::Mark {
+                source,
+                id,
+                mark,
+                on,
+            } => self.mark_catalog(&source, id, mark, on),
+            CatalogAction::SetVersion {
+                source,
+                location,
+                version,
+            } => {
+                if let Some(mb) = self
+                    .services
+                    .opener
+                    .source(&source)
+                    .as_deref()
+                    .and_then(|s| s.as_catalog())
+                {
+                    mb.set_version(&location, version.as_deref());
+                }
+            }
+        }
+    }
+
     /// Asks a media server for a catalog page, after `delay`.
     pub(super) fn catalog_job(&mut self, source: String, seq: u64, load: Load, delay: Duration) {
         let Some(src) = self.services.opener.source(&source) else {
             return;
         };
-        let request_seq = self.ui.next_seq();
+        let request_seq = self.ui.sources.next_seq();
         let Some(seq) = self
             .ui
             .catalog_views(&source)
@@ -41,7 +75,7 @@ impl App {
         // After the server has heard that playback stopped.
         const HEARD: Duration = Duration::from_millis(800);
         if self.ui.screen == Screen::Home
-            && let Some(h) = &self.ui.home_server
+            && let Some(h) = &self.ui.home.server
             && let Some(p) = h.view.pages.first()
         {
             let (source, seq) = (h.source.clone(), p.seq);
@@ -52,7 +86,7 @@ impl App {
             source,
             page: SourcePage::Catalog(j),
             ..
-        }) = self.ui.source.as_mut()
+        }) = self.ui.sources.open.as_mut()
         else {
             return;
         };

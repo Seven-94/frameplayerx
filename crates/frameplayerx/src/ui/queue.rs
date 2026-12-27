@@ -7,6 +7,38 @@ use super::{Action, Picking, View, icons};
 use crate::playback::OpenRequest;
 use crate::wording::{display_title, fmt_time, format_short};
 
+/// Playing videos, and Up next.
+#[derive(Clone, Debug)]
+pub enum QueueAction {
+    /// Plays this video alone.
+    Play(OpenRequest),
+    /// Makes the list Up next and plays it from `.1` (Play all, a playlist).
+    PlayAll(Vec<OpenRequest>, usize),
+    /// Queues a video right after the one playing (`next`) or at the end.
+    Add {
+        req: OpenRequest,
+        next: bool,
+    },
+    /// Plays the one at this place in Up next.
+    Jump(usize),
+    /// Plays the previous (-1) or next (1) video in Up next.
+    Step(i32),
+    Remove(usize),
+    Move(usize, usize),
+    /// Shuffles Up next, keeping the current video first.
+    Shuffle,
+    /// Keeps only the video playing in Up next.
+    Clear,
+    /// Up next plays through.
+    ToggleAutoplay,
+    /// Up next starts again from the first video after the last.
+    ToggleLoop,
+    /// Shows Up next in the browse panel over the video.
+    Show,
+    /// Plays what Up next offers in the last credits.
+    PlayAfterCredits,
+}
+
 /// A video in Up next as the page shows it.
 pub struct Row {
     pub title: String,
@@ -24,7 +56,7 @@ pub fn buttons(ui: &mut egui::Ui, v: &mut View, req: &OpenRequest) {
     )
     .clicked()
     {
-        v.actions.push(Action::Queue {
+        v.actions.push(QueueAction::Add {
             req: req.clone(),
             next: true,
         });
@@ -37,7 +69,7 @@ pub fn buttons(ui: &mut egui::Ui, v: &mut View, req: &OpenRequest) {
     )
     .clicked()
     {
-        v.actions.push(Action::Queue {
+        v.actions.push(QueueAction::Add {
             req: req.clone(),
             next: false,
         });
@@ -50,7 +82,7 @@ pub fn buttons(ui: &mut egui::Ui, v: &mut View, req: &OpenRequest) {
     )
     .clicked()
     {
-        v.state.picking = Some(Picking {
+        v.state.playlists.picking = Some(Picking {
             reqs: vec![req.clone()],
             title: req.shown_title(),
             from_row: false,
@@ -116,7 +148,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             && widgets::button_sized(ui, Some(icons::REPEAT), tr!("queue-loop"), kind, 44.0)
                 .clicked()
         {
-            v.actions.push(Action::ToggleLoopPlaylist);
+            v.actions.push(QueueAction::ToggleLoop);
         }
         if n > 1
             && widgets::button_sized(
@@ -128,7 +160,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             )
             .clicked()
         {
-            v.actions.push(Action::QueueShuffle);
+            v.actions.push(QueueAction::Shuffle);
         }
         if n > 1
             && widgets::button_sized(
@@ -140,7 +172,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             )
             .clicked()
         {
-            v.actions.push(Action::QueueClear);
+            v.actions.push(QueueAction::Clear);
         }
         if n > 0
             && widgets::button_sized(
@@ -152,7 +184,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             )
             .clicked()
         {
-            v.state.picking = Some(Picking {
+            v.state.playlists.picking = Some(Picking {
                 reqs: q.items.clone(),
                 title: tr!("player-up-next").into(),
                 from_row: false,
@@ -165,7 +197,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             v.actions.push(Action::ShowBrowser(false));
         } else {
             v.state.screen = super::Screen::Home;
-            v.state.refresh_home();
+            v.state.home.refresh();
         }
     }
     let Some((_, rows)) = v.state.up_next.take() else {
@@ -189,13 +221,13 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
                 (i == 0, i + 1 == n),
             );
             if resp.open {
-                v.actions.push(Action::QueueJump(i));
+                v.actions.push(QueueAction::Jump(i));
             } else if resp.up {
-                v.actions.push(Action::QueueMove(i, i - 1));
+                v.actions.push(QueueAction::Move(i, i - 1));
             } else if resp.down {
-                v.actions.push(Action::QueueMove(i, i + 1));
+                v.actions.push(QueueAction::Move(i, i + 1));
             } else if resp.remove {
-                v.actions.push(Action::QueueRemove(i));
+                v.actions.push(QueueAction::Remove(i));
             }
             ui.add_space(4.0);
         }

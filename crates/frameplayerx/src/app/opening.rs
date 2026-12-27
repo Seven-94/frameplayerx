@@ -2,7 +2,7 @@
 //! from where it is for another quality, track or decoder.
 
 use super::{App, Job};
-use crate::playback::{self, Kept, OpenRequest, Opened, Playback, Quality};
+use crate::playback::{self, Kept, OpenRequest, Opened, Playback};
 use std::time::{Duration, Instant};
 
 /// How long a video may take to open before the app gives up on it. A
@@ -97,7 +97,8 @@ impl App {
         // A second Next while the first video still opens keeps the controls
         // hidden too.
         let hidden = !self.ui_visible
-            && (self.playback.is_some() || (self.opening.hidden && self.ui.opening.is_some()));
+            && (self.playback.is_some()
+                || (self.opening.hidden && self.ui.opening.title.is_some()));
         // Close the current video first: it holds a hardware decoder session,
         // and with Steam holding others the new video could not get one, fell
         // back to software and stuttered ("Hardware decoder busy"). It
@@ -114,8 +115,8 @@ impl App {
         let opener = self.services.opener.clone();
         let settings = self.settings.clone();
         let reports = self.services.watch.clone();
-        self.ui.opening = Some(req.shown_title());
-        self.ui.open_error = None;
+        self.ui.opening.title = Some(req.shown_title());
+        self.ui.opening.error = None;
         self.services.set_worker_busy(true);
         self.jobs.spawn("open", move || {
             let opened = playback::open(req, &opener, &lib, &settings, &reports);
@@ -136,7 +137,7 @@ impl App {
             }
             return;
         }
-        self.ui.opening = None;
+        self.ui.opening.title = None;
         let then = std::mem::take(&mut self.opening.then);
         match r {
             // Its source was locked while it opened.
@@ -172,9 +173,9 @@ impl App {
                         p.keep(kept);
                     }
                 }
-                self.ui.open_error = None;
-                self.ui.adjust_open = false;
-                self.ui.tracks_open = then.tracks_open;
+                self.ui.opening.error = None;
+                self.ui.adjust.open = false;
+                self.ui.tracks.open = then.tracks_open;
                 // An earlier open or autoplay can complete during a scan.
                 // Keep the scan controls visible.
                 self.show_browser = self
@@ -197,7 +198,7 @@ impl App {
             Err(e) => {
                 log::warn!("open failed: {e}");
                 self.cast_opened(false);
-                self.ui.open_error = Some(e);
+                self.ui.opening.error = Some(e);
             }
         }
     }
@@ -205,10 +206,10 @@ impl App {
     /// Gives up on a video that has been opening for [`OPEN_TIMEOUT`]: says
     /// so, and closes it if it opens after all (its answer is stale then).
     pub(super) fn give_up_slow_open(&mut self) {
-        if self.ui.opening.is_none() || self.opening.asked.elapsed() < OPEN_TIMEOUT {
+        if self.ui.opening.title.is_none() || self.opening.asked.elapsed() < OPEN_TIMEOUT {
             return;
         }
-        let title = self.ui.opening.take().unwrap_or_default();
+        let title = self.ui.opening.title.take().unwrap_or_default();
         log::warn!(
             "gave up opening {} after {} s",
             if self.cast.opening {
@@ -222,7 +223,7 @@ impl App {
         self.cast.stop_opening();
         self.cast_opened(false);
         let seconds = OPEN_TIMEOUT.as_secs();
-        self.ui.open_error = Some(tr!(
+        self.ui.opening.error = Some(tr!(
             "open-timeout",
             title = title.as_str(),
             seconds = seconds
@@ -321,74 +322,6 @@ impl App {
         self.open_then(req, Then { kept, ..then });
     }
 
-    /// Plays video stream `stream` of the file from where it is, and keeps
-    /// it as this video's pick. The file opens again for it: another track
-    /// can have another codec, size and 3D format.
-    pub(super) fn play_video_track(&mut self, stream: usize) {
-        let Some(p) = &mut self.playback else {
-            return;
-        };
-        if p.transcoding.is_some() || p.player.info().video == Some(stream) {
-            return;
-        }
-        p.picked.video = Some(stream);
-        p.save_tracks(&self.services.library);
-        self.reopen();
-    }
-
-    pub(super) fn play_source_track(
-        &mut self,
-        audio: Option<String>,
-        subtitle: Option<Option<String>>,
-    ) {
-        let Some(p) = &mut self.playback else { return };
-        if p.transcoding.is_none() || p.source_tracks.is_empty() {
-            return;
-        }
-        // Kept for when this video next opens, as a pick in the player is.
-        if let Some(id) = &audio {
-            p.picked.audio = p
-                .source_tracks
-                .iter()
-                .find(|t| !t.subtitle && t.id == *id)
-                .and_then(|t| t.index);
-        }
-        if let Some(subtitle) = &subtitle {
-            self.subtitle_search.selection += 1;
-            p.picked.subtitles =
-                playback::picked_source_subtitles(subtitle.as_deref(), &p.source_tracks);
-        }
-        p.save_tracks(&self.services.library);
-        let mut req = p.request_from_here();
-        if let Some(audio) = audio {
-            req.source_audio = Some(audio);
-        }
-        if let Some(subtitle) = subtitle {
-            req.source_subtitle = Some(subtitle.unwrap_or_else(|| "0".into()));
-        }
-        self.reopen_as(req);
-    }
-
-    /// Opens the video playing again from where it is, as `quality`.
-    pub(super) fn play_quality(&mut self, quality: Quality) {
-        let Some(p) = &self.playback else {
-            return;
-        };
-        let transcode = match &quality {
-            Quality::Transcode(id) => Some(id.clone()),
-            _ => None,
-        };
-        if p.request.quality == quality && p.request.transcode == transcode {
-            return;
-        }
-        let req = OpenRequest {
-            quality,
-            transcode,
-            ..p.request_from_here()
-        };
-        self.reopen_as(req);
-    }
-
     /// Opens the video playing again from where it is, to try the hardware
     /// decoder once more after it failed to start.
     pub(super) fn retry_hardware_decoder(&mut self) {
@@ -401,10 +334,10 @@ impl App {
     /// Ends Steam's browser helpers holding the hardware decoder off the
     /// frame loop, then reopens the video in hardware.
     pub(super) fn free_decoder(&mut self) {
-        if self.ui.freeing_decoder {
+        if self.ui.bar.freeing_decoder {
             return;
         }
-        self.ui.freeing_decoder = true;
+        self.ui.bar.freeing_decoder = true;
         self.decoder_freed_at = Some(Instant::now());
         self.repaint_all();
         self.jobs.spawn("free-decoder", || {
@@ -431,7 +364,7 @@ impl App {
     }
 
     pub(super) fn decoder_freed(&mut self, result: Result<usize, String>) {
-        self.ui.freeing_decoder = false;
+        self.ui.bar.freeing_decoder = false;
         self.repaint_all();
         match result {
             Ok(_) => {
@@ -444,7 +377,7 @@ impl App {
                         freed_decoder: true,
                         ..Then::default()
                     });
-                } else if self.ui.opening.is_none() {
+                } else if self.ui.opening.title.is_none() {
                     self.ui.toast(tr!("toast-decoder-freed"));
                 }
             }

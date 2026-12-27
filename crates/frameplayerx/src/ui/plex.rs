@@ -1,12 +1,30 @@
 //! Plex source setup: account linking, server choice and a tested manual token.
 
-use super::sources::{address_hint, name_field, name_hint, text_field};
+use super::fields::{name_field, text_field};
+use super::source_form::{address_hint, name_hint};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind};
-use super::{Action, SourceForm};
+use super::{Actions, SourceForm};
 use fp_sources::PlexConfig;
 use fp_sources::plex::auth::{LINK_URL, PlexCredentials, PlexHomeUser, PlexPin, PlexResource};
 use std::time::{Duration, Instant};
+
+/// Linking a Plex account.
+#[derive(Clone, Debug)]
+pub enum PlexAction {
+    LinkStart,
+    LinkPoll {
+        generation: u64,
+        pin: PlexPin,
+    },
+    Connect(PlexConfig),
+    /// Lists the servers of member `user` of the linked account's Plex
+    /// Home, signing in with their PIN.
+    HomeUser {
+        user: usize,
+        pin: String,
+    },
+}
 
 #[derive(Clone, Debug, Default)]
 pub enum LinkState {
@@ -152,7 +170,7 @@ impl PlexHome {
 }
 
 /// The Plex Home member to sign in as.
-fn home_users(ui: &mut egui::Ui, home: &mut PlexHome, actions: &mut Vec<Action>) {
+fn home_users(ui: &mut egui::Ui, home: &mut PlexHome, actions: &mut Actions) {
     ui.add_space(6.0);
     let switching = home.switching;
     widgets::rows(ui, |r| {
@@ -180,7 +198,7 @@ fn home_users(ui: &mut egui::Ui, home: &mut PlexHome, actions: &mut Vec<Action>)
                     if let Some(i) = tapped
                         && home.tapped(i)
                     {
-                        actions.push(Action::PlexHomeUser {
+                        actions.push(PlexAction::HomeUser {
                             user: i,
                             pin: String::new(),
                         });
@@ -215,7 +233,7 @@ fn home_users(ui: &mut egui::Ui, home: &mut PlexHome, actions: &mut Vec<Action>)
                     .clicked()
                 {
                     home.switching = true;
-                    actions.push(Action::PlexHomeUser {
+                    actions.push(PlexAction::HomeUser {
                         user: *i,
                         pin: pin.clone(),
                     });
@@ -267,7 +285,7 @@ impl Connect {
     }
 }
 
-fn link_rows(r: &mut widgets::Rows, f: &mut SourceForm, actions: &mut Vec<Action>) {
+fn link_rows(r: &mut widgets::Rows, f: &mut SourceForm, actions: &mut Actions) {
     match f.plex.state.clone() {
         LinkState::Waiting { pin, .. } => {
             r.row_with(
@@ -318,7 +336,7 @@ fn link_rows(r: &mut widgets::Rows, f: &mut SourceForm, actions: &mut Vec<Action
                 {
                     f.plex.selected = None;
                     f.plex.state = LinkState::Requesting;
-                    actions.push(Action::PlexLinkStart);
+                    actions.push(PlexAction::LinkStart);
                 }
                 if requesting {
                     ui.spinner();
@@ -349,7 +367,7 @@ pub fn form(
     ui: &mut egui::Ui,
     f: &mut SourceForm,
     id: String,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) -> Option<fp_sources::SourceConfig> {
     if let LinkState::Waiting {
         pin,
@@ -363,7 +381,7 @@ pub fn form(
         } else if !*polling && polled.elapsed() >= Duration::from_secs(2) {
             *polling = true;
             *polled = Instant::now();
-            actions.push(Action::PlexLinkPoll {
+            actions.push(PlexAction::LinkPoll {
                 generation: f.plex.generation,
                 pin: pin.clone(),
             });
@@ -398,8 +416,8 @@ pub fn form(
         } else {
             link_rows(r, f, actions);
         }
-        super::sources::parallel_downloads_row(r, f);
-        super::sources::folders_library_row(r, f);
+        super::source_form::parallel_downloads_row(r, f);
+        super::source_form::folders_library_row(r, f);
         r.content(|ui| {
             widgets::section_label(ui, tr!("plex-connection-mode"));
             ui.add_enabled_ui(!matches!(f.plex.state, LinkState::Connecting), |ui| {
@@ -412,7 +430,7 @@ pub fn form(
                         if widgets::chip(ui, mode.label(), f.plex.connection == mode).clicked()
                             && let Some(config) = f.plex.set_connection(mode)
                         {
-                            actions.push(Action::PlexConnect(config));
+                            actions.push(PlexAction::Connect(config));
                         }
                     }
                 });
@@ -484,7 +502,7 @@ pub fn form(
                         {
                             f.plex.selected = None;
                             f.plex.state = LinkState::Connecting;
-                            actions.push(Action::PlexConnect(cfg));
+                            actions.push(PlexAction::Connect(cfg));
                         }
                     });
                 }
@@ -509,13 +527,13 @@ pub fn form(
         if fp_sources::plex::is_web_app(&f.address) {
             f.plex.use_token(false);
             f.plex.state = LinkState::Requesting;
-            actions.push(Action::PlexLinkStart);
+            actions.push(PlexAction::LinkStart);
         } else if !f.address.trim().is_empty() && !f.plex.token.trim().is_empty() {
             let id = replacement_id(f, id.clone());
             let cfg = manual_config(f, id);
             f.plex.selected = None;
             f.plex.state = LinkState::Connecting;
-            actions.push(Action::PlexConnect(cfg));
+            actions.push(PlexAction::Connect(cfg));
         }
     }
     if f.plex.manual
@@ -736,8 +754,7 @@ mod tests {
             ));
             saved.local_only = local_only;
             saved.allow_relay = allow_relay;
-            let mut form =
-                super::super::sources::edit_form(&fp_sources::SourceConfig::Plex(saved.clone()));
+            let mut form = super::super::edit_form(&fp_sources::SourceConfig::Plex(saved.clone()));
             assert_eq!(form.plex.connection, mode);
             assert_eq!(form.plex.selected.as_ref(), Some(&saved));
             assert!(form.plex.set_connection(mode).is_none());

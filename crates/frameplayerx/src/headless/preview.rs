@@ -399,7 +399,7 @@ impl Sim {
                     if Instant::now() > until {
                         return Err(format!(
                             "not playing after {timeout}s: {:?}",
-                            self.app.ui.open_error
+                            self.app.ui.opening.error
                         )
                         .into());
                     }
@@ -413,6 +413,7 @@ impl Sim {
                 let b = self
                     .app
                     .ui
+                    .sources
                     .folder_mut()
                     .ok_or("no folder listing on screen")?;
                 let location = b
@@ -437,18 +438,18 @@ impl Sim {
                 let screen = screen_named(parts.get(1).copied().unwrap_or("home"))?;
                 let ui = &mut self.app.ui;
                 ui.screen = screen;
-                ui.details = None;
-                ui.remap_open = None;
-                ui.remap_grip = false;
-                ui.km_listening = None;
+                ui.details.open = None;
+                ui.controller.open = None;
+                ui.controller.grip = false;
+                ui.km.listening = None;
                 // At its top: Sources shows the list, not a source or a
                 // form.
-                ui.source = None;
-                ui.source_form = None;
-                ui.pin_form = None;
-                ui.profile_form = None;
+                ui.sources.open = None;
+                ui.sources.form = None;
+                ui.sources.pin_form = None;
+                ui.profiles.form = None;
                 if let Some(tab) = parts.get(2) {
-                    ui.settings_tab = match *tab {
+                    ui.settings_page.tab = match *tab {
                         "general" => SettingsTab::General,
                         "profiles" => SettingsTab::Profiles,
                         "playback" => SettingsTab::Playback,
@@ -459,7 +460,7 @@ impl Sim {
                         "controller" => SettingsTab::Controller,
                         // The Controller tab with the right A button's choices open.
                         "controller-open" => {
-                            ui.remap_open = Some(crate::ui::RemapSlot::Button(
+                            ui.controller.open = Some(crate::ui::RemapSlot::Button(
                                 crate::input::bindings::RIGHT,
                                 crate::input::bindings::Button::South,
                             ));
@@ -467,8 +468,8 @@ impl Sim {
                         }
                         // ...with the right Y's grip choices open.
                         "controller-grip" => {
-                            ui.remap_grip = true;
-                            ui.remap_open = Some(crate::ui::RemapSlot::Grip(
+                            ui.controller.grip = true;
+                            ui.controller.open = Some(crate::ui::RemapSlot::Grip(
                                 crate::input::bindings::RIGHT,
                                 crate::input::bindings::Button::North,
                             ));
@@ -476,7 +477,7 @@ impl Sim {
                         }
                         // ...and with the left thumbstick's choices open.
                         "controller-stick" => {
-                            ui.remap_open = Some(crate::ui::RemapSlot::Axis(
+                            ui.controller.open = Some(crate::ui::RemapSlot::Axis(
                                 crate::input::bindings::LEFT,
                                 crate::input::bindings::Axis::StickX,
                             ));
@@ -484,7 +485,7 @@ impl Sim {
                         }
                         "keyboard" => SettingsTab::BluetoothUsb,
                         "keyboard-listening" => {
-                            ui.km_listening = Some(crate::input::km_bindings::KeyAction::PlayPause);
+                            ui.km.listening = Some(crate::input::km_bindings::KeyAction::PlayPause);
                             SettingsTab::BluetoothUsb
                         }
                         "haptics" => SettingsTab::Haptics,
@@ -506,10 +507,10 @@ impl Sim {
                 }
             }
             Some("adjust") => {
-                self.app.ui.adjust_open = true;
+                self.app.ui.adjust.open = true;
                 // `adjust N` opens tab N.
                 if let Some(tab) = parts.get(1).and_then(|t| t.parse().ok()) {
-                    self.app.ui.adjust_tab = tab;
+                    self.app.ui.adjust.tab = tab;
                 }
                 self.app.repaint_all();
                 self.run_frames(3)?;
@@ -534,7 +535,7 @@ impl Sim {
             // The playing video's adjustments as a preset, as New preset
             // saves them, under the rest of the line: `save-preset Night`.
             Some("save-preset") => {
-                self.app.apply(crate::ui::Action::SavePreset);
+                self.app.apply(crate::ui::AdjustAction::SavePreset);
                 let name = line.trim().strip_prefix("save-preset").unwrap_or("").trim();
                 if let Some(p) = self
                     .app
@@ -551,13 +552,13 @@ impl Sim {
             // The adjust panel's presets listed to rename or delete, as Edit
             // shows them: `edit-presets`.
             Some("edit-presets") => {
-                self.app.ui.presets_editing = true;
+                self.app.ui.adjust.presets.editing = true;
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
             Some("filters") => {
                 use crate::ui::SourcePage;
-                match self.app.ui.source.as_mut().map(|s| &mut s.page) {
+                match self.app.ui.sources.open.as_mut().map(|s| &mut s.page) {
                     Some(SourcePage::Feed(f)) => f.filters_open = true,
                     Some(SourcePage::Catalog(j)) => j.show_filters(true),
                     _ => return Err("no Jellyfin grid or feed is open".into()),
@@ -566,7 +567,7 @@ impl Sim {
                 self.run_frames(6)?;
             }
             Some("tracks") => {
-                self.app.ui.tracks_open = true;
+                self.app.ui.tracks.open = true;
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -582,8 +583,8 @@ impl Sim {
             }
             // The picker on the subtitles' size, height, depth and colour.
             Some("subtitle-style") => {
-                self.app.ui.tracks_open = true;
-                self.app.ui.subtitle_style_open = true;
+                self.app.ui.tracks.open = true;
+                self.app.ui.tracks.style = true;
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -616,23 +617,23 @@ impl Sim {
                 self.run_frames(3)?;
             }
             Some("close") => {
-                self.app.apply(crate::ui::Action::ClosePlayback);
+                self.app.apply(crate::ui::PlayerAction::Close);
                 self.run_frames(3)?;
             }
             // The library's videos as Play all plays them, from the first.
             Some("open-list") => {
                 let list = self.library_requests();
-                self.app.apply(crate::ui::Action::PlayAll(list, 0));
+                self.app.apply(crate::ui::QueueAction::PlayAll(list, 0));
                 self.run_frames(3)?;
             }
             Some("autoplay") => {
-                self.app.apply(crate::ui::Action::ToggleAutoplay);
+                self.app.apply(crate::ui::QueueAction::ToggleAutoplay);
                 self.run_frames(3)?;
             }
             Some("loop") => {
-                let action = match parts.get(1).copied() {
-                    Some("video") => crate::ui::Action::ToggleLoopVideo,
-                    Some("playlist") => crate::ui::Action::ToggleLoopPlaylist,
+                let action: crate::ui::Action = match parts.get(1).copied() {
+                    Some("video") => crate::ui::PlayerAction::ToggleLoop.into(),
+                    Some("playlist") => crate::ui::QueueAction::ToggleLoop.into(),
                     _ => return Err("loop needs video or playlist".into()),
                 };
                 self.app.apply(action);
@@ -669,7 +670,8 @@ impl Sim {
                 let p = self.app.playback.as_ref().ok_or("no video open")?;
                 let mut format = p.format;
                 format.projection = fp_core::format::Projection::Flat;
-                self.app.apply(crate::ui::Action::SetFormat(Some(format)));
+                self.app
+                    .apply(crate::ui::AdjustAction::SetFormat(Some(format)));
                 self.run_frames(3)?;
             }
             Some("hide-controls") => {
@@ -705,7 +707,7 @@ impl Sim {
                         Quality::Transcode(t.ok_or(format!("no transcode {name}"))?.id.clone())
                     }
                 };
-                self.app.apply(crate::ui::Action::SelectQuality(quality));
+                self.app.apply(crate::ui::TrackAction::Quality(quality));
                 self.run_frames(3)?;
             }
             // Passthrough videos are fully unlocked.
@@ -820,7 +822,7 @@ impl Sim {
             // `diagnostics shown WORDS` opens the report too, and saves it
             // as diagnostics.txt.
             Some("diagnostics") => {
-                self.app.apply(crate::ui::Action::OpenDiagnostics);
+                self.app.apply(crate::ui::ReportAction::OpenDiagnostics);
                 let shown = parts.get(1) == Some(&"shown");
                 let words = parts[if shown { 2 } else { 1 }.min(parts.len())..].join(" ");
                 for _ in 0..600 {
@@ -897,7 +899,7 @@ impl Sim {
             }
             // Lists the subtitle languages in Settings › Sound and subtitles.
             Some("languages") => {
-                self.app.ui.languages_open = true;
+                self.app.ui.settings_page.subtitle_languages_open = true;
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -909,14 +911,14 @@ impl Sim {
                         name: name.into(),
                         description: description.into(),
                     };
-                    self.app.ui.audio_outputs = AudioOutputs::fixed(vec![
+                    self.app.ui.settings_page.audio_outputs = AudioOutputs::fixed(vec![
                         output("speakers", "Built-in Audio Playback"),
                         output("headphones", "Bluetooth Headphones"),
                         output("usb", "USB Headset"),
                         output("usb.2", "USB Headset"),
                     ]);
                 }
-                self.app.ui.audio_outputs_open = true;
+                self.app.ui.settings_page.audio_outputs_open = true;
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -928,7 +930,7 @@ impl Sim {
                 self.run_frames(3)?;
             }
             Some("bookmark") => {
-                self.app.apply(crate::ui::Action::AddBookmark);
+                self.app.apply(crate::ui::PlayerAction::AddBookmark);
                 self.app.repaint_all();
                 self.run_frames(2)?;
             }
@@ -939,7 +941,7 @@ impl Sim {
                     Some("end") => crate::ui::PartMark::End,
                     _ => crate::ui::PartMark::Clear,
                 };
-                self.app.apply(crate::ui::Action::LoopPart(mark));
+                self.app.apply(crate::ui::PlayerAction::LoopPart(mark));
                 self.app.repaint_all();
                 self.run_frames(2)?;
             }
@@ -1100,14 +1102,14 @@ impl Sim {
             }
             Some("km-devices") => {
                 let rest = line.trim().strip_prefix("km-devices").unwrap_or("").trim();
-                self.app.ui.km_status.connected = rest
+                self.app.ui.km.status.connected = rest
                     .split(',')
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(ToString::to_string)
                     .collect();
                 // Named devices stand for a keyboard with letter keys.
-                let status = &mut self.app.ui.km_status;
+                let status = &mut self.app.ui.km.status;
                 status.keyboard = !status.connected.is_empty();
                 status.keys = status.keyboard;
                 self.app.repaint_all();
@@ -1115,7 +1117,7 @@ impl Sim {
             }
             Some("gamepad") => {
                 use crate::input::gamepad::PadNames;
-                self.app.ui.km_status.gamepad = match parts.get(1) {
+                self.app.ui.km.status.gamepad = match parts.get(1) {
                     Some(&"xbox") => Some(PadNames::Xbox),
                     Some(&"playstation") => Some(PadNames::PlayStation),
                     Some(&"off") => None,
@@ -1209,7 +1211,7 @@ impl Sim {
                 let rest = line.trim().strip_prefix("browse").unwrap_or("").trim();
                 let location = rest.strip_prefix(source.as_str()).unwrap_or("").trim();
                 self.app.ui.screen = crate::ui::Screen::Sources;
-                self.app.ui.details = None;
+                self.app.ui.details.open = None;
                 self.app
                     .browse(source, (!location.is_empty()).then(|| location.to_string()));
                 self.app.repaint_all();
@@ -1221,8 +1223,8 @@ impl Sim {
                 let source = parts.get(1).ok_or("download needs a source")?.to_string();
                 let location = parts.get(2).ok_or("download needs a location")?.to_string();
                 let name = fp_sources::urlutil::last_segment(&location);
-                self.app.apply(crate::ui::Action::Download {
-                    req: crate::playback::OpenRequest {
+                self.app.apply(crate::ui::DownloadAction::Start {
+                    req: Box::new(crate::playback::OpenRequest {
                         entry: Some(fp_core::source::Entry::new(
                             name.clone(),
                             location.clone(),
@@ -1231,7 +1233,7 @@ impl Sim {
                         location,
                         source_id: Some(source),
                         ..Default::default()
-                    },
+                    }),
                     title: name,
                 });
                 self.run_frames(3)?;
@@ -1266,14 +1268,14 @@ impl Sim {
                 }
                 let video = found.ok_or("no video found")?;
                 println!("downloading {} ({:?} bytes)", video.name, video.size);
-                self.app.apply(crate::ui::Action::Download {
-                    req: crate::playback::OpenRequest {
+                self.app.apply(crate::ui::DownloadAction::Start {
+                    req: Box::new(crate::playback::OpenRequest {
                         location: video.location.clone(),
                         source_id: Some(source),
                         title: Some(video.name.clone()),
                         entry: Some(video.clone()),
                         ..Default::default()
-                    },
+                    }),
                     title: video.name,
                 });
                 self.run_frames(3)?;
@@ -1350,7 +1352,7 @@ impl Sim {
                     .to_string();
                 let name = fp_sources::urlutil::last_segment(&location);
                 self.app.ui.screen = crate::ui::Screen::Sources;
-                self.app.ui.picking = Some(crate::ui::Picking {
+                self.app.ui.playlists.picking = Some(crate::ui::Picking {
                     reqs: vec![crate::playback::OpenRequest {
                         location,
                         source_id: Some(source),
@@ -1369,7 +1371,7 @@ impl Sim {
                 let sort: fp_sources::EntrySort = serde_json::from_str(&format!("\"{name}\""))
                     .map_err(|_| format!("no browse order {name:?}"))?;
                 self.app.settings.browse_sort = sort;
-                if let Some(b) = self.app.ui.folder_mut() {
+                if let Some(b) = self.app.ui.sources.folder_mut() {
                     fp_sources::sort_entries_by(&mut b.entries, sort);
                 }
                 self.app.repaint_all();
@@ -1382,7 +1384,7 @@ impl Sim {
                     .get(1)
                     .ok_or("open-source needs a source")?
                     .to_string();
-                self.app.apply(crate::ui::Action::OpenSource(source));
+                self.app.apply(crate::ui::SourceAction::Open(source));
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -1393,7 +1395,7 @@ impl Sim {
                 if let Some(crate::ui::SourceView {
                     page: crate::ui::SourcePage::Catalog(j),
                     ..
-                }) = self.app.ui.source.as_mut()
+                }) = self.app.ui.sources.open.as_mut()
                     && let Some(p) = j.pages.last_mut()
                     && let Body::Home { search, typed, .. } | Body::Search { search, typed, .. } =
                         &mut p.body
@@ -1414,8 +1416,8 @@ impl Sim {
                     serde_json::from_value(serde_json::Value::String(kind.to_string()))
                         .map_err(|e| format!("no source kind {kind:?}: {e}"))?;
                 self.app.ui.screen = crate::ui::Screen::Sources;
-                self.app.ui.source = None;
-                self.app.ui.source_form = Some(crate::ui::SourceForm {
+                self.app.ui.sources.open = None;
+                self.app.ui.sources.form = Some(crate::ui::SourceForm {
                     kind,
                     ..Default::default()
                 });
@@ -1454,8 +1456,8 @@ impl Sim {
                     _ => return Err("plex-link-preview needs waiting, expired or servers".into()),
                 };
                 self.app.ui.screen = crate::ui::Screen::Sources;
-                self.app.ui.source = None;
-                self.app.ui.source_form = Some(crate::ui::SourceForm {
+                self.app.ui.sources.open = None;
+                self.app.ui.sources.form = Some(crate::ui::SourceForm {
                     kind: fp_sources::SourceKind::Plex,
                     plex: crate::ui::plex::Connect {
                         state,
@@ -1471,7 +1473,7 @@ impl Sim {
             Some("playlist") => {
                 let name = parts.get(1).ok_or("playlist needs a name")?.to_string();
                 let reqs = self.library_requests();
-                self.app.apply(crate::ui::Action::AddToPlaylist {
+                self.app.apply(crate::ui::PlaylistAction::AddVideos {
                     playlist: None,
                     name,
                     reqs,
@@ -1483,7 +1485,7 @@ impl Sim {
             Some("open-playlist") => {
                 let first = self.app.library().playlists()?.into_iter().next();
                 self.app.ui.screen = crate::ui::Screen::Playlists;
-                self.app.ui.playlist = first.map(|p| p.id);
+                self.app.ui.playlists.open = first.map(|p| p.id);
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -1491,13 +1493,13 @@ impl Sim {
             Some("queue-all") => {
                 for req in self.library_requests() {
                     self.app
-                        .apply(crate::ui::Action::Queue { req, next: false });
+                        .apply(crate::ui::QueueAction::Add { req, next: false });
                 }
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
             Some("shuffle") => {
-                self.app.apply(crate::ui::Action::QueueShuffle);
+                self.app.apply(crate::ui::QueueAction::Shuffle);
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -1509,13 +1511,13 @@ impl Sim {
                     ..Default::default()
                 })?;
                 let on = self.app.ui.screen;
-                self.app.ui.details = first.first().map(|r| (on, r.id));
+                self.app.ui.details.open = first.first().map(|r| (on, r.id));
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
             // Up next, as the control bar's button shows it: `up-next`.
             Some("up-next") => {
-                self.app.apply(crate::ui::Action::ShowUpNext);
+                self.app.apply(crate::ui::QueueAction::Show);
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -1526,7 +1528,7 @@ impl Sim {
                     .first()
                     .map(crate::playback::OpenRequest::shown_title)
                     .unwrap_or_default();
-                self.app.ui.picking = Some(crate::ui::Picking {
+                self.app.ui.playlists.picking = Some(crate::ui::Picking {
                     reqs,
                     title,
                     from_row: false,
@@ -1541,10 +1543,10 @@ impl Sim {
                 let form = self
                     .app
                     .source_config(id)
-                    .map(crate::ui::sources::edit_form)
+                    .map(crate::ui::edit_form)
                     .ok_or_else(|| format!("no source {id:?}"))?;
                 self.app.ui.screen = crate::ui::Screen::Sources;
-                self.app.ui.source_form = Some(form);
+                self.app.ui.sources.form = Some(form);
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -1555,7 +1557,7 @@ impl Sim {
                     source,
                     page: crate::ui::SourcePage::Library(l),
                     ..
-                }) = self.app.ui.source.as_mut()
+                }) = self.app.ui.sources.open.as_mut()
                 {
                     l.folders = true;
                     l.folder = Some(crate::ui::Browse {
@@ -1573,7 +1575,7 @@ impl Sim {
             Some("lock") => {
                 let source = parts.get(1).ok_or("lock needs a source")?.to_string();
                 let pin = parts.get(2).ok_or("lock needs a PIN")?.to_string();
-                self.app.apply(crate::ui::Action::SetSourcePin {
+                self.app.apply(crate::ui::SourceAction::SetPin {
                     source,
                     pin: Some(pin),
                 });
@@ -1586,7 +1588,7 @@ impl Sim {
                     .get(1)
                     .ok_or("remove-source needs a source")?
                     .to_string();
-                self.app.apply(crate::ui::Action::RemoveSource(source));
+                self.app.apply(crate::ui::SourceAction::Remove(source));
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -1595,13 +1597,13 @@ impl Sim {
                 let source = parts.get(1).ok_or("unlock needs a source")?.to_string();
                 let pin = parts.get(2).ok_or("unlock needs a PIN")?.to_string();
                 self.app
-                    .apply(crate::ui::Action::UnlockSource { source, pin });
+                    .apply(crate::ui::SourceAction::Unlock { source, pin });
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
             // A new device asks to cast: `cast-ask TITLE...`.
             Some("cast-ask") => {
-                self.app.ui.cast_ask = Some(crate::ui::player::CastAsk {
+                self.app.ui.bar.cast_ask = Some(crate::ui::player::CastAsk {
                     media: fp_remote::CastMedia {
                         id: 0,
                         uri: String::new(),
@@ -1620,7 +1622,7 @@ impl Sim {
                 let source = parts.get(1).ok_or("pin-form needs a source")?.to_string();
                 let name = self.app.source_name(&source);
                 self.app.ui.screen = crate::ui::Screen::Sources;
-                self.app.ui.pin_form = Some(crate::ui::PinForm {
+                self.app.ui.sources.pin_form = Some(crate::ui::PinForm {
                     source,
                     name,
                     set: parts.contains(&"set"),
@@ -1652,8 +1654,8 @@ impl Sim {
                     p.set_icon(icon);
                     p.save()?;
                 }
-                self.app.ui.profiles = crate::profiles::list();
-                self.app.ui.profile = crate::profiles::current();
+                self.app.ui.profiles.all = crate::profiles::list();
+                self.app.ui.profiles.open = crate::profiles::current();
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -1670,8 +1672,8 @@ impl Sim {
                     return Err(format!("{file} isn't a picture").into());
                 }
                 p.save()?;
-                self.app.ui.profiles = crate::profiles::list();
-                self.app.ui.profile = crate::profiles::current();
+                self.app.ui.profiles.all = crate::profiles::list();
+                self.app.ui.profiles.open = crate::profiles::current();
                 self.app.repaint_all();
                 self.run_frames(6)?;
             }
@@ -1693,14 +1695,14 @@ impl Sim {
                         path: dir.join(written),
                     });
                 }
-                self.app.ui.account_pictures = pictures;
+                self.app.ui.profiles.account_pictures = pictures;
                 self.app.repaint_all();
                 self.run_frames(6)?;
             }
             // "Who's watching?": `who [pin INDEX] [wrong]`.
             Some("who") => {
-                self.app.ui.profiles = crate::profiles::list();
-                self.app.ui.who = Some(crate::ui::profiles::Who {
+                self.app.ui.profiles.all = crate::profiles::list();
+                self.app.ui.profiles.who = Some(crate::ui::profiles::Who {
                     pin_for: (parts.get(1) == Some(&"pin")).then(|| num(2).unwrap_or(1.0) as usize),
                     // A wrong PIN is cleared.
                     pin: if parts.contains(&"pin") && !parts.contains(&"wrong") {
@@ -1718,7 +1720,7 @@ impl Sim {
             // `Sam` if it has no name.
             Some("add-profile") => {
                 let name = parts.get(1).ok_or("add-profile needs a name")?;
-                self.app.apply(crate::ui::Action::SaveProfile(Box::new(
+                self.app.apply(crate::ui::ProfileAction::Save(Box::new(
                     crate::ui::profiles::ProfileForm {
                         name: name.to_string(),
                         first_name: "Sam".into(),
@@ -1756,7 +1758,7 @@ impl Sim {
                 self.run_frames(3)?;
             }
             Some("who-off") => {
-                self.app.ui.who = None;
+                self.app.ui.profiles.who = None;
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -1774,7 +1776,14 @@ impl Sim {
                         ..Default::default()
                     },
                     kind => {
-                        let p = self.app.ui.profiles.get(index).cloned().unwrap_or_default();
+                        let p = self
+                            .app
+                            .ui
+                            .profiles
+                            .all
+                            .get(index)
+                            .cloned()
+                            .unwrap_or_default();
                         crate::ui::profiles::ProfileForm {
                             editing: Some(index),
                             name: p.name.clone(),
@@ -1786,8 +1795,8 @@ impl Sim {
                     }
                 };
                 self.app.ui.screen = crate::ui::Screen::Settings;
-                self.app.ui.settings_tab = crate::ui::SettingsTab::Profiles;
-                self.app.ui.profile_form = Some(form);
+                self.app.ui.settings_page.tab = crate::ui::SettingsTab::Profiles;
+                self.app.ui.profiles.form = Some(form);
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
@@ -1823,8 +1832,8 @@ impl Sim {
                     provides: "server".into(),
                 };
                 self.app.ui.screen = crate::ui::Screen::Sources;
-                self.app.ui.source = None;
-                self.app.ui.source_form = Some(crate::ui::SourceForm {
+                self.app.ui.sources.open = None;
+                self.app.ui.sources.form = Some(crate::ui::SourceForm {
                     kind: fp_sources::SourceKind::Plex,
                     plex: crate::ui::plex::Connect {
                         state: LinkState::Servers {
@@ -2117,7 +2126,7 @@ fn subtitle_preview(app: &mut App, state: &str) -> Result<(), Error> {
         "account" => search.account_open = true,
         _ => return Err(format!("unknown subtitle preview state {state:?}").into()),
     }
-    app.ui.tracks_open = true;
+    app.ui.tracks.open = true;
     app.ui.subtitle_search = Some(search);
     Ok(())
 }

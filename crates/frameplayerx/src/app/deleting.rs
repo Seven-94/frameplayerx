@@ -3,11 +3,21 @@
 
 use super::{App, Job, MAIN, feeds};
 use crate::playback;
-use crate::ui::{self, Browse, SourcePage};
+use crate::ui::{self, Browse, DeleteAction, SourcePage};
 use crate::wording::display_title;
 use std::time::Duration;
 
 impl App {
+    pub(super) fn delete_action(&mut self, a: DeleteAction) {
+        match a {
+            DeleteAction::Check {
+                source_id,
+                location,
+            } => self.check_delete(source_id, location),
+            DeleteAction::Delete(target) => self.delete_file(target),
+        }
+    }
+
     pub(super) fn check_delete(&mut self, source_id: Option<String>, location: String) {
         let opener = self.services.opener.clone();
         self.jobs.spawn("delete-check", move || {
@@ -27,10 +37,10 @@ impl App {
     }
 
     pub(super) fn delete_file(&mut self, target: ui::DeleteTarget) {
-        if self.ui.deleting.is_some() {
+        if self.ui.delete_file.under_way.is_some() {
             return;
         }
-        self.ui.deleting = Some(target.location.clone());
+        self.ui.delete_file.under_way = Some(target.location.clone());
         let keys = self.deleted_location_keys(target.source_id.as_deref(), &target.location);
         let wait_playback = self
             .playback
@@ -59,7 +69,7 @@ impl App {
         playing: bool,
         result: Result<(), String>,
     ) {
-        self.ui.deleting = None;
+        self.ui.delete_file.under_way = None;
         self.panels[MAIN].request_repaint();
         if let Err(e) = result {
             self.ui.toast(tr!("delete-failed", error = e.as_str()));
@@ -72,7 +82,7 @@ impl App {
             catalog_item_id,
         } = target;
         let keys = self.deleted_location_keys(source_id.as_deref(), &location);
-        self.ui.delete_checks.clear();
+        self.ui.delete_file.checks.clear();
 
         if self
             .playback
@@ -85,6 +95,7 @@ impl App {
             .queue
             .remove_where(|r| keys.contains(&r.location), self.settings.loop_playlist);
         self.ui
+            .playlists
             .picking
             .take_if(|p| p.reqs.iter().any(|r| keys.contains(&r.location)));
         if let Some(scan) = &mut self.folder_play_all {
@@ -102,7 +113,7 @@ impl App {
         // Up next goes on, unless another video was opened meanwhile.
         if playing
             && self.playback.is_none()
-            && self.ui.opening.is_none()
+            && self.ui.opening.title.is_none()
             && let Some(req) = next.and_then(|i| self.queue.jump(i).cloned())
         {
             self.open_request(req);
@@ -164,8 +175,8 @@ impl App {
         if let Some(url) = &rec.thumbnail_url {
             self.thumbs.forget(url);
         }
-        self.ui.details.take_if(|(_, id)| *id == rec.id);
-        self.ui.format_drawer.take_if(|id| *id == rec.id);
+        self.ui.details.open.take_if(|(_, id)| *id == rec.id);
+        self.ui.details.format_drawer.take_if(|id| *id == rec.id);
         // Its download goes with it, found before its row is gone.
         if let Some(folder) = self.services.downloads.release(rec.id) {
             self.jobs.spawn("download-delete", move || {
@@ -183,7 +194,13 @@ impl App {
     fn remove_from_pages(&mut self, keys: &[String], source: Option<&str>, item: Option<&str>) {
         let mut feed_saved = false;
         let thumbs = &mut self.thumbs;
-        for sv in self.ui.source.iter_mut().chain(self.ui.left.values_mut()) {
+        for sv in self
+            .ui
+            .sources
+            .open
+            .iter_mut()
+            .chain(self.ui.sources.left.values_mut())
+        {
             // A media server's item ids are its own: another server can
             // have the same one.
             let own_source = source == Some(sv.source.as_str());
@@ -216,7 +233,7 @@ impl App {
                 remove_from_browse(b, keys, thumbs);
             }
         }
-        if let Some(h) = self.ui.home_server.as_mut() {
+        if let Some(h) = self.ui.home.server.as_mut() {
             let item = item.filter(|_| source == Some(h.source.as_str()));
             for thumb in h.view.remove_item(item, keys) {
                 thumbs.forget(&thumb);

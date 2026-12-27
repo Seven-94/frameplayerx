@@ -2,15 +2,116 @@
 //! DLNA, local folders): searched within the folder, sorted by name, date or
 //! size, played one at a time or queued with the folder's playback options.
 
-use super::page;
+use super::sources::Back;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, Browse, ServerKey, View, icons};
+use super::{Action, View, icons};
+use super::{QueueAction, page};
 use crate::playback::OpenRequest;
 use crate::wording::{display_title, fmt_date, fmt_size, fmt_time, format_short};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 use fp_core::source::{Entry, EntryKind};
 use fp_sources::EntrySort;
+
+/// What a page of folders asks for.
+#[derive(Clone, Debug)]
+pub enum FolderAction {
+    /// Lists a folder of a source.
+    Browse {
+        source: String,
+        location: Option<String>,
+    },
+    /// Lists the current folder and its subfolders before starting playback;
+    /// with `from`, plays that video at once and makes what's found Up next
+    /// around it.
+    PlayAll {
+        source: String,
+        location: Option<String>,
+        sort: EntrySort,
+        filter: String,
+        from: Option<Box<OpenRequest>>,
+    },
+    CancelPlayAll,
+    PlayFound,
+    /// Trusts this key for an SFTP source in place of the one it had.
+    TrustKey {
+        source: String,
+        key: String,
+    },
+}
+
+/// The key an SFTP server showed in place of the one trusted for it.
+pub struct ServerKey {
+    /// In OpenSSH form.
+    pub key: String,
+    pub fingerprint: String,
+}
+
+/// State of a folder listing.
+#[derive(Default)]
+pub struct Browse {
+    pub source: String,
+    pub location: Option<String>,
+    /// Parent locations, for the back button.
+    pub stack: Vec<Option<String>>,
+    /// The names of the folders entered from the top, one for each of
+    /// `stack`: the way here, on the page's header.
+    pub names: Vec<String>,
+    pub entries: Vec<Entry>,
+    pub loading: bool,
+    pub error: Option<String>,
+    /// Asked about in place of the error, when that is what it is.
+    pub new_key: Option<ServerKey>,
+    /// Words the names shown must contain.
+    pub filter: String,
+    /// Play all takes in the videos of every folder below this one.
+    pub include_subfolders: bool,
+    /// How far down each folder on the way here was scrolled, by location.
+    pub scrolled: std::collections::HashMap<Option<String>, f32>,
+    /// How far down this folder's list is scrolled.
+    pub offset: f32,
+    /// This folder's list has been shown since it was opened. Until then
+    /// it opens where it was left, for a folder gone back to, else at its
+    /// top.
+    pub placed: bool,
+}
+
+impl Browse {
+    /// Into folder `name` at `location`; what lists it.
+    pub fn enter(&mut self, name: &str, location: String) -> FolderAction {
+        self.scrolled.insert(self.location.clone(), self.offset);
+        self.placed = false;
+        self.stack.push(self.location.replace(location.clone()));
+        self.names.push(name.to_string());
+        self.loading = true;
+        self.filter.clear();
+        FolderAction::Browse {
+            source: self.source.clone(),
+            location: Some(location),
+        }
+    }
+
+    /// Up to the folder `depth` folders below the top (0, the top).
+    pub(super) fn up_to(&mut self, depth: usize) -> Back {
+        if depth >= self.stack.len() {
+            return Back::Done;
+        }
+        let location = self.stack[depth].clone();
+        self.stack.truncate(depth);
+        self.names.truncate(depth);
+        // Folders below it open at their top when entered again.
+        self.scrolled
+            .retain(|l, _| *l == location || self.stack.contains(l));
+        self.placed = false;
+        self.location = location.clone();
+        self.loading = true;
+        self.filter.clear();
+        Back::Parent(Box::new(FolderAction::Browse {
+            source: self.source.clone(),
+            location,
+        }))
+    }
+}
 
 #[derive(Clone, Copy)]
 pub enum PlayAllStatus {
@@ -57,7 +158,7 @@ pub(super) fn new_key_card(ui: &mut egui::Ui, v: &mut View, source: &str, new: &
                         )
                         .clicked()
                         {
-                            v.actions.push(Action::TrustKey {
+                            v.actions.push(FolderAction::TrustKey {
                                 source: source.to_string(),
                                 key: new.key.clone(),
                             });
@@ -149,7 +250,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
             fp_sources::sort_entries_by(&mut b.entries, sort);
         }
         if v.folder_play_all.is_some() && (filter_changed || sort_changed) {
-            v.actions.push(Action::CancelFolderPlayAll);
+            v.actions.push(FolderAction::CancelPlayAll);
         }
         let by_name = v.settings.browse_sort == EntrySort::Name;
         page::count_label(
@@ -182,12 +283,12 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
             .collect()
     };
     let sort = v.settings.browse_sort;
-    let below = |from: Option<OpenRequest>| Action::FolderPlayAll {
+    let below = |from: Option<OpenRequest>| FolderAction::PlayAll {
         source: b.source.clone(),
         location: b.location.clone(),
         sort,
         filter: b.filter.clone(),
-        from,
+        from: from.map(Box::new),
     };
     // What opening `e` does, worked out only for the row opened.
     let play = |e: &Entry| -> Option<Action> {
@@ -197,16 +298,16 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
             .position(|x| x.location == e.location)
             .filter(|_| queue_all);
         Some(match at {
-            None => Action::Open(req),
-            Some(_) if b.include_subfolders && has_subfolders => below(Some(req)),
-            Some(at) => Action::PlayAll(queue(&videos), at),
+            None => QueueAction::Play(req).into(),
+            Some(_) if b.include_subfolders && has_subfolders => below(Some(req)).into(),
+            Some(at) => QueueAction::PlayAll(queue(&videos), at).into(),
         })
     };
     if play_all {
         v.actions.push(below(None));
     }
     if refresh {
-        v.actions.push(Action::Browse {
+        v.actions.push(FolderAction::Browse {
             source: b.source.clone(),
             location: b.location.clone(),
         });
@@ -239,7 +340,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
         for e in &shown {
             let (open, more) = row(ui, v, e);
             if more {
-                v.state.picking = Some(super::Picking {
+                v.state.playlists.picking = Some(super::Picking {
                     reqs: queue(&[e]),
                     title: e.name.clone(),
                     from_row: true,
@@ -277,7 +378,7 @@ fn play_all_status(ui: &mut egui::Ui, v: &mut View, status: PlayAllStatus) {
                     if widgets::button_sized(ui, Some(icons::PLAY), &label, Kind::Secondary, 40.0)
                         .clicked()
                     {
-                        v.actions.push(Action::PlayFoundFolderVideos);
+                        v.actions.push(FolderAction::PlayFound);
                     }
                     tr!("common-cancel")
                 } else {
@@ -287,7 +388,7 @@ fn play_all_status(ui: &mut egui::Ui, v: &mut View, status: PlayAllStatus) {
             }
         };
         if widgets::button_sized(ui, None, dismiss, Kind::Ghost, 40.0).clicked() {
-            v.actions.push(Action::CancelFolderPlayAll);
+            v.actions.push(FolderAction::CancelPlayAll);
         }
     });
 }

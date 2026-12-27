@@ -2,9 +2,22 @@
 //! them, and saying how they went.
 
 use super::*;
+use crate::ui::DownloadAction;
 use crate::wording::display_title;
 
 impl App {
+    pub(super) fn download_action(&mut self, a: DownloadAction) {
+        match a {
+            DownloadAction::Check {
+                source_id,
+                location,
+            } => self.check_download(source_id, location),
+            DownloadAction::Start { req, title } => self.start_download(*req, title),
+            DownloadAction::Remove(id) => self.remove_download(id),
+            DownloadAction::Retry(id) => self.retry_download(id),
+        }
+    }
+
     pub(super) fn check_download(&mut self, source_id: String, location: String) {
         let opener = self.services.opener.clone();
         self.jobs.spawn("download-check", move || {
@@ -50,7 +63,7 @@ impl App {
         title: String,
         result: Result<(), String>,
     ) {
-        self.ui.download_asked.remove(&location);
+        self.ui.downloads.asked.remove(&location);
         let title = display_title(&title);
         match result {
             Ok(()) => self
@@ -72,7 +85,6 @@ impl App {
                 Ok(()) => Job::Done,
                 Err(e) => Job::Toast(tr!("download-remove-failed", error = e)),
             });
-        self.ui.download_armed = None;
     }
 
     pub(super) fn retry_download(&mut self, id: fp_library::MediaId) {

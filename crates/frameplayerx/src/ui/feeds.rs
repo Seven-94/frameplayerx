@@ -12,7 +12,7 @@
 use super::page::{self, Card};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, FormatFilter, View, icons};
+use super::{Actions, DeleteAction, FormatFilter, QueueAction, View, icons};
 use crate::playback::OpenRequest;
 use crate::playback::shuffle::{key as shuffle_key, new_seed};
 use crate::services::card_clip::SceneRef;
@@ -20,6 +20,41 @@ use crate::wording::{display_title, fmt_date, fmt_time, format_short};
 use egui::{RichText, Sense, Vec2};
 use fp_sources::{FeedLibrary, FeedScene, SceneInfo, SourceKind};
 use std::collections::{BTreeSet, HashMap, HashSet};
+
+/// What a scene feed's pages ask for.
+#[derive(Clone, Debug)]
+pub enum FeedAction {
+    /// Reads a DeoVR feed's or HereSphere API's groups and scenes.
+    Load { source: String },
+    /// Fetches feed scenes' details: `front` (cards on screen) before those
+    /// already waiting.
+    Fill {
+        source: String,
+        urls: Vec<String>,
+        front: bool,
+    },
+    /// Fetches everything about one scene, for its details page.
+    LoadScene { source: String, url: String },
+    /// Marks or unmarks a feed scene as a favourite on the server.
+    SetFavorite {
+        source: String,
+        url: String,
+        on: bool,
+    },
+    /// Gives a feed scene stars on the server, or takes them away (0).
+    SetRating {
+        source: String,
+        url: String,
+        rating: u8,
+    },
+    /// Plays a feed scene from this file wherever it is opened (`None`:
+    /// the tallest that fits).
+    SetVersion {
+        source: String,
+        url: String,
+        version: Option<String>,
+    },
+}
 
 /// Scenes shown at first, and more each time the end of the grid shows.
 const PAGE: usize = 60;
@@ -826,8 +861,9 @@ pub fn page(
         f.shown += PAGE;
     }
     if let Some(i) = picked.play {
-        v.actions
-            .push(Action::Open(OpenRequest::of_scene(source, &list[i], None)));
+        v.actions.push(QueueAction::Play(OpenRequest::of_scene(
+            source, &list[i], None,
+        )));
     }
     if let Some(url) = picked.open {
         f.details = Some(Details {
@@ -836,7 +872,7 @@ pub fn page(
             loading: true,
             error: None,
         });
-        v.actions.push(Action::FeedScene {
+        v.actions.push(FeedAction::LoadScene {
             source: source.to_string(),
             url,
         });
@@ -958,7 +994,7 @@ fn direction_tips(sort: FeedSort) -> [&'static str; 2] {
 /// The way here, how many scenes, and Refresh; what was pressed.
 fn header(
     ui: &mut egui::Ui,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
     source: &str,
     trail: &[String],
     f: &mut FeedView,
@@ -979,7 +1015,7 @@ fn header(
             .clicked()
         {
             f.loading = true;
-            actions.push(Action::FeedLoad {
+            actions.push(FeedAction::Load {
                 source: source.to_string(),
             });
         }
@@ -1000,7 +1036,7 @@ fn header(
                 .map(|s| OpenRequest::of_scene(source, s, None))
                 .collect();
             if !reqs.is_empty() {
-                actions.push(Action::PlayAll(reqs, 0));
+                actions.push(QueueAction::PlayAll(reqs, 0));
             }
         }
     })
@@ -1112,7 +1148,7 @@ fn scene_grid(
 ) -> Picked {
     let haptics = v.settings.haptics_enabled;
     // A video open or opening has the network and the GPU to itself.
-    let clips = v.playback.is_none() && v.state.opening.is_none();
+    let clips = v.playback.is_none() && v.state.opening.title.is_none();
     let mut picked = Picked::default();
     page::scroll_from(ui, ("feed", source), window.take_offset(), |ui| {
         if list.is_empty() && !f.loading && f.error.is_none() {
@@ -1171,15 +1207,10 @@ fn scene_grid(
 /// Asks for the details of scenes whose listing lacks them: cards on screen
 /// first; while searching or filtering, the rest of the group after, so
 /// their studios, performers and tags are searched and filtered too.
-fn fill_details(
-    actions: &mut Vec<Action>,
-    source: &str,
-    f: &mut FeedView,
-    mut on_screen: Vec<String>,
-) {
+fn fill_details(actions: &mut Actions, source: &str, f: &mut FeedView, mut on_screen: Vec<String>) {
     on_screen.retain(|u| f.requested.insert(u.clone()));
     if !on_screen.is_empty() {
-        actions.push(Action::FeedFill {
+        actions.push(FeedAction::Fill {
             source: source.to_string(),
             urls: on_screen,
             front: true,
@@ -1190,7 +1221,7 @@ fn fill_details(
         let rest = f.unfilled();
         if !rest.is_empty() {
             f.requested.extend(rest.iter().cloned());
-            actions.push(Action::FeedFill {
+            actions.push(FeedAction::Fill {
                 source: source.to_string(),
                 urls: rest,
                 front: false,
@@ -1307,7 +1338,7 @@ fn details(
                         };
                         super::downloads::button(ui, parts, &queued, &scene.title);
                         if can_delete {
-                            delete = super::delete_button(ui, v.state, &scene.url);
+                            delete = super::delete_file::delete_button(ui, v.state, &scene.url);
                         }
                     });
                     // With several files, the Version chips below name them.
@@ -1384,13 +1415,13 @@ fn details(
         });
     if let Some(t) = play_at {
         let req = scene_request(source, &scene, info.as_deref(), Some(t));
-        v.actions.push(Action::Open(req));
+        v.actions.push(QueueAction::Play(req));
     }
     if let Some(chosen) = version {
         if let Some(info) = f.details.as_mut().and_then(|d| d.info.as_mut()) {
             info.version = chosen.clone();
         }
-        v.actions.push(Action::FeedVersion {
+        v.actions.push(FeedAction::SetVersion {
             source: source.to_string(),
             url: scene.url.clone(),
             version: chosen,
@@ -1398,7 +1429,7 @@ fn details(
     }
     if let Some(on) = favorite {
         f.mark_favorite(&scene.url, on);
-        v.actions.push(Action::FeedFavorite {
+        v.actions.push(FeedAction::SetFavorite {
             source: source.to_string(),
             url: scene.url.clone(),
             on,
@@ -1406,7 +1437,7 @@ fn details(
     }
     if let Some(rating) = stars {
         f.mark_rating(&scene.url, rating);
-        v.actions.push(Action::FeedRating {
+        v.actions.push(FeedAction::SetRating {
             source: source.to_string(),
             url: scene.url.clone(),
             rating,
@@ -1420,7 +1451,7 @@ fn details(
         f.details = None;
     }
     if delete {
-        v.actions.push(Action::DeleteFile(super::DeleteTarget {
+        v.actions.push(DeleteAction::Delete(super::DeleteTarget {
             title: scene.title.clone(),
             location: scene.url.clone(),
             source_id: Some(source.to_string()),
@@ -1432,6 +1463,7 @@ fn details(
 
 #[cfg(test)]
 mod tests {
+    use super::super::Action;
     use super::*;
 
     fn scene(url: &str, title: &str, duration: f64) -> FeedScene {
@@ -1649,14 +1681,17 @@ mod tests {
     fn filtering_a_deovr_feed_reads_every_scene() {
         // Its listing has no studios, people or tags.
         let mut f = view();
-        let mut actions = Vec::new();
+        let mut actions = Actions::default();
         fill_details(&mut actions, "s", &mut f, Vec::new());
-        assert!(actions.is_empty(), "nothing asked for while just browsing");
+        assert!(
+            actions.0.is_empty(),
+            "nothing asked for while just browsing"
+        );
         assert_eq!(f.reading(), Some((0, 3)));
         f.filters_open = true;
         fill_details(&mut actions, "s", &mut f, Vec::new());
-        match actions.as_slice() {
-            [Action::FeedFill { urls, front, .. }] => {
+        match actions.0.as_slice() {
+            [Action::Feed(FeedAction::Fill { urls, front, .. })] => {
                 assert_eq!(urls, &["a", "b", "c"]);
                 assert!(!front);
             }

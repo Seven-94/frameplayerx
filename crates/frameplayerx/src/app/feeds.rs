@@ -3,7 +3,7 @@
 
 use super::{App, Job};
 use crate::jobs::Jobs;
-use crate::ui::{SourcePage, SourceView};
+use crate::ui::{FeedAction, SourcePage, SourceView};
 use fp_sources::FeedLibrary;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -48,6 +48,46 @@ impl Ratings {
 }
 
 impl App {
+    pub(super) fn feed_action(&mut self, a: FeedAction) {
+        match a {
+            FeedAction::Load { source } => self.load_feed(source),
+            FeedAction::Fill {
+                source,
+                urls,
+                front,
+            } => self.queue_feed_scenes(&source, urls, front),
+            FeedAction::LoadScene { source, url } => self.load_feed_scene(source, url),
+            FeedAction::SetFavorite { source, url, on } => {
+                self.mark_feed_favorite(&source, url, on);
+            }
+            FeedAction::SetRating {
+                source,
+                url,
+                rating,
+            } => {
+                if let Ok(Some(r)) = self.services.library.get_by_location(&url) {
+                    self.save_rating(r.id, rating);
+                }
+                self.rate_feed(&source, url, rating);
+            }
+            FeedAction::SetVersion {
+                source,
+                url,
+                version,
+            } => {
+                if let Some(feed) = self
+                    .services
+                    .opener
+                    .source(&source)
+                    .as_deref()
+                    .and_then(|s| s.as_scene_feed())
+                {
+                    feed.set_version(&url, version.as_deref());
+                }
+            }
+        }
+    }
+
     /// Lists a feed's scenes: the last listing at once, then the server's,
     /// then (HereSphere) its scan.
     pub(super) fn load_feed(&mut self, source: String) {
@@ -111,7 +151,7 @@ impl App {
     /// Fetches waiting feed scenes' details, a few at a time.
     fn pump_feed(&mut self) {
         const WORKERS: usize = 6;
-        let current = match self.ui.source.as_ref() {
+        let current = match self.ui.sources.open.as_ref() {
             Some(SourceView {
                 source,
                 page: SourcePage::Feed(_),
@@ -172,7 +212,7 @@ impl App {
         if !full {
             self.feeds.fetching = self.feeds.fetching.saturating_sub(1);
         }
-        if let Some(f) = self.ui.feed_page(source) {
+        if let Some(f) = self.ui.sources.feed_page(source) {
             f.scene_loaded(url, result, full);
         }
         self.pump_feed();
@@ -180,7 +220,7 @@ impl App {
         // their tags next time too.
         if self.feeds.fetching == 0
             && self.feeds.waiting.is_empty()
-            && let Some(f) = self.ui.feed_page(source).filter(|f| f.unsaved > 0)
+            && let Some(f) = self.ui.sources.feed_page(source).filter(|f| f.unsaved > 0)
         {
             f.unsaved = 0;
             save_listing(&self.jobs, source, f.library());

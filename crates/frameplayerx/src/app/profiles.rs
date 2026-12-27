@@ -6,6 +6,7 @@ use super::placement::Room;
 use super::*;
 use crate::Error;
 use crate::profiles::{self, Profile};
+use crate::ui::{ProfileAction, QueueAction};
 use ui::profiles::{PictureChoice, ProfileForm};
 
 /// What the main loop is asked to open next.
@@ -116,6 +117,16 @@ pub fn next_app(
 }
 
 impl App {
+    pub(super) fn profile_action(&mut self, a: ProfileAction) {
+        match a {
+            ProfileAction::Open { index, pin } => self.open_profile(index, pin),
+            ProfileAction::Switch => self.switch_profile(),
+            ProfileAction::Save(f) => self.save_profile(*f),
+            ProfileAction::Delete { id, pin } => self.delete_profile(&id, &pin),
+            ProfileAction::AccountPictures => self.account_pictures(),
+        }
+    }
+
     /// "Who's watching?" alone: no profile is open, and no source or
     /// library either. `handover` is from the app before, if any.
     pub fn who_is_watching(
@@ -137,7 +148,7 @@ impl App {
     /// Takes what the next app goes on with, before this one shuts down.
     pub fn hand_over(&mut self) -> Handover {
         let mut waiting = std::mem::take(&mut self.waiting);
-        if let Some(ask) = self.ui.cast_ask.take()
+        if let Some(ask) = self.ui.bar.cast_ask.take()
             && let Ok(address) = ask.address.parse()
         {
             waiting.casts.push(fp_remote::CastEvent::Ask {
@@ -151,7 +162,7 @@ impl App {
                 self.services.remote_error.take(),
             ),
             evdev: self.km.reader.take(),
-            about: std::mem::take(&mut self.ui.about),
+            about: std::mem::take(&mut self.ui.settings_page.about),
             waiting,
             cast_id: self.cast.id,
             updates: std::mem::take(&mut self.updates),
@@ -164,10 +175,10 @@ impl App {
     pub(super) fn take_over(&mut self, h: Handover) {
         self.placement.stay_in(h.room);
         if let Some(e) = h.evdev {
-            self.ui.km_status = e.status();
+            self.ui.km.status = e.status();
             self.km.reader = Some(e);
         }
-        self.ui.about = h.about;
+        self.ui.settings_page.about = h.about;
         self.updates = h.updates;
         self.cast.id = h.cast_id;
         if let Some(req) = h.waiting.open {
@@ -190,13 +201,13 @@ impl App {
     }
 
     pub(super) fn open_profile(&mut self, index: usize, pin: String) {
-        let Some(p) = self.ui.profiles.get(index).cloned() else {
+        let Some(p) = self.ui.profiles.all.get(index).cloned() else {
             return;
         };
         if let Some(hash) = &p.pin
             && !crate::pin::verify(hash, &pin)
         {
-            if let Some(w) = self.ui.who.as_mut() {
+            if let Some(w) = self.ui.profiles.who.as_mut() {
                 w.wrong = true;
                 w.pin.clear();
             }
@@ -222,7 +233,7 @@ impl App {
     }
 
     pub(super) fn save_profile(&mut self, f: ProfileForm) {
-        let result = match f.editing.and_then(|i| self.ui.profiles.get(i).cloned()) {
+        let result = match f.editing.and_then(|i| self.ui.profiles.all.get(i).cloned()) {
             Some(p) => self.change_profile(p, &f),
             None => self.add_profile(&f),
         };
@@ -233,14 +244,14 @@ impl App {
                 self.ui.toast(tr!("profiles-error-save", error = e));
             }
         }
-        self.ui.profiles = profiles::list();
-        self.ui.profile = profiles::current();
+        self.ui.profiles.all = profiles::list();
+        self.ui.profiles.open = profiles::current();
         self.panels[MAIN].request_repaint();
     }
 
     fn change_profile(&mut self, mut p: Profile, f: &ProfileForm) -> Result<String, String> {
         // Settings › Profiles doesn't offer it.
-        if !profiles::may_change(&self.ui.profile, &p) {
+        if !profiles::may_change(&self.ui.profiles.open, &p) {
             return Err("the first profile is changed only from itself".into());
         }
         p.name = f.name.trim().chars().take(profiles::NAME_MAX).collect();
@@ -257,6 +268,7 @@ impl App {
             PictureChoice::Server(source) => {
                 let fetched = self
                     .ui
+                    .profiles
                     .account_pictures
                     .iter()
                     .find(|a| &a.source == source);
@@ -294,7 +306,7 @@ impl App {
     /// Fetches the pictures of the open profile's media server accounts, to
     /// choose from, into a folder of their own.
     pub(super) fn account_pictures(&mut self) {
-        self.ui.account_pictures.clear();
+        self.ui.profiles.account_pictures.clear();
         let folder = fp_core::dirs::own_cache_dir().join("account-pictures");
         let _ = std::fs::remove_dir_all(&folder);
         for c in self
@@ -326,9 +338,9 @@ impl App {
 
     pub(super) fn account_picture(&mut self, picture: Option<ui::profiles::AccountPicture>) {
         if let Some(p) = picture
-            && self.ui.profile_form.is_some()
+            && self.ui.profiles.form.is_some()
         {
-            self.ui.account_pictures.push(p);
+            self.ui.profiles.account_pictures.push(p);
             self.panels[MAIN].request_repaint();
         }
     }
@@ -362,13 +374,13 @@ impl App {
         if let Some(t) = told {
             self.ui.toast(t);
         }
-        self.ui.profiles = profiles::list();
-        self.ui.profile = profiles::current();
+        self.ui.profiles.all = profiles::list();
+        self.ui.profiles.open = profiles::current();
         self.panels[MAIN].request_repaint();
     }
 
     fn add_profile(&mut self, f: &ProfileForm) -> Result<String, String> {
-        let first = self.ui.profiles.first().cloned().unwrap_or_default();
+        let first = self.ui.profiles.all.first().cloned().unwrap_or_default();
         if first.name.is_empty() && !f.first_name.trim().is_empty() {
             let mut named = first;
             named.name = f
@@ -403,24 +415,25 @@ impl App {
         let Some(p) = self
             .ui
             .profiles
+            .all
             .iter()
             .find(|p| p.id.as_deref() == Some(id))
-            .filter(|p| p.id != self.ui.profile.id)
+            .filter(|p| p.id != self.ui.profiles.open.id)
             .cloned()
         else {
             return;
         };
         self.panels[MAIN].request_repaint();
-        if profiles::asks_pin(&self.ui.profile, &p)
+        if profiles::asks_pin(&self.ui.profiles.open, &p)
             && !p.pin.as_deref().is_some_and(|h| crate::pin::verify(h, pin))
         {
-            if let Some(f) = self.ui.profile_form.as_mut() {
+            if let Some(f) = self.ui.profiles.form.as_mut() {
                 f.wrong = true;
                 f.unlock.clear();
             }
             return;
         }
-        self.ui.profile_form = None;
+        self.ui.profiles.form = None;
         match profiles::delete(id) {
             Ok(()) => {
                 log::info!("profile deleted");
@@ -437,16 +450,16 @@ impl App {
                     .toast(tr!("profiles-error-delete", error = e.to_string()));
             }
         }
-        self.ui.profiles = profiles::list();
+        self.ui.profiles.all = profiles::list();
     }
 
     /// Opens a location (path or URL) as if picked in the UI, once a profile
     /// is open.
     pub fn open(&mut self, req: OpenRequest) {
-        if self.ui.who.is_some() {
+        if self.ui.profiles.who.is_some() {
             self.waiting.open = Some(req);
         } else {
-            self.apply(Action::Open(req));
+            self.apply(QueueAction::Play(req));
         }
     }
 
@@ -455,7 +468,7 @@ impl App {
         &mut self,
         event: fp_remote::CastEvent,
     ) -> Option<fp_remote::CastEvent> {
-        if self.ui.who.is_none() {
+        if self.ui.profiles.who.is_none() {
             return Some(event);
         }
         self.waiting.casts.push(event);
@@ -480,20 +493,20 @@ mod tests {
         let mut bea = Profile::default();
         bea.id = Some("a1b2c3d4".into());
         bea.pin = Some(crate::pin::hash(&pin));
-        app.ui.profiles = vec![Profile::default(), bea];
-        app.ui.who = Some(Default::default());
-        app.apply(Action::OpenProfile {
+        app.ui.profiles.all = vec![Profile::default(), bea];
+        app.ui.profiles.who = Some(Default::default());
+        app.apply(ProfileAction::Open {
             index: 1,
             pin: wrong,
         });
         assert!(app.take_profile_change().is_none());
-        assert!(app.ui.who.as_ref().is_some_and(|w| w.wrong));
-        app.apply(Action::OpenProfile { index: 1, pin });
+        assert!(app.ui.profiles.who.as_ref().is_some_and(|w| w.wrong));
+        app.apply(ProfileAction::Open { index: 1, pin });
         assert!(matches!(
             app.take_profile_change(),
             Some(ProfileChange::Open(p)) if p.id.as_deref() == Some("a1b2c3d4")
         ));
-        app.apply(Action::OpenProfile {
+        app.apply(ProfileAction::Open {
             index: 0,
             pin: String::new(),
         });
@@ -501,7 +514,7 @@ mod tests {
             app.take_profile_change(),
             Some(ProfileChange::Open(p)) if p.is_first()
         ));
-        app.apply(Action::SwitchProfile);
+        app.apply(ProfileAction::Switch);
         assert!(matches!(
             app.take_profile_change(),
             Some(ProfileChange::Who)
@@ -517,20 +530,20 @@ mod tests {
         let mut bea = Profile::default();
         bea.id = Some("a1b2c3d4".into());
         bea.pin = Some(crate::pin::hash(&pin));
-        app.ui.profile = kai.clone();
-        app.ui.profiles = vec![Profile::default(), bea, kai];
-        app.ui.profile_form = Some(ProfileForm {
+        app.ui.profiles.open = kai.clone();
+        app.ui.profiles.all = vec![Profile::default(), bea, kai];
+        app.ui.profiles.form = Some(ProfileForm {
             deleting: true,
             unlock: wrong.clone(),
             ..ProfileForm::default()
         });
-        app.apply(Action::DeleteProfile {
+        app.apply(ProfileAction::Delete {
             id: "a1b2c3d4".into(),
             pin: wrong,
         });
-        let form = app.ui.profile_form.as_ref().expect("asked again");
+        let form = app.ui.profiles.form.as_ref().expect("asked again");
         assert!(form.wrong && form.unlock.is_empty());
-        assert_eq!(app.ui.profiles.len(), 3);
+        assert_eq!(app.ui.profiles.all.len(), 3);
         assert!(app.ui.current_toast().is_none());
     }
 
@@ -546,7 +559,7 @@ mod tests {
             location: "/films/a.mp4".into(),
             ..Default::default()
         });
-        assert!(who.ui.opening.is_none(), "nobody is watching yet");
+        assert!(who.ui.opening.title.is_none(), "nobody is watching yet");
         assert_eq!(who.cast.id, 7);
         let handover = who.hand_over();
         assert!(handover.waiting.open.is_some());
@@ -555,7 +568,10 @@ mod tests {
             Library::open_in_memory().unwrap(),
             handover,
         );
-        assert!(next.ui.opening.is_some(), "it opens for whoever was picked");
+        assert!(
+            next.ui.opening.title.is_some(),
+            "it opens for whoever was picked"
+        );
         assert_eq!(next.cast.id, 7);
         assert!(matches!(
             next.updates.status,

@@ -1,13 +1,61 @@
 //! Profiles: "Who's watching?", the button that switches, and Settings ›
 //! Profiles, where they are added, changed and deleted.
 
+use super::confirm::Confirm;
 use super::theme::{self, Weight};
 use super::thumbs::Thumbs;
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, View, icons};
+use super::{View, icons};
 use crate::profiles::Profile;
 use egui::{Align, Color32, Layout, RichText, Sense, Vec2};
 use std::collections::BTreeSet;
+
+/// What the profiles' pages ask for.
+#[derive(Clone, Debug)]
+pub enum ProfileAction {
+    /// Opens profile `index` of [`State::all`] with its PIN, if it
+    /// has one.
+    Open { index: usize, pin: String },
+    /// Closes the open profile for "Who's watching?".
+    Switch,
+    /// Adds the profile of the form, or saves the changes to one.
+    Save(Box<ProfileForm>),
+    /// Deletes a profile, by id, with all it has: with its PIN, where that
+    /// is asked for ([`crate::profiles::asks_pin`]).
+    Delete { id: String, pin: String },
+    /// Fetches the pictures of the open profile's media server accounts, to
+    /// choose from ([`State::account_pictures`]).
+    AccountPictures,
+}
+
+/// The profiles, "Who's watching?" and Settings › Profiles.
+#[derive(Default)]
+pub struct State {
+    /// Every profile, and the open one ([`crate::profiles`]).
+    pub all: Vec<Profile>,
+    pub open: Profile,
+    /// "Who's watching?" is all there is: no profile is open.
+    pub who: Option<Who>,
+    /// Adding or changing one.
+    pub form: Option<ProfileForm>,
+    /// Deleting one, by id.
+    deleting: Confirm<String>,
+    /// The pictures of the open profile's media server accounts, as they
+    /// came ([`ProfileAction::AccountPictures`]).
+    pub account_pictures: Vec<AccountPicture>,
+}
+
+impl State {
+    /// The profiles this device has.
+    pub fn read(who: Option<Who>) -> Self {
+        Self {
+            all: crate::profiles::list(),
+            open: crate::profiles::current(),
+            who,
+            ..Self::default()
+        }
+    }
+}
 
 /// "Who's watching?": which profile's PIN is being typed.
 #[derive(Clone, Debug, Default)]
@@ -21,7 +69,7 @@ pub struct Who {
 /// Adding a profile, or changing one, in Settings › Profiles.
 #[derive(Clone, Debug, Default)]
 pub struct ProfileForm {
-    /// The profile changed, by its place in [`super::UiState::profiles`];
+    /// The profile changed, by its place in [`State::all`];
     /// `None` adds one.
     pub editing: Option<usize>,
     pub name: String,
@@ -202,14 +250,14 @@ pub fn name(p: &Profile) -> &str {
 /// "Who's watching?": the profiles to open, a PIN asked for where there is
 /// one. Nothing of anyone's is open meanwhile.
 pub fn who(ui: &mut egui::Ui, v: &mut View) {
-    let Some(mut who) = v.state.who.take() else {
+    let Some(mut who) = v.state.profiles.who.take() else {
         return;
     };
     egui::ScrollArea::vertical()
         .id_salt("who")
         .auto_shrink([false, false])
         .show_list(ui, |ui| who_page(ui, v, &mut who));
-    v.state.who = Some(who);
+    v.state.profiles.who = Some(who);
 }
 
 fn who_page(ui: &mut egui::Ui, v: &mut View, who: &mut Who) {
@@ -225,13 +273,14 @@ fn who_page(ui: &mut egui::Ui, v: &mut View, who: &mut Who) {
     ui.add_space(48.0);
     const TILE: f32 = 150.0;
     const GAP: f32 = 36.0;
-    let n = v.state.profiles.len();
+    let n = v.state.profiles.all.len();
     let per_row = ((ui.available_width() + GAP) / (TILE + GAP))
         .floor()
         .max(1.0) as usize;
     for row in v
         .state
         .profiles
+        .all
         .clone()
         .iter()
         .enumerate()
@@ -272,7 +321,7 @@ fn who_page(ui: &mut egui::Ui, v: &mut View, who: &mut Who) {
                                 who.pin.clear();
                                 who.wrong = false;
                             } else {
-                                v.actions.push(Action::OpenProfile {
+                                v.actions.push(ProfileAction::Open {
                                     index: i,
                                     pin: String::new(),
                                 });
@@ -286,7 +335,7 @@ fn who_page(ui: &mut egui::Ui, v: &mut View, who: &mut Who) {
     }
     if let Some(i) = who.pin_for.filter(|&i| i < n) {
         ui.add_space(24.0);
-        let p = v.state.profiles[i].clone();
+        let p = v.state.profiles.all[i].clone();
         let entry = ui.vertical_centered(|ui| {
             ui.label(
                 RichText::new(tr!("profiles-enter-pin", name = name(&p)))
@@ -315,7 +364,7 @@ fn who_page(ui: &mut egui::Ui, v: &mut View, who: &mut Who) {
                         .inner
                         .clicked();
                     if (open || (entered && ok)) && ok {
-                        v.actions.push(Action::OpenProfile {
+                        v.actions.push(ProfileAction::Open {
                             index: i,
                             pin: who.pin.clone(),
                         });
@@ -362,24 +411,24 @@ fn pin_field(ui: &mut egui::Ui, value: &mut String) -> bool {
 /// The open profile's picture in the navigation, while there are others: it
 /// switches to another while nothing plays. False when there is none.
 pub fn nav_button(ui: &mut egui::Ui, v: &mut View) -> bool {
-    if v.state.profiles.len() < 2 || v.state.who.is_some() {
+    if v.state.profiles.all.len() < 2 || v.state.profiles.who.is_some() {
         return false;
     }
-    let p = v.state.profile.clone();
+    let p = v.state.profiles.open.clone();
     if v.playback.is_some() {
         avatar(ui, v.thumbs, &p, 36.0, Sense::hover());
     } else if avatar(ui, v.thumbs, &p, 36.0, Sense::click())
         .tip(tr!("profiles-switch"))
         .clicked()
     {
-        v.actions.push(Action::SwitchProfile);
+        v.actions.push(ProfileAction::Switch);
     }
     true
 }
 
 /// Settings › Profiles.
 pub fn settings_page(ui: &mut egui::Ui, v: &mut View) {
-    if v.state.profile_form.is_some() {
+    if v.state.profiles.form.is_some() {
         form(ui, v);
         return;
     }
@@ -389,16 +438,10 @@ pub fn settings_page(ui: &mut egui::Ui, v: &mut View) {
             .color(theme::TEXT_2),
     );
     ui.add_space(6.0);
-    let armed = v
-        .state
-        .profile_delete_armed
-        .as_ref()
-        .filter(|(_, t)| t.elapsed().as_secs_f32() < 4.0)
-        .map(|(id, _)| id.clone());
-    let profiles = v.state.profiles.clone();
+    let profiles = v.state.profiles.all.clone();
     widgets::rows(ui, |r| {
         for (i, p) in profiles.iter().enumerate() {
-            let open = p.id == v.state.profile.id;
+            let open = p.id == v.state.profiles.open.id;
             let desc = match (open, p.pin.is_some()) {
                 (true, true) => {
                     format!("{} · {}", tr!("profiles-open-now"), tr!("profiles-has-pin"))
@@ -437,39 +480,34 @@ pub fn settings_page(ui: &mut egui::Ui, v: &mut View) {
                         let deletable = !p.is_first() && !open;
                         if deletable {
                             let id = p.id.clone().unwrap_or_default();
-                            let is_armed = armed.as_deref() == Some(id.as_str());
-                            let (label, kind) = if is_armed {
-                                (tr!("profiles-delete-confirm"), Kind::Danger)
-                            } else {
-                                (tr!("profiles-delete"), Kind::Secondary)
+                            let label = tr!("profiles-delete");
+                            let draw = |ui: &mut egui::Ui, label: &str, kind| {
+                                widgets::button_sized(ui, Some(icons::TRASH), label, kind, 44.0)
+                                    .tip(tr!("profiles-delete-desc"))
                             };
-                            if widgets::button_sized(ui, Some(icons::TRASH), label, kind, 44.0)
-                                .tip(tr!("profiles-delete-desc"))
-                                .clicked()
-                            {
-                                if crate::profiles::asks_pin(&v.state.profile, p) {
-                                    v.state.profile_form = Some(ProfileForm {
+                            if crate::profiles::asks_pin(&v.state.profiles.open, p) {
+                                // Its PIN is what confirms it.
+                                if draw(ui, label, Kind::Secondary).clicked() {
+                                    v.state.profiles.form = Some(ProfileForm {
                                         editing: Some(i),
                                         deleting: true,
                                         ..ProfileForm::default()
                                     });
-                                } else if is_armed {
-                                    v.actions.push(Action::DeleteProfile {
-                                        id,
-                                        pin: String::new(),
-                                    });
-                                    v.state.profile_delete_armed = None;
-                                } else {
-                                    v.state.profile_delete_armed =
-                                        Some((id, std::time::Instant::now()));
                                 }
-                            }
-                            if is_armed {
-                                ui.ctx()
-                                    .request_repaint_after(std::time::Duration::from_millis(500));
+                            } else if v.state.profiles.deleting.button(
+                                ui,
+                                id.clone(),
+                                label,
+                                tr!("profiles-delete-confirm"),
+                                draw,
+                            ) {
+                                v.actions.push(ProfileAction::Delete {
+                                    id,
+                                    pin: String::new(),
+                                });
                             }
                         }
-                        let changeable = crate::profiles::may_change(&v.state.profile, p);
+                        let changeable = crate::profiles::may_change(&v.state.profiles.open, p);
                         if changeable
                             && widgets::button_sized(
                                 ui,
@@ -480,11 +518,11 @@ pub fn settings_page(ui: &mut egui::Ui, v: &mut View) {
                             )
                             .clicked()
                         {
-                            let unlocked = !crate::profiles::asks_pin(&v.state.profile, p);
-                            if p.id == v.state.profile.id {
-                                v.actions.push(Action::AccountPictures);
+                            let unlocked = !crate::profiles::asks_pin(&v.state.profiles.open, p);
+                            if p.id == v.state.profiles.open.id {
+                                v.actions.push(ProfileAction::AccountPictures);
                             }
-                            v.state.profile_form = Some(ProfileForm {
+                            v.state.profiles.form = Some(ProfileForm {
                                 editing: Some(i),
                                 name: p.name.clone(),
                                 colour: p.colour,
@@ -503,7 +541,7 @@ pub fn settings_page(ui: &mut egui::Ui, v: &mut View) {
         let colour = (0..crate::profiles::COLOURS)
             .find(|c| !used.contains(c))
             .unwrap_or(profiles.len() as u8 % crate::profiles::COLOURS);
-        v.state.profile_form = Some(ProfileForm {
+        v.state.profiles.form = Some(ProfileForm {
             colour,
             unlocked: true,
             ..ProfileForm::default()
@@ -513,10 +551,10 @@ pub fn settings_page(ui: &mut egui::Ui, v: &mut View) {
 
 /// Adding or changing a profile.
 fn form(ui: &mut egui::Ui, v: &mut View) {
-    let Some(mut f) = v.state.profile_form.take() else {
+    let Some(mut f) = v.state.profiles.form.take() else {
         return;
     };
-    let editing = f.editing.and_then(|i| v.state.profiles.get(i).cloned());
+    let editing = f.editing.and_then(|i| v.state.profiles.all.get(i).cloned());
     let mut close = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
@@ -567,7 +605,7 @@ fn form(ui: &mut egui::Ui, v: &mut View) {
                 .clicked();
             if ok && (pressed || entered) {
                 if f.deleting {
-                    v.actions.push(Action::DeleteProfile {
+                    v.actions.push(ProfileAction::Delete {
                         id: p.id.clone().unwrap_or_default(),
                         pin: f.unlock.clone(),
                     });
@@ -590,24 +628,28 @@ fn form(ui: &mut egui::Ui, v: &mut View) {
             f.wrong = false;
         }
         if !close {
-            v.state.profile_form = Some(f);
+            v.state.profiles.form = Some(f);
         }
         return;
     }
     let first_unnamed = editing.is_none()
-        && v.state.profile.is_first()
-        && v.state.profiles.first().is_some_and(|p| p.name.is_empty());
+        && v.state.profiles.open.is_first()
+        && v.state
+            .profiles
+            .all
+            .first()
+            .is_some_and(|p| p.name.is_empty());
     let has_pin = editing.as_ref().is_some_and(|p| p.pin.is_some());
     widgets::rows_split(ui, FORM_LABEL, |r| {
         if first_unnamed {
             r.row(
                 tr!("profiles-your-name"),
                 Some(tr!("profiles-your-name-desc")),
-                |ui| super::sources::name_field(ui, &mut f.first_name, ""),
+                |ui| super::fields::name_field(ui, &mut f.first_name, ""),
             );
         }
         r.row(tr!("profiles-name"), None, |ui| {
-            super::sources::name_field(ui, &mut f.name, "");
+            super::fields::name_field(ui, &mut f.name, "");
         });
         // As it will look: the picture chosen, in each colour.
         let mut shown = editing.clone().unwrap_or_default();
@@ -638,10 +680,12 @@ fn form(ui: &mut egui::Ui, v: &mut View) {
                 }
             }
         });
-        let own = editing.as_ref().is_some_and(|p| p.id == v.state.profile.id);
+        let own = editing
+            .as_ref()
+            .is_some_and(|p| p.id == v.state.profiles.open.id);
         // The pictures of the open profile's accounts, as they came.
         let accounts = if own {
-            v.state.account_pictures.clone()
+            v.state.profiles.account_pictures.clone()
         } else {
             Vec::new()
         };
@@ -801,7 +845,7 @@ fn form(ui: &mut egui::Ui, v: &mut View) {
             .inner
             .clicked()
         {
-            v.actions.push(Action::SaveProfile(Box::new(f.clone())));
+            v.actions.push(ProfileAction::Save(Box::new(f.clone())));
             close = true;
         }
         if widgets::button(ui, None, tr!("common-cancel"), Kind::Ghost).clicked() {
@@ -816,7 +860,7 @@ fn form(ui: &mut egui::Ui, v: &mut View) {
         }
     });
     if !close {
-        v.state.profile_form = Some(f);
+        v.state.profiles.form = Some(f);
     }
 }
 
@@ -828,7 +872,7 @@ fn copy_sources(ui: &mut egui::Ui, v: &mut View, f: &mut ProfileForm) {
         .iter()
         .filter(|c| {
             crate::profiles::copyable(c)
-                && !crate::pin::locked(&v.settings.source_pins, &v.state.unlocked_sources, c.id())
+                && !crate::pin::locked(&v.settings.source_pins, &v.state.sources.unlocked, c.id())
         })
         .map(|c| {
             (

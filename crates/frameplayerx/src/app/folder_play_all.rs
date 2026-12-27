@@ -5,7 +5,7 @@ use super::{App, Job, MAIN};
 use crate::playback::OpenRequest;
 use crate::services::folder_playback::{self, Incomplete, ScanOptions};
 use crate::ui::folders::PlayAllStatus;
-use crate::ui::{Action, Browse, Screen};
+use crate::ui::{Browse, QueueAction, Screen};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -89,7 +89,7 @@ impl App {
         };
         let from = from.map(|req| {
             let location = req.location.clone();
-            self.apply(Action::Open(req));
+            self.apply(QueueAction::Play(req));
             location
         });
         if self
@@ -103,7 +103,7 @@ impl App {
             }
             return;
         }
-        let Some(b) = self.ui.folder_mut().filter(|b| {
+        let Some(b) = self.ui.sources.folder_mut().filter(|b| {
             b.source == source && b.location == location && !b.loading && b.error.is_none()
         }) else {
             return;
@@ -184,9 +184,9 @@ impl App {
             && ((scan.from.is_none()
                 && ((self.playback.is_some() && (!self.show_browser || !self.ui_visible))
                     || self.ui.screen != Screen::Sources
-                    || self.ui.picking.is_some()
+                    || self.ui.playlists.picking.is_some()
                     // A refresh lists the folder anew; what was found was before.
-                    || !self.ui.folder_mut().is_some_and(|b| scan.is_of(b) && !b.loading)))
+                    || !self.ui.sources.folder_mut().is_some_and(|b| scan.is_of(b) && !b.loading)))
                 || self.source_locked(&scan.source))
         {
             self.cancel_folder_play_all();
@@ -260,7 +260,7 @@ impl App {
 
     /// Makes what a walk found Up next around `from`.
     fn queue_found_around(&mut self, requests: Vec<OpenRequest>, from: &str, limit: Option<usize>) {
-        let open = self.playback.is_some() || self.ui.opening.is_some();
+        let open = self.playback.is_some() || self.ui.opening.title.is_some();
         if let Some(pos) = found_around(open, &self.queue.items, &requests, from) {
             self.queue.set(requests, pos);
             if let Some(limit) = limit {
@@ -272,7 +272,7 @@ impl App {
 
     /// Plays what a walk found, saying when its video limit cut it short.
     fn play_found(&mut self, requests: Vec<OpenRequest>, limit: Option<usize>) {
-        self.apply(Action::PlayAll(requests, 0));
+        self.apply(QueueAction::PlayAll(requests, 0));
         if let Some(limit) = limit {
             self.ui
                 .toast(tr!("folders-play-all-limited-toast", limit = limit));

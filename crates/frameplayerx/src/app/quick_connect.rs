@@ -7,7 +7,7 @@ use std::time::Instant;
 
 impl App {
     pub(super) fn quick_connect_initiate(&mut self, address: String, insecure_tls: bool) {
-        let seq = self.ui.next_seq();
+        let seq = self.ui.sources.next_seq();
         self.quick_connect_request = seq;
         self.jobs.spawn("quick_connect_initiate", move || {
             let addr = fp_sources::urlutil::with_http_scheme(&address);
@@ -38,7 +38,7 @@ impl App {
         seq: u64,
         r: Result<fp_sources::QuickConnectState, String>,
     ) {
-        let Some(f) = self.ui.source_form.as_mut() else {
+        let Some(f) = self.ui.sources.form.as_mut() else {
             return;
         };
         if f.quick_connect != QuickConnect::Requesting || seq != self.quick_connect_request {
@@ -70,7 +70,7 @@ impl App {
                 return;
             }
         };
-        let Some(f) = self.ui.source_form.as_mut() else {
+        let Some(f) = self.ui.sources.form.as_mut() else {
             return;
         };
         if !matches!(&f.quick_connect, QuickConnect::Waiting { secret: s, .. } if s == secret) {

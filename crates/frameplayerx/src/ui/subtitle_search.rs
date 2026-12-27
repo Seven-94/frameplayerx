@@ -1,6 +1,6 @@
 //! OpenSubtitles search, results and account forms.
 
-use super::{View, icons, page, sources, theme, widgets};
+use super::{View, fields, icons, page, theme, widgets};
 use crate::wording::language_name;
 use egui::RichText;
 use fp_sources::opensubtitles::{
@@ -9,7 +9,7 @@ use fp_sources::opensubtitles::{
 use widgets::{Kind, ListArea};
 
 #[derive(Clone, Debug)]
-pub enum Action {
+pub enum SubtitleSearchAction {
     Open,
     Close,
     Submit,
@@ -130,7 +130,7 @@ pub fn panel(ctx: &egui::Context, v: &mut View) {
     if ctx.input(|i| {
         i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| !body.contains(p))
     }) {
-        actions.push(super::Action::SubtitleSearch(Action::Close));
+        actions.push(SubtitleSearchAction::Close);
     }
     let attachments = v
         .playback
@@ -140,7 +140,7 @@ pub fn panel(ctx: &egui::Context, v: &mut View) {
         .frame(egui::Frame::NONE)
         .show(ctx, |ui| {
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(body.shrink(20.0)));
-            let mut dispatch = |action| actions.push(super::Action::SubtitleSearch(action));
+            let mut dispatch = |action: SubtitleSearchAction| actions.push(action);
             let title = if search.account_open {
                 "OpenSubtitles"
             } else {
@@ -158,7 +158,7 @@ pub fn panel(ctx: &egui::Context, v: &mut View) {
                     }
                 }
             }) {
-                dispatch(Action::Close);
+                dispatch(SubtitleSearchAction::Close);
             }
             if search.account_open {
                 egui::ScrollArea::vertical()
@@ -183,7 +183,7 @@ pub fn panel(ctx: &egui::Context, v: &mut View) {
                     search.dirty |= edited;
                     language_menu(ui, search);
                     if widgets::button(ui, None, tr!("jf-search"), Kind::Primary).clicked() {
-                        dispatch(Action::Submit);
+                        dispatch(SubtitleSearchAction::Submit);
                     }
                 });
             });
@@ -209,7 +209,7 @@ pub fn panel(ctx: &egui::Context, v: &mut View) {
                         )
                         .clicked()
                     {
-                        dispatch(Action::RestoreIdentification);
+                        dispatch(SubtitleSearchAction::RestoreIdentification);
                     }
                 }
             });
@@ -228,7 +228,7 @@ pub fn panel(ctx: &egui::Context, v: &mut View) {
                     && widgets::button(&mut ui, None, tr!("subtitle-search-title"), Kind::Secondary)
                         .clicked()
                 {
-                    dispatch(Action::TitleOnly);
+                    dispatch(SubtitleSearchAction::TitleOnly);
                 }
             }
             if search.results.is_empty() || search.dirty {
@@ -282,13 +282,13 @@ pub fn panel(ctx: &egui::Context, v: &mut View) {
                 ui.horizontal(|ui| {
                     ui.add_enabled_ui(search.downloading.is_none(), |ui| {
                         if widgets::button(ui, Some(icons::CHECK), label, Kind::Primary).clicked() {
-                            dispatch(Action::Use(id));
+                            dispatch(SubtitleSearchAction::Use(id));
                         }
                     });
                     if search.downloading.is_some()
                         && widgets::button(ui, None, tr!("common-cancel"), Kind::Ghost).clicked()
                     {
-                        dispatch(Action::Close);
+                        dispatch(SubtitleSearchAction::Close);
                     }
                 });
             }
@@ -506,11 +506,15 @@ fn file_details(file: &ResultFile) -> String {
 
 pub fn settings(ui: &mut egui::Ui, v: &mut View) {
     widgets::section_label(ui, "OpenSubtitles");
-    let mut dispatch = |action| v.actions.push(super::Action::SubtitleSearch(action));
+    let mut dispatch = |action: SubtitleSearchAction| v.actions.push(action);
     account_form(ui, &mut v.state.subtitle_account, &mut dispatch);
 }
 
-fn account_form(ui: &mut egui::Ui, account: &mut Account, dispatch: &mut impl FnMut(Action)) {
+fn account_form(
+    ui: &mut egui::Ui,
+    account: &mut Account,
+    dispatch: &mut impl FnMut(SubtitleSearchAction),
+) {
     if !account.available {
         ui.label(error_text(&Error::Unconfigured));
         return;
@@ -527,14 +531,14 @@ fn account_form(ui: &mut egui::Ui, account: &mut Account, dispatch: &mut impl Fn
             .inner
             .clicked()
         {
-            dispatch(Action::SignOut);
+            dispatch(SubtitleSearchAction::SignOut);
         }
     }
     if !account.signed_in || account.rejected {
         ui.label(tr!("subtitle-sign-in-note"));
         ui.add_enabled_ui(!account.busy, |ui| {
-            sources::text_field(ui, &mut account.username, tr!("subtitle-username"), false);
-            sources::text_field(ui, &mut account.password, tr!("source-password"), true);
+            fields::text_field(ui, &mut account.username, tr!("subtitle-username"), false);
+            fields::text_field(ui, &mut account.password, tr!("source-password"), true);
             let ready = !account.username.trim().is_empty() && !account.password.is_empty();
             if ui
                 .add_enabled_ui(ready, |ui| {
@@ -543,7 +547,7 @@ fn account_form(ui: &mut egui::Ui, account: &mut Account, dispatch: &mut impl Fn
                 .inner
                 .clicked()
             {
-                dispatch(Action::SignIn);
+                dispatch(SubtitleSearchAction::SignIn);
             }
         });
     }

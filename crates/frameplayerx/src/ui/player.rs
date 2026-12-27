@@ -1,8 +1,12 @@
 //! Playback UI: the control bar, the adjustments panel and subtitles.
 
+use super::confirm::Confirm;
 use super::theme::Weight;
 use super::widgets::{Kind, ListArea, Tip};
-use super::{Action, PartMark, View, depth, icons, premium, theme, widgets};
+use super::{
+    Action, Actions, QueueAction, RemoteAction, View, depth, icons, premium, theme, widgets,
+};
+use crate::playback::skips::Offer;
 use crate::playback::subtitles::Pick;
 use crate::playback::{MAX_DELAY_MS, Quality, Timing, TrackKind};
 use crate::settings::{BASS_MAX, SCREEN_HEIGHT_MAX, SoundSettings};
@@ -14,6 +18,130 @@ use fp_core::format::{Projection, StereoLayout, VideoFormat};
 use fp_core::view::{BackgroundEnvironment, Dialogue, SUBTITLE_COLOUR, TV_GAMMA, ViewSettings};
 use fp_media::PlayerState;
 use fp_render::CinemaRoom;
+
+/// What the control bar asks of the video playing.
+#[derive(Clone, Debug)]
+pub enum PlayerAction {
+    TogglePause,
+    Seek(f64),
+    SeekRelative(f64),
+    /// Pauses on the next frame, or the one before.
+    StepFrame(bool),
+    SetSpeed(f64),
+    SetVolume(f32),
+    /// The video playing starts again when it ends.
+    ToggleLoop,
+    /// Marks the part of the video that repeats, where it plays now.
+    LoopPart(PartMark),
+    AddBookmark,
+    /// Removes the viewer's bookmark at this index in the playback's markers.
+    RemoveBookmark(usize),
+    /// Hides Skip intro, Skip credits or Up next until its part is over.
+    HideSkip,
+    /// Opens the video playing again from where it is, to try the hardware
+    /// decoder once more after it failed to start.
+    RetryHardwareDecoder,
+    /// Ends Steam's browser helpers holding the hardware decoder and reopens
+    /// the video.
+    FreeDecoder,
+    Close,
+}
+
+/// What the adjust panel asks of the video playing.
+#[derive(Clone, Debug)]
+pub enum AdjustAction {
+    /// Override the format of the playing video (`None` = detected).
+    SetFormat(Option<VideoFormat>),
+    /// Gives the playing video these adjustments, to be saved with Save.
+    Set(Box<ViewSettings>),
+    /// The Passthrough tab changed this video's chroma key: saved at once.
+    /// `picked`: its colour, by hand.
+    SaveKey {
+        picked: bool,
+    },
+    Save,
+    Reset,
+    /// Saves the playing video's adjustments as a new preset.
+    SavePreset,
+    /// Sets this preset's adjustments on the playing video.
+    ApplyPreset(usize),
+}
+
+/// Which of the video's tracks play.
+#[derive(Clone, Debug)]
+pub enum TrackAction {
+    /// Plays this video stream of the file from where it is, and keeps it as
+    /// this video's pick.
+    Video(usize),
+    /// Plays this audio stream, and keeps it as this video's pick.
+    Audio(usize),
+    SourceAudio(String),
+    /// Shows these subtitles, and keeps them as this video's pick.
+    Subtitles(Pick),
+    SourceSubtitles(Option<String>),
+    /// Moves the playing audio or the subtitles showing by this many
+    /// milliseconds (later when positive), or back without a step.
+    Timing(TrackKind, Option<i32>),
+    /// Plays the file as it is, or transcoded by the server, from where it
+    /// is.
+    Quality(Quality),
+}
+
+/// The adjust panel.
+#[derive(Default)]
+pub struct Adjust {
+    pub open: bool,
+    pub tab: usize,
+    pub presets: PresetsList,
+}
+
+/// The presets to rename or delete, in the adjust panel.
+#[derive(Default)]
+pub struct PresetsList {
+    pub editing: bool,
+    /// The one being renamed, with the name as typed.
+    renaming: Option<(usize, String)>,
+    deleting: Confirm<usize>,
+}
+
+/// The audio and subtitles picker above the control bar.
+#[derive(Default)]
+pub struct Tracks {
+    pub open: bool,
+    /// It shows this list's timing in its place.
+    pub timing: Option<TrackKind>,
+    /// It shows the subtitles' size, height, depth and colour in place of
+    /// their list.
+    pub style: bool,
+}
+
+/// The control bar, and what shows over the video beside it.
+#[derive(Default)]
+pub struct Bar {
+    /// Where on the seek bar a drag, or the held thumbstick, is.
+    pub scrub: Option<f64>,
+    /// The volume before muting there.
+    pub unmute_volume: Option<f32>,
+    /// Free decoder was pressed and Steam's browser helpers are being ended.
+    pub freeing_decoder: bool,
+    /// A jump over a damaged stretch of video has held the picture long
+    /// enough to notice.
+    pub skipping_damaged: bool,
+    /// What the server's intro, recap and credits markers offer now, and
+    /// the episode Up next would play.
+    pub skip: Option<(Offer, Option<NextUp>)>,
+    /// A device that wants to cast for the first time.
+    pub cast_ask: Option<CastAsk>,
+}
+
+/// See [`PlayerAction::LoopPart`].
+#[derive(Clone, Copy, Debug)]
+pub enum PartMark {
+    Start,
+    End,
+    /// Nothing repeats any more.
+    Clear,
+}
 
 /// Width of the projection names beside the format list's rows.
 const GROUP_WIDTH: f32 = 130.0;
@@ -313,9 +441,9 @@ pub const BAR_MARGIN: i8 = 28;
 
 /// The format pill opens the adjust panel's Format tab (again closes it).
 fn toggle_format_tab(state: &mut super::UiState) {
-    let showing = state.adjust_open && state.adjust_tab == 0;
-    state.adjust_open = !showing;
-    state.adjust_tab = 0;
+    let showing = state.adjust.open && state.adjust.tab == 0;
+    state.adjust.open = !showing;
+    state.adjust.tab = 0;
 }
 
 /// Title, status, format, and the audio and subtitles in use.
@@ -323,7 +451,7 @@ fn title_row(
     ui: &mut egui::Ui,
     pb: &crate::playback::Playback,
     state: &mut super::UiState,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
     hardware_decoding: bool,
     language: &str,
 ) {
@@ -341,18 +469,18 @@ fn title_row(
                 let (badge_text, tooltip) = stream_info_labels(video, &st, hardware_decoding);
                 stream_pill(ui, &badge_text, st.hardware).tip(&tooltip);
             }
-            if tracks_pill(ui, &tracks_label(pb, language), state.tracks_open)
+            if tracks_pill(ui, &tracks_label(pb, language), state.tracks.open)
                 .tip(tr!("player-tracks"))
                 .clicked()
             {
-                state.tracks_open = !state.tracks_open;
+                state.tracks.open = !state.tracks.open;
             }
             let notice = pb.notice.clone().or_else(|| pb.damage_notice());
             match (pb.player.error(), notice) {
                 (Some(e), _) => {
                     warning_pill(ui, tr!("player-error-pill"), theme::ERROR, false).tip(&e);
                 }
-                (None, Some(n)) if n.free_decoder && state.freeing_decoder => {
+                (None, Some(n)) if n.free_decoder && state.bar.freeing_decoder => {
                     warning_pill(ui, tr!("decoder-pill-freeing"), theme::WARN, false)
                         .tip(&n.detail);
                 }
@@ -361,7 +489,7 @@ fn title_row(
                         .tip(&n.detail)
                         .clicked()
                     {
-                        actions.push(Action::FreeDecoder);
+                        actions.push(PlayerAction::FreeDecoder);
                     }
                 }
                 (None, Some(n)) => {
@@ -370,7 +498,7 @@ fn title_row(
                         .clicked()
                         && n.retry
                     {
-                        actions.push(Action::RetryHardwareDecoder);
+                        actions.push(PlayerAction::RetryHardwareDecoder);
                     }
                 }
                 (None, None) => {}
@@ -444,7 +572,7 @@ pub fn cast_ask(
     offset: Vec2,
 ) -> Option<egui::Rect> {
     use fp_remote::CastAnswer;
-    let ask = v.state.cast_ask.as_ref()?;
+    let ask = v.state.bar.cast_ask.as_ref()?;
     let area = egui::Area::new(egui::Id::new("cast-ask"))
         .order(egui::Order::Foreground)
         .anchor(corner, offset)
@@ -473,11 +601,11 @@ pub fn cast_ask(
                         Kind::Primary,
                     );
                     if allow.clicked() {
-                        v.actions.push(Action::AnswerCast(CastAnswer::Allow));
+                        v.actions.push(RemoteAction::AnswerCast(CastAnswer::Allow));
                     }
                     let refuse = widgets::button(ui, None, tr!("cast-ask-refuse"), Kind::Secondary);
                     if refuse.clicked() {
-                        v.actions.push(Action::AnswerCast(CastAnswer::Refuse));
+                        v.actions.push(RemoteAction::AnswerCast(CastAnswer::Refuse));
                     }
                 });
             });
@@ -511,10 +639,10 @@ pub fn skip_panel(ctx: &egui::Context, v: &mut View) -> Option<egui::Rect> {
     use fp_core::source::SegmentKind;
     let room = widgets::SHADOW_ROOM;
     let corner = Vec2::new(-f32::from(room.right), -f32::from(room.bottom));
-    if v.state.cast_ask.is_some() {
+    if v.state.bar.cast_ask.is_some() {
         return cast_ask(ctx, v, egui::Align2::RIGHT_BOTTOM, corner);
     }
-    let (offer, next) = v.state.skip.clone()?;
+    let (offer, next) = v.state.bar.skip.clone()?;
     let area = egui::Area::new(egui::Id::new("skip"))
         .anchor(egui::Align2::RIGHT_BOTTOM, corner)
         .show(ctx, |ui| match offer {
@@ -532,7 +660,7 @@ pub fn skip_panel(ctx: &egui::Context, v: &mut View) -> Option<egui::Rect> {
                     56.0,
                 );
                 if skip.clicked() {
-                    v.actions.push(Action::Seek(to));
+                    v.actions.push(PlayerAction::Seek(to));
                 }
             }
             Offer::UpNext { left } => {
@@ -576,12 +704,12 @@ pub fn skip_panel(ctx: &egui::Context, v: &mut View) -> Option<egui::Rect> {
                                     Kind::Primary,
                                 );
                                 if play.clicked() {
-                                    v.actions.push(Action::PlayUpNext);
+                                    v.actions.push(QueueAction::PlayAfterCredits);
                                 }
                                 let hide =
                                     widgets::button(ui, None, tr!("player-hide"), Kind::Secondary);
                                 if hide.clicked() {
-                                    v.actions.push(Action::HideSkip);
+                                    v.actions.push(PlayerAction::HideSkip);
                                 }
                             });
                         });
@@ -611,7 +739,7 @@ pub fn toast_panel(ctx: &egui::Context, v: &mut View) {
 }
 
 fn show_toast(ctx: &egui::Context, state: &super::UiState) {
-    if state.skipping_damaged {
+    if state.bar.skipping_damaged {
         widgets::status_pill(ctx, egui::Align2::CENTER_CENTER, Vec2::ZERO, |ui| {
             ui.add(egui::Spinner::new().size(20.0));
             ui.label(
@@ -620,11 +748,11 @@ fn show_toast(ctx: &egui::Context, state: &super::UiState) {
                     .color(theme::TEXT),
             );
         });
-    } else if let Some(title) = &state.opening {
+    } else if let Some(title) = &state.opening.title {
         widgets::status_pill(ctx, egui::Align2::CENTER_CENTER, Vec2::ZERO, |ui| {
             ui.add(egui::Spinner::new().size(20.0));
             let title = display_title(title);
-            widgets::toast_text(ui, &state.opening_text(&title));
+            widgets::toast_text(ui, &state.opening.text(&title));
         });
     } else if let Some((text, _)) = &state.toast {
         widgets::status_pill(ctx, egui::Align2::CENTER_CENTER, Vec2::ZERO, |ui| {
@@ -682,12 +810,12 @@ fn seek_row(
     ui: &mut egui::Ui,
     pb: &crate::playback::Playback,
     state: &mut super::UiState,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
     remaining: &mut bool,
     picture_shown: bool,
 ) -> Option<SeekHover> {
     let duration = pb.player.duration();
-    let position = state.scrub.unwrap_or_else(|| pb.player.position());
+    let position = state.bar.scrub.unwrap_or_else(|| pb.player.position());
     let font = theme::font(Weight::Medium, 16.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 14.0;
@@ -775,7 +903,7 @@ pub fn clock_panel(ctx: &egui::Context, v: &mut View) {
         return;
     };
     let now = fp_core::time::unix_now();
-    let position = v.state.scrub.unwrap_or_else(|| pb.player.position());
+    let position = v.state.bar.scrub.unwrap_or_else(|| pb.player.position());
     let text = match seconds_to_end(
         pb.player.duration(),
         position,
@@ -838,7 +966,7 @@ fn browse_and_sound(
     pb: &crate::playback::Playback,
     state: &mut super::UiState,
     settings: &crate::settings::Settings,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     if widgets::key(ui, icons::SQUARES_FOUR, 52.0, false)
         .tip(tr!("player-browse"))
@@ -850,13 +978,13 @@ fn browse_and_sound(
         .tip(tr!("player-up-next"))
         .clicked()
     {
-        actions.push(Action::ShowUpNext);
+        actions.push(QueueAction::Show);
     }
     if widgets::key(ui, icons::REPEAT_ONCE, 52.0, settings.loop_video)
         .tip(tr!("player-loop-video"))
         .clicked()
     {
-        actions.push(Action::ToggleLoopVideo);
+        actions.push(PlayerAction::ToggleLoop);
     }
     if widgets::key_nested(
         ui,
@@ -868,14 +996,14 @@ fn browse_and_sound(
     .tip(tr!("player-autoplay"))
     .clicked()
     {
-        actions.push(Action::ToggleAutoplay);
+        actions.push(QueueAction::ToggleAutoplay);
     }
     let speed = pb.player.speed();
     if widgets::pill_key(ui, &fmt_speed(speed), (speed - 1.0).abs() > 1e-3)
         .tip(tr!("player-speed"))
         .clicked()
     {
-        actions.push(Action::SetSpeed(next_speed(speed)));
+        actions.push(PlayerAction::SetSpeed(next_speed(speed)));
     }
     let vol = pb.player.volume();
     let speaker = if vol <= 0.001 {
@@ -888,10 +1016,12 @@ fn browse_and_sound(
     let key = widgets::key(ui, speaker, 52.0, false);
     if key.clicked() {
         if vol <= 0.001 {
-            actions.push(Action::SetVolume(state.unmute_volume.take().unwrap_or(1.0)));
+            actions.push(PlayerAction::SetVolume(
+                state.bar.unmute_volume.take().unwrap_or(1.0),
+            ));
         } else {
-            state.unmute_volume = Some(vol);
-            actions.push(Action::SetVolume(0.0));
+            state.bar.unmute_volume = Some(vol);
+            actions.push(PlayerAction::SetVolume(0.0));
         }
     }
     volume_slider(ui, &key, vol, actions);
@@ -905,7 +1035,7 @@ const VOLUME_LINGER: f64 = 0.4;
 /// while the key or the slider is pointed at, or the slider is held. The
 /// bar isn't redrawn every frame, so where the slider was decides as much
 /// as when it was last pointed at.
-fn volume_slider(ui: &egui::Ui, key: &egui::Response, vol: f32, actions: &mut Vec<Action>) {
+fn volume_slider(ui: &egui::Ui, key: &egui::Response, vol: f32, actions: &mut Actions) {
     let ctx = ui.ctx();
     let id = key.id.with("volume");
     let (now, pointer, down) = ctx.input(|i| (i.time, i.pointer.hover_pos(), i.pointer.any_down()));
@@ -941,7 +1071,7 @@ fn volume_slider(ui: &egui::Ui, key: &egui::Response, vol: f32, actions: &mut Ve
                         let mut v = vol;
                         let r = widgets::slider(ui, &mut v, 0.0..=1.5, 180.0);
                         if r.changed() {
-                            actions.push(Action::SetVolume(v));
+                            actions.push(PlayerAction::SetVolume(v));
                         }
                         held = r.is_pointer_button_down_on();
                         ui.label(
@@ -971,7 +1101,7 @@ fn transport(
     pb: &crate::playback::Playback,
     settings: &crate::settings::Settings,
     queue: &crate::playback::queue::Queue,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let (step, loops) = (settings.seek_step, settings.loop_playlist);
     let can_seek = pb.player.can_seek();
@@ -997,7 +1127,7 @@ fn transport(
     mid.spacing_mut().item_spacing.x = 12.0;
     queue_key(&mut mid, queue, -1, loops, actions);
     if skip_key(&mut mid, -step, tr!("player-rewind")) {
-        actions.push(Action::SeekRelative(-step));
+        actions.push(PlayerAction::SeekRelative(-step));
     }
     if play_button(&mut mid, paused)
         .tip(if paused {
@@ -1007,10 +1137,10 @@ fn transport(
         })
         .clicked()
     {
-        actions.push(Action::TogglePause);
+        actions.push(PlayerAction::TogglePause);
     }
     if skip_key(&mut mid, step, tr!("player-forward")) {
-        actions.push(Action::SeekRelative(step));
+        actions.push(PlayerAction::SeekRelative(step));
     }
     queue_key(&mut mid, queue, 1, loops, actions);
 }
@@ -1023,7 +1153,7 @@ fn queue_key(
     queue: &crate::playback::queue::Queue,
     dir: i32,
     loops: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let to = queue.neighbour(dir, loops).and_then(|i| queue.items.get(i));
     let (icon, name) = if dir < 0 {
@@ -1044,7 +1174,7 @@ fn queue_key(
         .add_enabled_ui(to.is_some(), |ui| widgets::key(ui, icon, 52.0, false))
         .inner;
     if key.tip(&tip).clicked() {
-        actions.push(Action::StepQueue(dir));
+        actions.push(QueueAction::Step(dir));
     }
 }
 
@@ -1056,14 +1186,14 @@ fn view_keys(
     state: &mut super::UiState,
     settings: &crate::settings::Settings,
     passthrough_available: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let passthrough = settings.passthrough;
     if widgets::key(ui, icons::X, 52.0, false)
         .tip(tr!("player-close"))
         .clicked()
     {
-        actions.push(Action::ClosePlayback);
+        actions.push(PlayerAction::Close);
     }
     if widgets::key(ui, icons::EYE_SLASH, 52.0, false)
         .tip(tr!("player-hide"))
@@ -1086,7 +1216,7 @@ fn view_keys(
                 .tip(tr!("player-room-mask"))
                 .clicked()
         {
-            actions.push(Action::SetFormat(Some(f)));
+            actions.push(AdjustAction::SetFormat(Some(f)));
         }
     }
     // Pointing with the head, the panels stay put, so the way to bring
@@ -1110,13 +1240,13 @@ fn view_keys(
         .tip(tr!("player-bookmark"))
         .clicked()
     {
-        actions.push(Action::AddBookmark);
+        actions.push(PlayerAction::AddBookmark);
     }
-    if widgets::key(ui, icons::SLIDERS_HORIZONTAL, 52.0, state.adjust_open)
+    if widgets::key(ui, icons::SLIDERS_HORIZONTAL, 52.0, state.adjust.open)
         .tip(tr!("player-adjust"))
         .clicked()
     {
-        state.adjust_open = !state.adjust_open;
+        state.adjust.open = !state.adjust.open;
     }
 }
 
@@ -1381,7 +1511,7 @@ fn seek_bar(
     width: f32,
     state: &mut super::UiState,
     pb: &crate::playback::Playback,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
     picture_shown: bool,
 ) -> Option<SeekHover> {
     let known = pb.player.duration();
@@ -1395,7 +1525,7 @@ fn seek_bar(
     };
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 36.0), sense);
     // The held thumbstick is moving along it.
-    let by_stick = state.scrub.is_some() && !resp.dragged();
+    let by_stick = state.bar.scrub.is_some() && !resp.dragged();
     let active = seeks && (resp.hovered() || resp.dragged() || by_stick);
     let t = ui.ctx().animate_bool_with_time(resp.id, active, 0.12);
     let painter = ui.painter();
@@ -1416,7 +1546,7 @@ fn seek_bar(
             painter.rect_filled(r, 0.0, Color32::from_rgb(c[0], c[1], c[2]));
         }
     }
-    let pos = state.scrub.unwrap_or_else(|| pb.player.position());
+    let pos = state.bar.scrub.unwrap_or_else(|| pb.player.position());
     let frac = if known > 0.0 {
         (pos / duration).clamp(0.0, 1.0) as f32
     } else {
@@ -1517,7 +1647,7 @@ fn seek_bar(
     if resp.dragged()
         && let Some(p) = resp.interact_pointer_pos()
     {
-        state.scrub = Some(to_time(p.x));
+        state.bar.scrub = Some(to_time(p.x));
     }
     // A click seeks to what the bar showed as it was pressed: by the
     // let-go the ray has moved on a little, which along this bar could be
@@ -1530,8 +1660,8 @@ fn seek_bar(
         ui.data_mut(|d| d.insert_temp(pressed_at, x));
     }
     if resp.drag_stopped() {
-        if let Some(t) = state.scrub.take() {
-            actions.push(Action::Seek(t));
+        if let Some(t) = state.bar.scrub.take() {
+            actions.push(PlayerAction::Seek(t));
         }
     } else if resp.clicked()
         && let Some(x) = ui
@@ -1545,7 +1675,7 @@ fn seek_bar(
             .iter()
             .map(|m| m.time)
             .find(|m| ((m - t) / duration).abs() * (track.width() as f64) < 8.0);
-        actions.push(Action::Seek(snap.unwrap_or(t)));
+        actions.push(PlayerAction::Seek(snap.unwrap_or(t)));
     }
     if !resp.is_pointer_button_down_on() {
         ui.data_mut(|d| d.remove::<f32>(pressed_at));
@@ -1620,9 +1750,15 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
         );
         ui.add_space(4.0);
         if v.settings.presets.is_empty() {
-            v.state.presets_editing = false;
+            v.state.adjust.presets.editing = false;
         }
-        presets_row(ui, v.settings, pb, &mut v.state.presets_editing, v.actions);
+        presets_row(
+            ui,
+            v.settings,
+            pb,
+            &mut v.state.adjust.presets.editing,
+            v.actions,
+        );
         let all = tabs();
         let shown = tabs_shown(
             pb.format,
@@ -1630,34 +1766,34 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
             pb.player.info().audio_streams().next().is_some(),
             v.settings.haptics_enabled,
         );
-        if !shown.contains(&v.state.adjust_tab) {
-            v.state.adjust_tab = 0;
+        if !shown.contains(&v.state.adjust.tab) {
+            v.state.adjust.tab = 0;
         }
         let labels: Vec<_> = shown.iter().map(|&i| all[i]).collect();
         // No tab is lit while the presets are listed in place of its page.
-        let lit = if v.state.presets_editing {
+        let lit = if v.state.adjust.presets.editing {
             usize::MAX
         } else {
             shown
                 .iter()
-                .position(|&i| i == v.state.adjust_tab)
+                .position(|&i| i == v.state.adjust.tab)
                 .unwrap_or(0)
         };
         if let Some(i) = widgets::segmented(ui, &labels, lit) {
-            v.state.adjust_tab = shown[i];
-            v.state.presets_editing = false;
+            v.state.adjust.tab = shown[i];
+            v.state.adjust.presets.editing = false;
         }
         ui.add_space(10.0);
-        let editing = v.state.presets_editing;
+        let editing = v.state.adjust.presets.editing;
         // In a cinema its row places you, not the screen's distance and width.
-        let in_cinema = v.state.adjust_tab == 1
+        let in_cinema = v.state.adjust.tab == 1
             && pb
                 .cinema_room(v.settings, v.passthrough_available)
                 .is_some();
         // The tabs change a copy of the video's adjustments.
         let mut look = pb.settings;
         // Save and reset stay at the bottom while the page scrolls.
-        let footer = !editing && v.state.adjust_tab < CHAPTERS_TAB;
+        let footer = !editing && v.state.adjust.tab < CHAPTERS_TAB;
         let footer_h = if footer { 64.0 } else { 0.0 };
         let page = ui.available_height() - footer_h;
         egui::ScrollArea::vertical()
@@ -1669,8 +1805,8 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                     presets_list(ui, &mut v.settings.presets, v.state);
                     return;
                 }
-                let mut asked = Vec::new();
-                match v.state.adjust_tab {
+                let mut asked = Actions::default();
+                match v.state.adjust.tab {
                     0 => format_tab(ui, pb, &mut look, v.settings, &mut asked),
                     1 => {
                         let flat = pb.format.projection == Projection::Flat;
@@ -1736,9 +1872,9 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                 }
                 // First, as what else was asked for may save them.
                 if look != pb.settings {
-                    v.actions.push(Action::Adjust(Box::new(look)));
+                    v.actions.push(AdjustAction::Set(Box::new(look)));
                 }
-                v.actions.append(&mut asked);
+                v.actions.extend(asked);
             });
         if footer {
             let unsaved = pb.settings_dirty || look != pb.settings;
@@ -1755,7 +1891,7 @@ fn presets_row(
     settings: &crate::settings::Settings,
     pb: &crate::playback::Playback,
     editing: &mut bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let presets = &settings.presets;
     let matching = pb.matching_preset(settings);
@@ -1764,7 +1900,7 @@ fn presets_row(
         ui.label(RichText::new(tr!("adjust-presets")).color(theme::TEXT_2));
         for (i, preset) in presets.iter().enumerate() {
             if widgets::chip(ui, &preset.name, matching == Some(i)).clicked() {
-                actions.push(Action::ApplyPreset(i));
+                actions.push(AdjustAction::ApplyPreset(i));
             }
         }
         if presets.len() < crate::settings::MAX_PRESETS
@@ -1772,7 +1908,7 @@ fn presets_row(
                 .tip(tr!("adjust-preset-new-tip"))
                 .clicked()
         {
-            actions.push(Action::SavePreset);
+            actions.push(AdjustAction::SavePreset);
         }
         if !presets.is_empty()
             && widgets::chip_icon(
@@ -1796,74 +1932,69 @@ fn presets_list(
     presets: &mut Vec<fp_core::view::Preset>,
     state: &mut super::UiState,
 ) {
-    let armed = state
-        .preset_delete_armed
-        .filter(|(_, at)| at.elapsed().as_secs_f32() < 4.0)
-        .map(|(i, _)| i);
     let (mut delete, mut renamed) = (None, false);
     widgets::rows(ui, |r| {
         for (i, preset) in presets.iter_mut().enumerate() {
             let title = preset.name.clone();
-            r.row(&title, None, |ui| match &mut state.preset_renaming {
-                Some((at, typed)) if *at == i => {
-                    let name = typed.trim().to_string();
-                    let save = ui.add_enabled_ui(!name.is_empty(), |ui| {
-                        widgets::button(ui, Some(icons::CHECK), tr!("common-save"), Kind::Primary)
-                    });
-                    ui.add(
-                        egui::TextEdit::singleline(typed)
-                            .margin(egui::Margin::symmetric(12, 9))
-                            .font(theme::font(Weight::Regular, 17.0))
-                            .desired_width(200.0),
-                    );
-                    if save.inner.clicked() {
-                        preset.name = name;
-                        renamed = true;
-                    }
-                }
-                _ => {
-                    let (label, kind) = if armed == Some(i) {
-                        (tr!("adjust-preset-delete-confirm"), Kind::Danger)
-                    } else {
-                        (tr!("adjust-preset-delete"), Kind::Secondary)
-                    };
-                    if widgets::button(ui, Some(icons::TRASH), label, kind).clicked() {
-                        if armed == Some(i) {
-                            delete = Some(i);
-                        } else {
-                            state.preset_delete_armed = Some((i, std::time::Instant::now()));
+            r.row(&title, None, |ui| {
+                match &mut state.adjust.presets.renaming {
+                    Some((at, typed)) if *at == i => {
+                        let name = typed.trim().to_string();
+                        let save = ui.add_enabled_ui(!name.is_empty(), |ui| {
+                            widgets::button(
+                                ui,
+                                Some(icons::CHECK),
+                                tr!("common-save"),
+                                Kind::Primary,
+                            )
+                        });
+                        ui.add(
+                            egui::TextEdit::singleline(typed)
+                                .margin(egui::Margin::symmetric(12, 9))
+                                .font(theme::font(Weight::Regular, 17.0))
+                                .desired_width(200.0),
+                        );
+                        if save.inner.clicked() {
+                            preset.name = name;
+                            renamed = true;
                         }
                     }
-                    if widgets::button(
-                        ui,
-                        Some(icons::PENCIL_SIMPLE),
-                        tr!("adjust-preset-rename"),
-                        Kind::Secondary,
-                    )
-                    .clicked()
-                    {
-                        state.preset_renaming = Some((i, preset.name.clone()));
+                    _ => {
+                        if state.adjust.presets.deleting.button(
+                            ui,
+                            i,
+                            tr!("adjust-preset-delete"),
+                            tr!("adjust-preset-delete-confirm"),
+                            |ui, label, kind| widgets::button(ui, Some(icons::TRASH), label, kind),
+                        ) {
+                            delete = Some(i);
+                        }
+                        if widgets::button(
+                            ui,
+                            Some(icons::PENCIL_SIMPLE),
+                            tr!("adjust-preset-rename"),
+                            Kind::Secondary,
+                        )
+                        .clicked()
+                        {
+                            state.adjust.presets.renaming = Some((i, preset.name.clone()));
+                        }
                     }
                 }
             });
         }
     });
-    if armed.is_some() {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(500));
-    }
     if let Some(i) = delete {
         presets.remove(i);
-        state.preset_delete_armed = None;
-        state.preset_renaming = None;
+        state.adjust.presets.renaming = None;
     }
     if renamed {
-        state.preset_renaming = None;
+        state.adjust.presets.renaming = None;
     }
     ui.add_space(6.0);
     if widgets::button(ui, Some(icons::CHECK), tr!("common-done"), Kind::Primary).clicked() {
-        state.presets_editing = false;
-        state.preset_renaming = None;
+        state.adjust.presets.editing = false;
+        state.adjust.presets.renaming = None;
     }
 }
 
@@ -1874,7 +2005,7 @@ fn format_tab(
     pb: &crate::playback::Playback,
     s: &mut ViewSettings,
     settings: &mut crate::settings::Settings,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let fisheye_start = settings.fisheye_start;
     let presets = &mut settings.fisheye_presets;
@@ -1882,12 +2013,12 @@ fn format_tab(
     let blu_ray = pb.player.info().video_stream().is_some_and(|v| v.mvc);
     widgets::section_label(ui, tr!("adjust-format"));
     if automatic_row(ui, (!blu_ray).then_some(!user), &pb.detected) {
-        actions.push(Action::SetFormat(None));
+        actions.push(AdjustAction::SetFormat(None));
     }
     if blu_ray {
         ui.label(RichText::new(tr!("adjust-format-3d-blu-ray")).color(theme::TEXT_2));
     } else if let Some(f) = format_list(ui, &pb.format, pb.record_id.is_some(), fisheye_start) {
-        actions.push(Action::SetFormat(Some(f)));
+        actions.push(AdjustAction::SetFormat(Some(f)));
     }
     // Interlaced is on while deinterlacing; a change reopens the video,
     // which needs it in the library to remember.
@@ -1919,7 +2050,7 @@ fn format_tab(
                     &mut on,
                 )
             {
-                actions.push(Action::SetFormat(Some(VideoFormat {
+                actions.push(AdjustAction::SetFormat(Some(VideoFormat {
                     interlaced: Some(on),
                     ..pb.format
                 })));
@@ -1934,7 +2065,7 @@ fn format_tab(
             ui.label(RichText::new(tr!("adjust-lens-presets")).color(theme::TEXT_2));
             for &preset in presets.iter() {
                 if widgets::chip(ui, &format!("{preset}°"), fov.round() == preset).clicked() {
-                    actions.push(Action::SetFormat(Some(VideoFormat {
+                    actions.push(AdjustAction::SetFormat(Some(VideoFormat {
                         projection: Projection::fisheye(preset),
                         ..pb.format
                     })));
@@ -1961,7 +2092,7 @@ fn format_tab(
                 "°",
                 0,
             ) {
-                actions.push(Action::SetFormat(Some(VideoFormat {
+                actions.push(AdjustAction::SetFormat(Some(VideoFormat {
                     projection: Projection::Fisheye { fov: f.round() },
                     ..pb.format
                 })));
@@ -2033,12 +2164,7 @@ pub(super) fn placement_moved(
 
 /// The row whose Put back sends a flat screen and the panels back where
 /// they start ([`Action::ResetPlacement`]).
-pub(super) fn placement_row(
-    r: &mut widgets::Rows,
-    desc: &str,
-    moved: bool,
-    actions: &mut Vec<Action>,
-) {
+pub(super) fn placement_row(r: &mut widgets::Rows, desc: &str, moved: bool, actions: &mut Actions) {
     r.row(tr!("adjust-placement"), Some(desc), |ui| {
         let button = ui.add_enabled_ui(moved, |ui| {
             widgets::button(
@@ -2064,7 +2190,7 @@ fn position_tab(
     flat: bool,
     moved: bool,
     in_cinema: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     widgets::rows(ui, |r| {
         placement_row(r, tr!("adjust-placement-start-desc"), moved, actions);
@@ -2437,7 +2563,7 @@ fn adjust_footer(
     ui: &mut egui::Ui,
     pb: &crate::playback::Playback,
     unsaved: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {
@@ -2454,7 +2580,7 @@ fn adjust_footer(
             .inner
             .clicked()
         {
-            actions.push(Action::SaveView);
+            actions.push(AdjustAction::Save);
         }
         if widgets::button(
             ui,
@@ -2464,7 +2590,7 @@ fn adjust_footer(
         )
         .clicked()
         {
-            actions.push(Action::ResetView);
+            actions.push(AdjustAction::Reset);
         }
     });
 }
@@ -2492,7 +2618,7 @@ fn chroma_tab(
     s: &mut ViewSettings,
     global: &ViewSettings,
     passthrough_available: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let found = pb.found_colour();
     let format = pb.format;
@@ -2504,7 +2630,7 @@ fn chroma_tab(
             tr!("adjust-mask-desc")
         };
         if r.switch(tr!("adjust-mask"), Some(desc), &mut packed) {
-            actions.push(Action::SetFormat(Some(VideoFormat {
+            actions.push(AdjustAction::SetFormat(Some(VideoFormat {
                 alpha_packed: packed,
                 ..format
             })));
@@ -2516,7 +2642,7 @@ fn chroma_tab(
                 &mut s.mask_second,
             )
         {
-            actions.push(Action::SaveKey { picked: false });
+            actions.push(AdjustAction::SaveKey { picked: false });
         }
         let mut own = s.own_key();
         if r.switch(
@@ -2535,7 +2661,7 @@ fn chroma_tab(
                 });
             }
             s.key_own = Some(own);
-            actions.push(Action::SaveKey { picked: false });
+            actions.push(AdjustAction::SaveKey { picked: false });
         }
     });
     let mut shown = s.with_global_key(global);
@@ -2553,7 +2679,7 @@ fn chroma_tab(
     ) {
         s.set_key(&shown);
         s.key_own = Some(true);
-        actions.push(Action::SaveKey {
+        actions.push(AdjustAction::SaveKey {
             picked: shown.key_color != colour,
         });
     }
@@ -3082,7 +3208,7 @@ fn colour_picker(
 }
 
 /// The row that marks a part of the video to repeat.
-fn loop_part_row(r: &mut widgets::Rows, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
+fn loop_part_row(r: &mut widgets::Rows, pb: &crate::playback::Playback, actions: &mut Actions) {
     let part = pb.part.range(pb.player.duration());
     let desc = match part {
         Some((start, end)) => tr!(
@@ -3099,7 +3225,7 @@ fn loop_part_row(r: &mut widgets::Rows, pb: &crate::playback::Playback, actions:
             (tr!("adjust-loop-part-start"), PartMark::Start),
         ] {
             if widgets::button_sized(ui, None, label, Kind::Secondary, 44.0).clicked() {
-                actions.push(Action::LoopPart(mark));
+                actions.push(PlayerAction::LoopPart(mark));
             }
         }
         if part.is_some()
@@ -3107,13 +3233,13 @@ fn loop_part_row(r: &mut widgets::Rows, pb: &crate::playback::Playback, actions:
                 .tip(tr!("adjust-loop-part-stop"))
                 .clicked()
         {
-            actions.push(Action::LoopPart(PartMark::Clear));
+            actions.push(PlayerAction::LoopPart(PartMark::Clear));
         }
     });
 }
 
 /// The row that goes through the video a frame at a time.
-fn frames_row(r: &mut widgets::Rows, actions: &mut Vec<Action>) {
+fn frames_row(r: &mut widgets::Rows, actions: &mut Actions) {
     r.row(
         tr!("action-frames"),
         Some(tr!("adjust-frames-desc")),
@@ -3127,7 +3253,7 @@ fn frames_row(r: &mut widgets::Rows, actions: &mut Vec<Action>) {
                     .tip(tip)
                     .clicked()
                 {
-                    actions.push(Action::StepFrame(forward));
+                    actions.push(PlayerAction::StepFrame(forward));
                 }
             }
         },
@@ -3136,7 +3262,7 @@ fn frames_row(r: &mut widgets::Rows, actions: &mut Vec<Action>) {
 
 /// Chapters tab: single frames, a part of the video to repeat, its chapters
 /// and bookmarks to go to, and how playback is going.
-fn chapters_tab(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut Vec<Action>) {
+fn chapters_tab(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut Actions) {
     if pb.player.can_seek() {
         widgets::rows(ui, |r| {
             frames_row(r, actions);
@@ -3156,14 +3282,14 @@ fn chapters_tab(ui: &mut egui::Ui, pb: &crate::playback::Playback, actions: &mut
                         .tip(tr!("adjust-chapter-go"))
                         .clicked()
                     {
-                        actions.push(Action::Seek(m.time));
+                        actions.push(PlayerAction::Seek(m.time));
                     }
                     if m.bookmark.is_some()
                         && widgets::icon_button(ui, icons::TRASH, 40.0, false)
                             .tip(tr!("adjust-bookmark-remove"))
                             .clicked()
                     {
-                        actions.push(Action::RemoveBookmark(i));
+                        actions.push(PlayerAction::RemoveBookmark(i));
                     }
                 });
             }
@@ -3375,11 +3501,11 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
     let sections = choices.sections();
     let server_tracks = choices.server_tracks;
     let can_time = |kind| matches!(pb.timing(kind), Timing::Kept(_) | Timing::Download);
-    if v.state.timing_open.is_some_and(|kind| !can_time(kind)) {
-        v.state.timing_open = None;
+    if v.state.tracks.timing.is_some_and(|kind| !can_time(kind)) {
+        v.state.tracks.timing = None;
     }
-    let timing_open = v.state.timing_open;
-    let style_open = v.state.subtitle_style_open;
+    let timing_open = v.state.tracks.timing;
+    let style_open = v.state.tracks.style;
     let global = v.settings.default_view;
     let mut style = pb.settings;
     let before_style = style;
@@ -3437,7 +3563,7 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
         ctx,
         width,
         list_height(rows as f32),
-        &mut v.state.tracks_open,
+        &mut v.state.tracks.open,
     );
     let style_moved = subtitle_style_moved(&pb.settings, &v.settings.default_view);
     let mut style_pressed = false;
@@ -3522,19 +3648,19 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
         });
     // The subtitles' style and timing take turns in place of their list.
     if let Some(kind) = pressed {
-        v.state.timing_open = (timing_open != Some(kind)).then_some(kind);
-        if v.state.timing_open == Some(TrackKind::Subtitles) {
-            v.state.subtitle_style_open = false;
+        v.state.tracks.timing = (timing_open != Some(kind)).then_some(kind);
+        if v.state.tracks.timing == Some(TrackKind::Subtitles) {
+            v.state.tracks.style = false;
         }
     }
     if style_pressed {
-        v.state.subtitle_style_open = !style_open;
-        if !style_open && v.state.timing_open == Some(TrackKind::Subtitles) {
-            v.state.timing_open = None;
+        v.state.tracks.style = !style_open;
+        if !style_open && v.state.tracks.timing == Some(TrackKind::Subtitles) {
+            v.state.tracks.timing = None;
         }
     }
     if style != before_style && v.playback.is_some() {
-        v.actions.push(Action::Adjust(Box::new(style)));
+        v.actions.push(AdjustAction::Set(Box::new(style)));
     }
 }
 
@@ -3546,7 +3672,7 @@ fn audio_list(
     choices: &Choices,
     timing_open: Option<TrackKind>,
     stacked: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) -> bool {
     let pb = choices.pb;
     let info = pb.tracks();
@@ -3574,7 +3700,7 @@ fn audio_list(
                         row.scroll_to_me(Some(Align::Center));
                     }
                     if row.clicked() && !on {
-                        actions.push(Action::SelectSourceAudio(s.id.clone()));
+                        actions.push(TrackAction::SourceAudio(s.id.clone()));
                     }
                 }
                 return;
@@ -3588,7 +3714,7 @@ fn audio_list(
                     row.scroll_to_me(Some(Align::Center));
                 }
                 if row.clicked() && !on {
-                    actions.push(Action::SelectAudio(s.index));
+                    actions.push(TrackAction::Audio(s.index));
                 }
             }
         },
@@ -3603,17 +3729,19 @@ fn subtitle_rows_list(
     pb: &crate::playback::Playback,
     choices: &Choices,
     fresh: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let server_tracks = choices.server_tracks;
     if track_row(ui, tr!("subtitle-find"), "", false).clicked() {
-        actions.push(Action::SubtitleSearch(super::subtitle_search::Action::Open));
+        actions.push(Action::SubtitleSearch(
+            super::subtitle_search::SubtitleSearchAction::Open,
+        ));
     }
     if pb.active_managed_subtitle().is_some()
         && widgets::button(ui, None, tr!("subtitle-remove"), Kind::Ghost).clicked()
     {
         actions.push(Action::SubtitleSearch(
-            super::subtitle_search::Action::Remove,
+            super::subtitle_search::SubtitleSearchAction::Remove,
         ));
     }
     if server_tracks {
@@ -3627,9 +3755,9 @@ fn subtitle_rows_list(
             // Only a file is on, which goes off here: asking
             // the server would start its stream again.
             actions.push(if server_off {
-                Action::SelectSubtitles(Pick::Off)
+                TrackAction::Subtitles(Pick::Off)
             } else {
-                Action::SelectSourceSubtitles(None)
+                TrackAction::SourceSubtitles(None)
             });
         }
         for s in pb.source_tracks.iter().filter(|s| s.subtitle) {
@@ -3639,7 +3767,7 @@ fn subtitle_rows_list(
                 row.scroll_to_me(Some(Align::Center));
             }
             if row.clicked() && !on {
-                actions.push(Action::SelectSourceSubtitles(Some(s.id.clone())));
+                actions.push(TrackAction::SourceSubtitles(Some(s.id.clone())));
             }
         }
     }
@@ -3650,7 +3778,7 @@ fn subtitle_rows_list(
             row.scroll_to_me(Some(Align::Center));
         }
         if row.clicked() && !on {
-            actions.push(Action::SelectSubtitles(pick));
+            actions.push(TrackAction::Subtitles(pick));
         }
     };
     if !server_tracks {
@@ -3959,7 +4087,7 @@ fn timing_view(
     kind: TrackKind,
     title: &str,
     stacked: bool,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let (small, large) = timing_steps(kind);
     let delay = pb.delay_ms(kind);
@@ -3996,7 +4124,7 @@ fn timing_view(
                         .inner
                         .clicked()
                     {
-                        actions.push(Action::Timing(kind, None));
+                        actions.push(TrackAction::Timing(kind, None));
                     }
                 });
             });
@@ -4013,7 +4141,7 @@ fn timing_view(
                         .inner
                         .clicked()
                     {
-                        actions.push(Action::Timing(kind, Some(step)));
+                        actions.push(TrackAction::Timing(kind, Some(step)));
                     }
                 };
                 let side = |s| text(s, Weight::Regular, 13.0, theme::TEXT_3);
@@ -4106,7 +4234,7 @@ fn video_list(
     rect: egui::Rect,
     videos: &[crate::playback::subtitles::VideoRow],
     pb: &crate::playback::Playback,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let playing = pb.player.info().video;
     track_list(
@@ -4123,7 +4251,7 @@ fn video_list(
                     row.scroll_to_me(Some(Align::Center));
                 }
                 if row.clicked() && !on {
-                    actions.push(Action::SelectVideo(v.stream));
+                    actions.push(TrackAction::Video(v.stream));
                 }
             }
         },
@@ -4137,7 +4265,7 @@ fn quality_list(
     ui: &mut egui::Ui,
     rect: egui::Rect,
     pb: &crate::playback::Playback,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) {
     let asked = &pb.request.quality;
     track_list(
@@ -4154,7 +4282,7 @@ fn quality_list(
                     r.scroll_to_me(Some(Align::Center));
                 }
                 if r.clicked() && !on {
-                    actions.push(Action::SelectQuality(quality));
+                    actions.push(TrackAction::Quality(quality));
                 }
             };
             let automatic = match (&pb.transcoding, asked) {
@@ -4645,7 +4773,7 @@ mod tests {
         let mut state = super::super::UiState::default();
         assert!(rendered_toast_texts(&state).is_empty());
 
-        state.skipping_damaged = true;
+        state.bar.skipping_damaged = true;
         state.toast("Old toast");
         let while_jumping = rendered_toast_texts(&state);
         assert!(
@@ -4656,7 +4784,7 @@ mod tests {
         );
 
         // Done, it says nothing more: the control bar's notice counts it.
-        state.skipping_damaged = false;
+        state.bar.skipping_damaged = false;
         let after = rendered_toast_texts(&state);
         assert!(
             !after.iter().any(|t| t == tr!("player-skipping-damaged")),

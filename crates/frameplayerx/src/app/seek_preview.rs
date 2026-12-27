@@ -35,7 +35,7 @@ impl App {
         self.seek_preview
             .as_ref()
             .is_some_and(|p| p.open == self.opening.seq() && p.panel.visible)
-            && !self.ui.tracks_open
+            && !self.ui.tracks.open
     }
 
     pub(super) fn paint_seek_preview(
@@ -49,7 +49,7 @@ impl App {
                 && self.panels[BAR].visible
                 && self.ui_visible
                 && !self.show_browser
-                && !self.ui.tracks_open
+                && !self.ui.tracks.open
         });
         if self
             .seek_preview

@@ -2,10 +2,10 @@
 //! browse, and libraries, folders on it or a card, and shares, whose videos
 //! are scanned (probed, so every filter and order works).
 
-use super::page;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, Browse, LibraryGrid, ServerKey, View, icons};
+use super::{Browse, LibraryGrid, ServerKey, View, icons};
+use super::{FolderAction, QueueAction, SourceAction, page};
 use egui::{Align, Layout, RichText};
 use fp_library::Sort;
 
@@ -93,7 +93,7 @@ pub fn library_page(
         None => cfg.address(),
     };
     let share = folder.is_none();
-    let scanning = v.state.scans.get(source).cloned();
+    let scanning = v.state.sources.scans.get(source).cloned();
     if l.folders
         && let Some(b) = l.folder.as_mut()
     {
@@ -115,7 +115,7 @@ pub fn library_page(
         .tip(tr!("local-scan-now-tip"))
         .clicked()
         {
-            v.actions.push(Action::Rescan {
+            v.actions.push(SourceAction::Rescan {
                 source: source.to_string(),
                 force: false,
             });
@@ -131,7 +131,7 @@ pub fn library_page(
             .clicked()
         {
             let reqs = super::library::play_all(v, &l.grid);
-            v.actions.push(Action::PlayAll(reqs, 0));
+            v.actions.push(QueueAction::PlayAll(reqs, 0));
         }
     });
     ui.horizontal(|ui| {
@@ -144,7 +144,7 @@ pub fn library_page(
                 loading: true,
                 ..Default::default()
             });
-            v.actions.push(Action::Browse {
+            v.actions.push(FolderAction::Browse {
                 source: source.to_string(),
                 location: None,
             });
@@ -264,7 +264,7 @@ fn roots(ui: &mut egui::Ui, v: &mut View, l: &mut LocalView) {
                             loading: true,
                             ..Default::default()
                         });
-                        v.actions.push(Action::Browse {
+                        v.actions.push(FolderAction::Browse {
                             source: c.id().to_string(),
                             location: None,
                         });

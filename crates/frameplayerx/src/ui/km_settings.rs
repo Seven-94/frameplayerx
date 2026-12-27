@@ -11,9 +11,18 @@ use crate::input::km_bindings::{
 };
 use egui::{RichText, Vec2};
 
+/// Settings › Bluetooth and USB.
+#[derive(Default)]
+pub struct State {
+    /// The action waiting for a key, mouse button or gamepad button.
+    pub listening: Option<KeyAction>,
+    /// Connected keyboards, mice and gamepads as last polled.
+    pub status: crate::input::evdev::DeviceStatus,
+}
+
 pub fn keyboard_mouse(ui: &mut egui::Ui, v: &mut View) {
     heading(ui, tr!("settings-km-devices"));
-    let status = &v.state.km_status;
+    let status = &v.state.km.status;
     let status_line = if !status.connected.is_empty() {
         let devices = status.connected.join(", ");
         (
@@ -119,7 +128,7 @@ pub fn keyboard_mouse(ui: &mut egui::Ui, v: &mut View) {
                 .into_iter()
                 .filter(|a| a.section() == section)
             {
-                let listening = v.state.km_listening == Some(action);
+                let listening = v.state.km.listening == Some(action);
                 let pads = gamepad.map_or(&[][..], |_| km.pads(action));
                 let mut binds = [km.binds(action), pads].concat();
                 // One of its defaults can be another action's.
@@ -192,11 +201,11 @@ pub fn keyboard_mouse(ui: &mut egui::Ui, v: &mut View) {
                 if let Some(bind) = to_remove {
                     km.unbind(action, bind);
                     if listening {
-                        v.state.km_listening = None;
+                        v.state.km.listening = None;
                     }
                 }
                 if toggle_listen {
-                    v.state.km_listening = if listening { None } else { Some(action) };
+                    v.state.km.listening = if listening { None } else { Some(action) };
                 }
             }
         });
@@ -213,7 +222,7 @@ pub fn keyboard_mouse(ui: &mut egui::Ui, v: &mut View) {
         .clicked()
         {
             *km = KeyboardMouseSettings::default();
-            v.state.km_listening = None;
+            v.state.km.listening = None;
         }
     });
 }
