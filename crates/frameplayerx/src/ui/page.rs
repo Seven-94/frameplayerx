@@ -2305,6 +2305,7 @@ mod tests {
 /// What a [`list_row`] was asked to do.
 #[derive(Clone, Copy, Default)]
 pub struct RowResponse {
+    pub on_screen: bool,
     pub open: bool,
     pub up: bool,
     pub down: bool,
@@ -2347,7 +2348,10 @@ pub fn list_row(
     let pic = egui::Rect::from_min_size(rect.min + Vec2::new(14.0, 8.0), Vec2::new(128.0, 72.0));
     picture(ui, thumbs, thumb, pic, 10, icons::FILM_STRIP);
     // Buttons from the right: take out, down, up.
-    let mut out = RowResponse::default();
+    let mut out = RowResponse {
+        on_screen: true,
+        ..RowResponse::default()
+    };
     let mut x = rect.right() - 12.0;
     let mut button = |icon: &str, tip: &str, shown: bool, id: &str| -> bool {
         x -= 48.0;

@@ -11,17 +11,24 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 /// What is being asked of feeds, and told to them.
 #[derive(Default)]
 pub(super) struct Feeds {
-    /// Scenes (source, URL) waiting for their details, and how many are
-    /// being fetched.
-    waiting: VecDeque<(String, String)>,
+    /// Scenes waiting for their details, and how many are being fetched.
+    waiting: VecDeque<Waiting>,
     fetching: usize,
     ratings: Arc<Ratings>,
+}
+
+struct Waiting {
+    source: String,
+    url: String,
+    /// It is in Up next: wanted whatever page is open, where a card's
+    /// details are only while its feed is.
+    queued: bool,
 }
 
 impl Feeds {
     /// Fetches no more details of the feed that was open.
     pub(super) fn forget_waiting(&mut self) {
-        self.waiting.clear();
+        self.waiting.retain(|w| w.queued);
     }
 }
 
@@ -137,7 +144,11 @@ impl App {
     /// Queues feed scenes for their details: `front` (cards on screen)
     /// before those already waiting.
     pub(super) fn queue_feed_scenes(&mut self, source: &str, urls: Vec<String>, front: bool) {
-        let items = urls.into_iter().map(|u| (source.to_string(), u));
+        let items = urls.into_iter().map(|url| Waiting {
+            source: source.to_string(),
+            url,
+            queued: false,
+        });
         if front {
             for item in items.rev() {
                 self.feeds.waiting.push_front(item);
@@ -148,27 +159,37 @@ impl App {
         self.pump_feed();
     }
 
+    /// Fetches the details of scenes in Up next, before what is waiting.
+    pub(super) fn fetch_queued_scenes(&mut self, scenes: Vec<(String, String)>) {
+        for (source, url) in scenes.into_iter().rev() {
+            self.feeds.waiting.push_front(Waiting {
+                source,
+                url,
+                queued: true,
+            });
+        }
+        self.pump_feed();
+    }
+
     /// Fetches waiting feed scenes' details, a few at a time.
     fn pump_feed(&mut self) {
         const WORKERS: usize = 6;
-        let current = match self.ui.sources.open.as_ref() {
+        let open = match self.ui.sources.open.as_ref() {
             Some(SourceView {
                 source,
                 page: SourcePage::Feed(_),
                 ..
-            }) => source.clone(),
-            _ => {
-                self.feeds.waiting.clear();
-                return;
-            }
+            }) => Some(source.clone()),
+            _ => None,
         };
         while self.feeds.fetching < WORKERS {
-            let Some((source, url)) = self.feeds.waiting.pop_front() else {
+            let Some(w) = self.feeds.waiting.pop_front() else {
                 break;
             };
-            if source != current {
+            if !w.queued && open.as_ref() != Some(&w.source) {
                 continue;
             }
+            let Waiting { source, url, .. } = w;
             let Some(src) = self.services.opener.source(&source) else {
                 continue;
             };
@@ -212,6 +233,7 @@ impl App {
         if !full {
             self.feeds.fetching = self.feeds.fetching.saturating_sub(1);
         }
+        self.scene_described(url, result.as_ref().ok());
         if let Some(f) = self.ui.sources.feed_page(source) {
             f.scene_loaded(url, result, full);
         }
