@@ -2130,97 +2130,6 @@ pub fn badge(painter: &egui::Painter, text: &str, anchor: Pos2, align: Align2) {
     painter.galley(r.min + Vec2::new(7.0, 3.0), g, Color32::WHITE);
 }
 
-/// A video format in a few characters, for badges: "2D", "180° 3D",
-/// "360°", "Fisheye 190° 3D".
-pub fn format_short(f: &fp_core::format::VideoFormat) -> String {
-    use fp_core::format::{Projection, StereoLayout};
-    let stereo = f.stereo != StereoLayout::Mono;
-    let p = match f.projection {
-        Projection::Flat => return if stereo { "3D".into() } else { "2D".into() },
-        Projection::Equirect { h_fov, .. } => format!("{}°", h_fov.round()),
-        Projection::Fisheye { fov } => {
-            let fov = format!("{}", fov.round());
-            tr!("format-short-fisheye", fov = fov)
-        }
-        Projection::Eac { h_fov } if h_fov >= 360.0 => "YouTube 360°".to_string(),
-        Projection::Eac { h_fov } => format!("EAC {}°", h_fov.round()),
-    };
-    if stereo { format!("{p} 3D") } else { p }
-}
-
-/// Words that name a video's format in its file name, dropped from titles
-/// ("Aurora Timelapse_360_TB" → "Aurora Timelapse").
-const FORMAT_WORDS: &[&str] = &[
-    "180",
-    "190",
-    "200",
-    "220",
-    "360",
-    "2d",
-    "3d",
-    "3dh",
-    "3dv",
-    "sbs",
-    "hsbs",
-    "fsbs",
-    "lr",
-    "rl",
-    "tb",
-    "bt",
-    "ou",
-    "ab",
-    "htb",
-    "vr",
-    "vr180",
-    "vr360",
-    "mono",
-    "stereo",
-    "fisheye",
-    "fisheye190",
-    "fisheye200",
-    "mkx200",
-    "mkx220",
-    "rf52",
-    "eac",
-    "4k",
-    "5k",
-    "6k",
-    "7k",
-    "8k",
-    "12k",
-    "60fps",
-    "30fps",
-    "hevc",
-    "h265",
-    "x265",
-    "h264",
-    "x264",
-    "av1",
-];
-
-/// A file-derived title as shown in the UI: separators as spaces, trailing
-/// format tags dropped. Keeps the original when nothing else would remain.
-pub fn display_title(raw: &str) -> String {
-    let spaced: String = raw
-        .chars()
-        .map(|c| if c == '_' || c == '.' { ' ' } else { c })
-        .collect();
-    let is_tag = |w: &&str| {
-        let w = w.trim_matches(['-', '(', ')', '[', ']']);
-        FORMAT_WORDS.iter().any(|f| f.eq_ignore_ascii_case(w))
-    };
-    let mut words: Vec<&str> = spaced.split_whitespace().collect();
-    if words.iter().all(is_tag) {
-        return raw.to_string();
-    }
-    while words.last().is_some_and(is_tag) {
-        words.pop();
-    }
-    let out = words.join(" ");
-    let out = out.trim_end_matches([' ', '-']).to_string();
-    if out.is_empty() { raw.to_string() } else { out }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2240,21 +2149,6 @@ mod tests {
         let widths = segment_widths(300.0, &[30.0, 120.0, 95.0, 20.0]);
         assert_eq!(widths, Some(vec![42.5, 120.0, 95.0, 42.5]));
         assert_eq!(segment_widths(300.0, &[150.0, 151.0]), None);
-    }
-
-    #[test]
-    fn titles_drop_format_tags() {
-        assert_eq!(display_title("Aurora Timelapse_360_TB"), "Aurora Timelapse");
-        assert_eq!(
-            display_title("Sunset Beach Walk_180_LR"),
-            "Sunset Beach Walk"
-        );
-        assert_eq!(display_title("my.trip.8K.180.SBS"), "my trip");
-        assert_eq!(display_title("Garden Party"), "Garden Party");
-        // A tag-only name stays as it was.
-        assert_eq!(display_title("180_SBS"), "180_SBS");
-        // Tags mid-title stay: only trailing ones are format.
-        assert_eq!(display_title("Top 360 Moments_LR"), "Top 360 Moments");
     }
 
     #[test]

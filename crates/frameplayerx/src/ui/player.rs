@@ -2,10 +2,13 @@
 
 use super::theme::Weight;
 use super::widgets::{Kind, ListArea, Tip};
-use super::{Action, PartMark, View, depth, fmt_time, icons, premium, theme, widgets};
+use super::{Action, PartMark, View, depth, icons, premium, theme, widgets};
 use crate::playback::subtitles::Pick;
 use crate::playback::{MAX_DELAY_MS, Quality, Timing, TrackKind};
 use crate::settings::{BASS_MAX, SCREEN_HEIGHT_MAX, SoundSettings};
+use crate::wording::{
+    display_title, evidence_label, fmt_time, format_label, format_short, layout_name, video_codec,
+};
 use egui::{Align, Color32, Layout, RichText, Sense, Vec2};
 use fp_core::format::{Projection, StereoLayout, VideoFormat};
 use fp_core::view::{BackgroundEnvironment, Dialogue, SUBTITLE_COLOUR, TV_GAMMA, ViewSettings};
@@ -63,7 +66,7 @@ fn button_label(f: &VideoFormat) -> (&'static str, Option<&'static str>) {
         StereoLayout::HalfTopBottom => "3D HTB",
         StereoLayout::FrameSequential => "3D FS",
     };
-    (short, Some(super::layout_name(f.stereo)))
+    (short, Some(layout_name(f.stereo)))
 }
 
 /// Whether `choice`'s button stands for `current`: any fisheye lens does,
@@ -122,8 +125,8 @@ pub fn automatic_row(
             egui::Label::new(
                 RichText::new(tr!(
                     "adjust-detected",
-                    format = super::format_label(&detected.format),
-                    evidence = super::evidence_label(detected.evidence)
+                    format = format_label(&detected.format),
+                    evidence = evidence_label(detected.evidence)
                 ))
                 .color(theme::TEXT_2),
             )
@@ -327,7 +330,7 @@ fn title_row(
     ui.horizontal(|ui| {
         ui.set_height(30.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if format_pill(ui, &widgets::format_short(&pb.format))
+            if format_pill(ui, &format_short(&pb.format))
                 .tip(tr!("player-change-format"))
                 .clicked()
             {
@@ -377,7 +380,7 @@ fn title_row(
                 let room = ui.available_width() - if buffering { 28.0 } else { 0.0 };
                 widgets::title_line(
                     ui,
-                    &widgets::display_title(&pb.title),
+                    &display_title(&pb.title),
                     theme::font(Weight::SemiBold, 21.0),
                     theme::TEXT,
                     room,
@@ -455,7 +458,7 @@ pub fn cast_ask(
                 );
                 widgets::title_line(
                     ui,
-                    &widgets::display_title(&ask.title),
+                    &display_title(&ask.title),
                     theme::font(Weight::SemiBold, 22.0),
                     theme::TEXT,
                     CAST_ASK_WIDTH,
@@ -620,7 +623,7 @@ fn show_toast(ctx: &egui::Context, state: &super::UiState) {
     } else if let Some(title) = &state.opening {
         widgets::status_pill(ctx, egui::Align2::CENTER_CENTER, Vec2::ZERO, |ui| {
             ui.add(egui::Spinner::new().size(20.0));
-            let title = widgets::display_title(title);
+            let title = display_title(title);
             widgets::toast_text(ui, &state.opening_text(&title));
         });
     } else if let Some((text, _)) = &state.toast {
@@ -1030,7 +1033,7 @@ fn queue_key(
     };
     let tip = match to {
         Some(req) => {
-            let title = widgets::display_title(&req.shown_title());
+            let title = display_title(&req.shown_title());
             tr!("player-step-to", step = name, title = title)
         }
         None if queue.items.len() < 2 => tr!("player-no-other-videos").into(),
@@ -1232,35 +1235,6 @@ fn tracks_pill(ui: &mut egui::Ui, label: &str, open: bool) -> egui::Response {
     resp
 }
 
-/// A video stream's codec, as the player names it.
-pub(crate) fn video_codec(v: &fp_media::StreamInfo) -> String {
-    let codec = match v.codec.as_str() {
-        "hevc" => "HEVC",
-        "h264" => "H.264",
-        "av1" => "AV1",
-        "vp9" => "VP9",
-        c => c,
-    };
-    // 3D Blu-ray and spatial video: a second view, decoded side by side.
-    if v.mvc {
-        format!("{codec} MVC")
-    } else if v.mv_hevc {
-        "MV-HEVC".to_string()
-    } else {
-        codec.to_string()
-    }
-}
-
-/// A video stream's width and height, an eye's where the two decode side by
-/// side.
-pub(crate) fn video_size(v: &fp_media::StreamInfo) -> (u32, u32) {
-    if v.mvc || v.mv_hevc || v.frame_sequential {
-        (v.width / 2, v.height)
-    } else {
-        (v.width, v.height)
-    }
-}
-
 /// Short summary label and detailed tooltip for a video stream.
 /// `hardware_on` is the hardware decoding setting.
 pub(crate) fn stream_info_labels(
@@ -1284,7 +1258,7 @@ pub(crate) fn stream_info_labels(
     } else {
         format!("{} ({}-bit {chroma})", v.pixel_format, v.bit_depth)
     };
-    let (w, h) = video_size(v);
+    let (w, h) = v.shown_size();
     let size = if w < v.width {
         tr!("player-size-per-eye", width = w, height = h)
     } else {

@@ -6,8 +6,9 @@
 use super::page;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, PinForm, ServerCheck, View, fmt_size, icons};
+use super::{Action, PinForm, ServerCheck, View, icons};
 use crate::playback::OpenRequest;
+use crate::wording::{display_title, fmt_size};
 use egui::{Align, Layout, RichText, Sense, Vec2};
 use fp_library::{Download, DownloadCount, DownloadState, MediaRecord};
 use fp_sources::{SourceConfig, SourceKind};
@@ -386,7 +387,7 @@ fn download_row(ui: &mut egui::Ui, v: &mut View, row: &Row) {
                         ui.spacing_mut().item_spacing.y = 4.0;
                         ui.add_space(8.0);
                         ui.label(
-                            RichText::new(widgets::display_title(&row.record.title))
+                            RichText::new(display_title(&row.record.title))
                                 .font(theme::font(Weight::SemiBold, 19.0))
                                 .color(theme::TEXT),
                         );

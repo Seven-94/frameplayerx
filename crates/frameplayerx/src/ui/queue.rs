@@ -5,6 +5,7 @@ use super::page;
 use super::widgets::{self, Kind};
 use super::{Action, Picking, View, icons};
 use crate::playback::OpenRequest;
+use crate::wording::{display_title, fmt_time, format_short};
 
 /// A video in Up next as the page shows it.
 pub struct Row {
@@ -64,7 +65,7 @@ fn row(v: &View, req: &OpenRequest) -> Row {
     let location = fp_core::volume::stable(&req.location);
     if let Ok(Some(r)) = v.services.library.get_by_location(&location) {
         return Row {
-            title: widgets::display_title(&r.title),
+            title: display_title(&r.title),
             facts: super::library::facts(&r, v.settings.default_format),
             thumb: r.picture(),
         };
@@ -72,13 +73,13 @@ fn row(v: &View, req: &OpenRequest) -> Row {
     let e = req.entry.as_ref();
     let mut facts = Vec::new();
     if let Some(d) = e.and_then(|e| e.duration) {
-        facts.push(super::fmt_time(d));
+        facts.push(fmt_time(d));
     }
     if let Some(f) = e.and_then(|e| e.format) {
-        facts.push(widgets::format_short(&f));
+        facts.push(format_short(&f));
     }
     Row {
-        title: widgets::display_title(&req.shown_title()),
+        title: display_title(&req.shown_title()),
         facts: facts.join("  ·  "),
         thumb: e.and_then(|e| e.thumbnail_url.clone()),
     }

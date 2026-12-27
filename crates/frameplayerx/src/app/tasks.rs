@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::services::folder_playback::{ScanError, scan_share};
+use crate::wording::display_title;
 use std::sync::atomic::Ordering;
 
 pub(super) type PlexLink = Option<(
@@ -51,7 +52,7 @@ pub(super) enum Job {
     Catalog {
         source: String,
         seq: u64,
-        result: Box<Result<ui::catalog::Loaded, String>>,
+        result: Box<Result<crate::services::catalog::Loaded, String>>,
     },
     /// The videos a server grid's Play all fetched, for Up next, played
     /// from the one at `.1`.
@@ -272,7 +273,7 @@ impl App {
             let result = scan_share(src.as_ref(), &lib, force, stopped, found);
             Job::ShareScanned {
                 result: result.map_err(|e| match e {
-                    ScanError::Source(e) => (ui::errors::source(&e), sources::new_key(&e)),
+                    ScanError::Source(e) => (crate::errors::source(&e), sources::new_key(&e)),
                     ScanError::Library(e) => (e.to_string(), None),
                 }),
                 source,
@@ -1001,7 +1002,7 @@ impl App {
         }
 
         self.ui.invalidate();
-        let shown = ui::widgets::display_title(&title);
+        let shown = display_title(&title);
         self.ui.toast(tr!("toast-deleted", title = shown.as_str()));
         self.panels[MAIN].request_repaint();
         // Up next goes on, unless another video was opened meanwhile.
@@ -1515,7 +1516,7 @@ impl App {
             });
             Job::NextEpisode(
                 seq,
-                next.map(|item| Box::new(ui::catalog::request(&source_id, &item, false))),
+                next.map(|item| Box::new(OpenRequest::of_item(&source_id, &item, false))),
             )
         });
     }

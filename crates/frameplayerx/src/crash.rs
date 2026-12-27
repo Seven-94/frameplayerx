@@ -6,6 +6,7 @@
 //! the versions, and the logs with the names of videos, paths and server
 //! addresses replaced.
 
+use crate::wording::display_title;
 use fp_sources::urlutil::last_segment;
 use std::collections::HashMap;
 
@@ -447,7 +448,7 @@ impl Scrubber {
             let stem = file.rsplit_once('.').map_or(&*file, |(stem, _)| stem);
             add(stem, "video");
             // As the interface shows it, which is how people write it.
-            add(&crate::ui::widgets::display_title(stem), "video");
+            add(&display_title(stem), "video");
         }
         for s in &p.servers {
             add(s, "server");

@@ -6,6 +6,7 @@ use super::App;
 use crate::playback::Playback;
 use crate::playback::subtitles::Pick;
 use crate::services::Services;
+use crate::wording::{display_title, format_short};
 use fp_core::SubtitleTrack;
 use fp_remote::{RemoteAudio, RemoteDetails, RemoteMarker, RemoteSubtitles};
 use std::path::PathBuf;
@@ -44,7 +45,7 @@ impl App {
         let queue = &self.queue;
         let has = |dir: i32| queue.neighbour(dir, self.settings.loop_playlist).is_some();
         remote.publish_details(&RemoteDetails {
-            format: crate::ui::widgets::format_short(&p.format),
+            format: format_short(&p.format),
             picture: self.remote_picture.as_ref().and_then(|(_, p)| p.clone()),
             markers: p
                 .markers
@@ -62,7 +63,7 @@ impl App {
             up_next: queue
                 .items
                 .iter()
-                .map(|r| crate::ui::widgets::display_title(&r.shown_title()))
+                .map(|r| display_title(&r.shown_title()))
                 .collect(),
             up_next_at: queue.pos,
             loop_video: self.settings.loop_video,

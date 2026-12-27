@@ -1,6 +1,7 @@
 //! OpenSubtitles search, results and account forms.
 
 use super::{View, icons, page, sources, theme, widgets};
+use crate::wording::language_name;
 use egui::RichText;
 use fp_sources::opensubtitles::{
     ContentFilter, Error, Language, MatchKind, MediaKind, Quota, SdhFilter, SearchQuery, Subtitle,
@@ -316,8 +317,7 @@ fn display_language(languages: &[Language], code: &str) -> String {
     if code == "pt-br" {
         return tr!("subtitle-language-pt-br").into();
     }
-    super::language_name(fp_sources::opensubtitles::app_language(code))
-        .unwrap_or_else(|| code.into())
+    language_name(fp_sources::opensubtitles::app_language(code)).unwrap_or_else(|| code.into())
 }
 
 fn language_menu(ui: &mut egui::Ui, search: &mut Search) {

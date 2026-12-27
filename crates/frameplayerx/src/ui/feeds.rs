@@ -12,10 +12,11 @@
 use super::page::{self, Card};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, FormatFilter, View, fmt_date, fmt_time, icons};
+use super::{Action, FormatFilter, View, icons};
 use crate::playback::OpenRequest;
 use crate::playback::shuffle::{key as shuffle_key, new_seed};
 use crate::services::card_clip::SceneRef;
+use crate::wording::{display_title, fmt_date, fmt_time, format_short};
 use egui::{RichText, Sense, Vec2};
 use fp_sources::{FeedLibrary, FeedScene, SceneInfo, SourceKind};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -313,8 +314,7 @@ impl FeedView {
 
     /// The open scene's title, as its page's header shows it.
     pub fn details_title(&self) -> Option<String> {
-        self.open_scene()
-            .map(|scene| widgets::display_title(&scene.title))
+        self.open_scene().map(|scene| display_title(&scene.title))
     }
 
     pub fn new(kind: SourceKind) -> FeedView {
@@ -500,7 +500,7 @@ impl FeedView {
             .into_iter()
             .filter(|s| self.filters.keeps(s))
             .collect();
-        let title = |s: &FeedScene| widgets::display_title(&s.title).to_lowercase();
+        let title = |s: &FeedScene| display_title(&s.title).to_lowercase();
         // Known values first in either direction, the rest after in feed
         // order (the sorts are stable).
         use std::cmp::Ordering;
@@ -542,7 +542,7 @@ impl FeedView {
     /// Skips to where `letter` starts among the scenes, sorted by title.
     fn skip_to(&mut self, letter: char) {
         let shown = self.visible();
-        let titles = shown.iter().map(|s| widgets::display_title(&s.title));
+        let titles = shown.iter().map(|s| display_title(&s.title));
         let at = fp_core::letters::start(titles, letter, self.descending)
             .min(shown.len().saturating_sub(1));
         self.shown = PAGE;
@@ -699,7 +699,6 @@ impl FeedView {
     }
 }
 
-/// Opens `scene`.
 /// Opens a scene whose page has every detail: opening needs no second fetch.
 fn scene_request(
     source: &str,
@@ -707,24 +706,13 @@ fn scene_request(
     info: Option<&SceneInfo>,
     start_at: Option<f64>,
 ) -> OpenRequest {
-    let mut req = request(source, scene, start_at);
+    let mut req = OpenRequest::of_scene(source, scene, start_at);
     if let Some(info) = info {
         let mut e = scene.to_entry();
         info.apply_to(&mut e);
         req.entry = Some(e);
     }
     req
-}
-
-fn request(source: &str, scene: &FeedScene, start_at: Option<f64>) -> OpenRequest {
-    OpenRequest {
-        location: scene.url.clone(),
-        source_id: Some(source.to_string()),
-        entry: Some(scene.to_entry()),
-        title: None,
-        start_at,
-        ..Default::default()
-    }
 }
 
 /// "25:12 · VRStudio" or "25:12 · 12 Oct 2026".
@@ -741,7 +729,6 @@ fn card_facts(s: &FeedScene) -> String {
     f.join("  ·  ")
 }
 
-/// A feed's scenes or a scene's page; true when Back was clicked.
 /// A feed's scenes, or the one open, under the way to them, `trail`; what
 /// was pressed on the header.
 pub fn page(
@@ -840,7 +827,7 @@ pub fn page(
     }
     if let Some(i) = picked.play {
         v.actions
-            .push(Action::Open(request(source, &list[i], None)));
+            .push(Action::Open(OpenRequest::of_scene(source, &list[i], None)));
     }
     if let Some(url) = picked.open {
         f.details = Some(Details {
@@ -1010,7 +997,7 @@ fn header(
             let reqs: Vec<OpenRequest> = f
                 .visible()
                 .into_iter()
-                .map(|s| request(source, s, None))
+                .map(|s| OpenRequest::of_scene(source, s, None))
                 .collect();
             if !reqs.is_empty() {
                 actions.push(Action::PlayAll(reqs, 0));
@@ -1143,9 +1130,9 @@ fn scene_grid(
         let width = page::LANDSCAPE.x;
         picked.before = window.tiles(ui, rows, list.len(), width, PAGE, false, |ui, i| {
             let s = &list[i];
-            let title = widgets::display_title(&s.title);
+            let title = display_title(&s.title);
             let facts = card_facts(s);
-            let badge = s.format.map(|f| widgets::format_short(&f));
+            let badge = s.format.map(|f| format_short(&f));
             let c = page::tile(
                 ui,
                 v.thumbs,
@@ -1223,7 +1210,7 @@ fn details(
 ) -> Option<page::Go> {
     let scene = f.open_scene()?;
     let d = f.details.as_ref()?;
-    let title = widgets::display_title(&scene.title);
+    let title = display_title(&scene.title);
     let back = page::trail_header(ui, trail, None, |_| {});
     page::status(ui, d.loading, d.error.as_deref());
     let info = d.info.clone();
@@ -1272,7 +1259,7 @@ fn details(
                         facts.push(fmt_date(t));
                     }
                     if let Some(fm) = scene.format {
-                        facts.push(widgets::format_short(&fm));
+                        facts.push(format_short(&fm));
                     }
                     // The stars below show a whole rating.
                     if let Some(r) = scene.rating.filter(|r| !takes_stars || r.fract() != 0.0) {

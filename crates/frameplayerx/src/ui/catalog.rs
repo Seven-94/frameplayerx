@@ -7,20 +7,20 @@
 use super::page::{self, Card};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, Tip};
-use super::{Action, Browse, View, fmt_time, icons};
+use super::{Action, Browse, View, icons};
 use crate::playback::OpenRequest;
+use crate::services::catalog::{Load, Loaded, PAGE, Part};
+use crate::wording::{fmt_time, format_short, language_name};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 use fp_sources::{
     Catalog, CatalogCapabilities, CatalogFacets, CatalogFilter, CatalogHome, CatalogItem,
-    CatalogKind, CatalogLanguage, CatalogPage, CatalogQuery, CatalogSort, CatalogVideoType,
-    CatalogWidth, ExtraKind,
+    CatalogKind, CatalogLanguage, CatalogQuery, CatalogSort, CatalogVideoType, CatalogWidth,
+    ExtraKind,
 };
 use std::time::{Duration, Instant};
 
 /// Typing rests this long before a search goes to the server.
 const SEARCH_DELAY: Duration = Duration::from_millis(600);
-/// Items per page of a grid.
-const PAGE: usize = 60;
 /// The names of the widths the Resolution filter keeps.
 const RESOLUTIONS: [(CatalogWidth, &str); 5] = [
     (CatalogWidth::Sd, "SD"),
@@ -29,8 +29,6 @@ const RESOLUTIONS: [(CatalogWidth, &str); 5] = [
     (CatalogWidth::AtLeast(5760), "6K"),
     (CatalogWidth::AtLeast(7680), "8K"),
 ];
-/// Matches shown per section of a search.
-const SEARCH_LIMIT: usize = 50;
 /// Height of the banners of series and details pages.
 const BANNER: f32 = 320.0;
 
@@ -289,7 +287,7 @@ fn type_label(t: CatalogVideoType) -> &'static str {
 }
 
 fn language_label(l: &CatalogLanguage) -> String {
-    super::language_name(l.code).unwrap_or_default()
+    language_name(l.code).unwrap_or_default()
 }
 
 fn width_label(w: CatalogWidth) -> &'static str {
@@ -299,282 +297,11 @@ fn width_label(w: CatalogWidth) -> &'static str {
         .map_or("", |(_, label)| label)
 }
 
-/// What to ask a server for.
-#[derive(Clone, Debug)]
-pub enum Load {
-    Home,
-    /// The server's rows on the app's Home, `retry` when the viewer pressed
-    /// Retry.
-    Front {
-        retry: bool,
-    },
-    /// The titles matching the text.
-    Search(String),
-    /// A page of a listing; past the first it adds to what is shown. A
-    /// shuffle's first asks for its order too.
-    Grid(CatalogQuery),
-    /// Part of a listing, in place of what is shown.
-    GridAt(CatalogQuery),
-    /// Items of a listing before those shown.
-    GridBefore(CatalogQuery),
-    /// The page of a listing where a letter starts, from the first item of
-    /// a row of `per_row` on. `total`: how many items the listing has.
-    Letter {
-        query: CatalogQuery,
-        letter: char,
-        per_row: usize,
-        total: usize,
-    },
-    /// What a listing's library can be filtered by.
-    Facets(CatalogQuery),
-    /// A series with its seasons and one season's episodes (`season`, else
-    /// the one to watch next).
-    Series {
-        id: String,
-        season: Option<String>,
-    },
-    Episodes {
-        series: String,
-        season: String,
-    },
-    Item {
-        id: String,
-    },
-}
-
 /// A mark the server keeps per item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     Favorite,
     Played,
-}
-
-/// Where a page of a listing goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Part {
-    /// In place of the items shown, as the listing's from `first` on;
-    /// scrolled to item `go_to`.
-    From {
-        first: usize,
-        go_to: Option<usize>,
-    },
-    /// Before the items shown, as the listing's from this one on.
-    Before(usize),
-    After,
-}
-
-impl Part {
-    /// The listing's first page, or one after those shown.
-    fn page(start: usize) -> Part {
-        if start > 0 {
-            Part::After
-        } else {
-            Part::From {
-                first: 0,
-                go_to: None,
-            }
-        }
-    }
-}
-
-/// A server's answer to a [`Load`].
-pub enum Loaded {
-    Home(CatalogHome),
-    Search {
-        text: String,
-        results: Vec<(&'static str, Vec<CatalogItem>)>,
-    },
-    Grid {
-        page: CatalogPage,
-        part: Part,
-        /// A new shuffle's order.
-        order: Option<Vec<String>>,
-        /// Items asked for by id (a shuffle's): the order stays.
-        by_id: bool,
-    },
-    /// Failing quietly: the drawer says so, the page goes on.
-    Facets(Result<CatalogFacets, String>),
-    Series {
-        series: Box<CatalogItem>,
-        seasons: Vec<CatalogItem>,
-        season: Option<String>,
-        episodes: Vec<CatalogItem>,
-        next_up: Option<Box<CatalogItem>>,
-        extras: Vec<CatalogItem>,
-        series_extras: usize,
-    },
-    /// A season's episodes and extras.
-    Episodes {
-        episodes: Vec<CatalogItem>,
-        extras: Vec<CatalogItem>,
-    },
-    Item(Box<CatalogItem>, Vec<CatalogItem>),
-}
-
-/// Asks the server (blocking: run it on a job thread).
-pub fn run(src: &dyn Catalog, load: &Load) -> fp_sources::Result<Loaded> {
-    Ok(match load {
-        Load::Home => Loaded::Home(src.home()?),
-        Load::Front { retry } => Loaded::Home(src.front(*retry)?),
-        Load::Search(text) => Loaded::Search {
-            text: text.clone(),
-            results: src.search(text, SEARCH_LIMIT)?,
-        },
-        // A page of a shuffle: those items, wherever the listing starts.
-        Load::Grid(q) if !q.ids.is_empty() => Loaded::Grid {
-            page: src.items(&CatalogQuery {
-                start: 0,
-                limit: q.ids.len(),
-                ..q.clone()
-            })?,
-            part: Part::page(q.start),
-            order: None,
-            by_id: true,
-        },
-        // Server shuffles differ page to page: its order is asked for once.
-        Load::Grid(q) if q.sort == CatalogSort::Random => {
-            let order = src.shuffled(q)?;
-            let first: Vec<String> = order.iter().take(q.limit).cloned().collect();
-            let items = if first.is_empty() {
-                Vec::new()
-            } else {
-                src.items(&CatalogQuery {
-                    start: 0,
-                    limit: first.len(),
-                    ids: first,
-                    ..q.clone()
-                })?
-                .items
-            };
-            Loaded::Grid {
-                page: CatalogPage {
-                    total: order.len(),
-                    items,
-                },
-                part: Part::page(0),
-                order: Some(order),
-                by_id: true,
-            }
-        }
-        Load::Grid(q) => Loaded::Grid {
-            page: src.items(q)?,
-            part: Part::page(q.start),
-            order: None,
-            by_id: false,
-        },
-        Load::GridAt(q) => Loaded::Grid {
-            page: src.items(q)?,
-            part: Part::From {
-                first: q.start,
-                go_to: None,
-            },
-            order: None,
-            by_id: false,
-        },
-        Load::GridBefore(q) => Loaded::Grid {
-            page: src.items(q)?,
-            part: Part::Before(q.start),
-            order: None,
-            by_id: false,
-        },
-        Load::Letter {
-            query,
-            letter,
-            per_row,
-            total,
-        } => {
-            // Past the last item, the last one.
-            let at = src
-                .letter_start(query, *letter)?
-                .min(total.saturating_sub(1));
-            let first = at - at % per_row;
-            Loaded::Grid {
-                page: src.items(&CatalogQuery {
-                    start: first,
-                    limit: PAGE,
-                    ..query.clone()
-                })?,
-                part: Part::From {
-                    first,
-                    go_to: Some(at),
-                },
-                order: None,
-                by_id: false,
-            }
-        }
-        Load::Facets(q) => Loaded::Facets(src.facets(q).map_err(|e| super::errors::source(&e))),
-        // Extras are asked for beside the page's own requests, so they
-        // don't hold it up.
-        Load::Series { id, season } => std::thread::scope(|s| -> fp_sources::Result<Loaded> {
-            let series_extras = s.spawn(|| extras_of(src, id));
-            let series = Box::new(src.item(id)?);
-            let seasons = src.seasons(id)?;
-            let next_up = src
-                .next_up(Some(id), 1)
-                .ok()
-                .and_then(|n| n.into_iter().next())
-                .map(Box::new);
-            let season = season
-                .clone()
-                .or_else(|| next_up.as_ref().and_then(|e| e.season_id.clone()))
-                .or_else(|| seasons.first().map(|s| s.id.clone()));
-            let season_extras = season
-                .clone()
-                .map(|season| s.spawn(move || extras_of(src, &season)));
-            let episodes = src.episodes(id, season.as_deref())?;
-            let mut extras = series_extras.join().unwrap_or_default();
-            let series_extras = extras.len();
-            if let Some(h) = season_extras {
-                extras.extend(h.join().unwrap_or_default());
-            }
-            Ok(Loaded::Series {
-                series,
-                seasons,
-                season,
-                episodes,
-                next_up,
-                extras,
-                series_extras,
-            })
-        })?,
-        Load::Episodes { series, season } => {
-            std::thread::scope(|s| -> fp_sources::Result<Loaded> {
-                let extras = s.spawn(|| extras_of(src, season));
-                let episodes = src.episodes(series, Some(season))?;
-                Ok(Loaded::Episodes {
-                    episodes,
-                    extras: extras.join().unwrap_or_default(),
-                })
-            })?
-        }
-        Load::Item { id } => std::thread::scope(|s| -> fp_sources::Result<Loaded> {
-            let extras = s.spawn(|| extras_of(src, id));
-            let item = Box::new(src.item(id)?);
-            Ok(Loaded::Item(item, extras.join().unwrap_or_default()))
-        })?,
-    })
-}
-
-/// What a page says when `load` failed. Home opens with its server's, so one
-/// that is asleep gets plain words there.
-pub fn failure(load: &Load, e: &fp_sources::Error) -> String {
-    use fp_sources::Error::{Http, Io};
-    if matches!((load, e), (Load::Front { .. }, Http { .. } | Io(_))) {
-        log::info!("the server on Home: {e}");
-        return tr!("home-server-unreachable").to_string();
-    }
-    super::errors::source(e)
-}
-
-/// `id`'s extras, trailers first and then by kind; none when the server
-/// can't say, as they are only a row of the page.
-fn extras_of(src: &dyn Catalog, id: &str) -> Vec<CatalogItem> {
-    let mut extras = src.extras(id).unwrap_or_else(|e| {
-        log::debug!("extras of {id}: {e}");
-        Vec::new()
-    });
-    extras.sort_by_key(|e| e.extra);
-    extras
 }
 
 /// `extras`, each knowing the title it belongs to unless its name already
@@ -1206,13 +933,14 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
             }
         }
         Go::Play(item, from_start) => {
-            v.actions
-                .push(Action::Open(request(source, &item, from_start)));
+            v.actions.push(Action::Open(OpenRequest::of_item(
+                source, &item, from_start,
+            )));
         }
         Go::PlayAll(items, from) => {
             let reqs = items
                 .iter()
-                .map(|item| request(source, item, false))
+                .map(|item| OpenRequest::of_item(source, item, false))
                 .collect();
             v.actions.push(Action::PlayAll(reqs, from));
         }
@@ -1222,12 +950,12 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
             from,
         }),
         Go::Queue(item, next) => v.actions.push(Action::Queue {
-            req: request(source, &item, false),
+            req: OpenRequest::of_item(source, &item, false),
             next,
         }),
         Go::AddToPlaylist(item) => {
             v.state.picking = Some(super::Picking {
-                reqs: vec![request(source, &item, false)],
+                reqs: vec![OpenRequest::of_item(source, &item, false)],
                 title: item.name.clone(),
                 from_row: false,
                 play: None,
@@ -1487,22 +1215,6 @@ fn play_from(g: &Grid, i: usize) -> Go {
     )
 }
 
-/// Opens `item`, starting from the server's resume point.
-pub(crate) fn request(source: &str, item: &CatalogItem, from_start: bool) -> OpenRequest {
-    OpenRequest {
-        location: item.location.clone(),
-        source_id: Some(source.to_string()),
-        entry: Some(item.to_entry()),
-        title: None,
-        start_at: if from_start {
-            Some(0.0)
-        } else {
-            (item.position > 1.0).then_some(item.position)
-        },
-        ..Default::default()
-    }
-}
-
 /// "1982 · 1:57:00", "S1:E3 · Westworld", "4 seasons", "Trailer · 2:31".
 fn card_facts(item: &CatalogItem) -> String {
     let mut f = Vec::new();
@@ -1572,7 +1284,7 @@ fn format_badge(format: Option<fp_core::format::VideoFormat>) -> Option<String> 
     let f = format?;
     let flat = f.projection == fp_core::format::Projection::Flat
         && f.stereo == fp_core::format::StereoLayout::Mono;
-    (!flat).then(|| widgets::format_short(&f))
+    (!flat).then(|| format_short(&f))
 }
 
 /// An item's card, a poster or 16:9 art, or with `list` a row of a list.
@@ -2525,7 +2237,12 @@ fn details(
                     services: v.services,
                     actions: v.actions,
                 };
-                super::downloads::button(ui, parts, &request(source, item, false), &item.name);
+                super::downloads::button(
+                    ui,
+                    parts,
+                    &OpenRequest::of_item(source, item, false),
+                    &item.name,
+                );
                 if item.can_delete && super::delete_button(ui, v.state, &item.location) {
                     go = Some(Go::Delete(item.clone()));
                 }
@@ -2650,6 +2367,7 @@ pub(super) fn version_chips(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fp_sources::CatalogPage;
 
     fn item(id: &str, kind: CatalogKind) -> CatalogItem {
         CatalogItem {
@@ -2852,7 +2570,7 @@ mod tests {
         };
         j.open(2, Body::Grid(Box::new(Grid::new("Films".into(), query))));
         let load = |j: &mut CatalogView, load: Load| {
-            j.loaded(2, Ok(run(&src, &load).unwrap()));
+            j.loaded(2, Ok(crate::services::catalog::run(&src, &load).unwrap()));
             let Body::Grid(g) = &j.pages[1].body else {
                 panic!()
             };
@@ -3266,11 +2984,11 @@ mod tests {
     fn requests_resume_from_the_server() {
         let mut m = item("m1", CatalogKind::Movie);
         m.location = "mb:http://jf#item=m1".into();
-        assert_eq!(request("jf", &m, false).start_at, None);
+        assert_eq!(OpenRequest::of_item("jf", &m, false).start_at, None);
         m.position = 120.0;
-        assert_eq!(request("jf", &m, false).start_at, Some(120.0));
-        assert_eq!(request("jf", &m, true).start_at, Some(0.0));
-        let r = request("jf", &m, false);
+        assert_eq!(OpenRequest::of_item("jf", &m, false).start_at, Some(120.0));
+        assert_eq!(OpenRequest::of_item("jf", &m, true).start_at, Some(0.0));
+        let r = OpenRequest::of_item("jf", &m, false);
         assert_eq!(r.source_id.as_deref(), Some("jf"));
         assert_eq!(r.entry.unwrap().location, "mb:http://jf#item=m1");
         assert_eq!(clip("one two three four", 9), "one two…");
@@ -3443,7 +3161,7 @@ mod tests {
         );
         j.loaded(
             2,
-            Ok(run(&server, &Load::Item { id: "m1".into() }).unwrap()),
+            Ok(crate::services::catalog::run(&server, &Load::Item { id: "m1".into() }).unwrap()),
         );
         let Body::Item { extras, .. } = &j.pages[1].body else {
             panic!()
@@ -3460,7 +3178,7 @@ mod tests {
             extras: None,
             listing: None,
         };
-        let loaded = run(&failing, &Load::Item { id: "m1".into() });
+        let loaded = crate::services::catalog::run(&failing, &Load::Item { id: "m1".into() });
         assert!(matches!(loaded, Ok(Loaded::Item(i, e)) if i.name == "Film" && e.is_empty()));
     }
 

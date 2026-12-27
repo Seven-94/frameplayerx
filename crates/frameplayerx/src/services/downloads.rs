@@ -502,7 +502,7 @@ impl Syncing {
 /// What a source's error means for a download.
 fn stop_for(e: &fp_sources::Error) -> Stop {
     use fp_sources::Error as E;
-    let text = crate::ui::errors::source(e);
+    let text = crate::errors::source(e);
     match e {
         E::Io(_)
         | E::Http { .. }

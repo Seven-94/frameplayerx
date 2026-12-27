@@ -101,7 +101,7 @@ pub(super) fn post_report(url: &str, body: &[u8]) -> Result<Vec<u8>, String> {
             Some(body),
             4096,
         )
-        .map_err(|e| ui::errors::source(&e))?;
+        .map_err(|e| crate::errors::source(&e))?;
     match reply.status {
         200..=299 => Ok(reply.body),
         status => Err(tr!(

@@ -1,6 +1,7 @@
 //! Which subtitles a video starts with, and how its tracks are named.
 
 use crate::settings::SubtitleMode;
+use crate::wording::{language_name, video_codec};
 use fp_core::format::{StereoLayout, VideoFormat};
 use fp_core::language::Tag;
 use fp_core::source::SubtitleFile;
@@ -227,7 +228,7 @@ pub fn audio_label(info: &MediaInfo, s: &StreamInfo) -> (String, String) {
 fn named(s: &StreamInfo) -> Option<String> {
     Tag::parse(s.language.as_deref().unwrap_or(""))
         .code
-        .and_then(crate::ui::language_name)
+        .and_then(language_name)
         .or_else(|| s.title.clone())
 }
 
@@ -252,17 +253,15 @@ pub fn video_rows(info: &MediaInfo) -> Vec<VideoRow> {
     (1..)
         .zip(&tracks)
         .map(|(number, s)| {
-            let language = code(s)
-                .filter(|_| languages_differ)
-                .and_then(crate::ui::language_name);
+            let language = code(s).filter(|_| languages_differ).and_then(language_name);
             let titled = s.title.clone().filter(|t| !t.trim().is_empty());
             let mut names = titled.into_iter().chain(language);
             let title = names
                 .next()
                 .unwrap_or_else(|| tr!("tracks-video-track", number = number));
-            let (width, height) = crate::ui::player::video_size(s);
+            let (width, height) = s.shown_size();
             let mut detail: Vec<String> = names.collect();
-            detail.push(crate::ui::player::video_codec(s));
+            detail.push(video_codec(s));
             detail.push(format!("{width}×{height}"));
             if s.hints.stereo.is_some_and(|l| l != StereoLayout::Mono) {
                 detail.push("3D".into());
@@ -316,7 +315,7 @@ pub fn file_label(f: &SubtitleFile, n: usize) -> (String, String) {
     let title = match f
         .language_name
         .clone()
-        .or_else(|| tag.code.and_then(crate::ui::language_name))
+        .or_else(|| tag.code.and_then(language_name))
     {
         Some(language) => {
             // A file named for its language in English or in the

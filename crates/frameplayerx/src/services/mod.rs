@@ -2,6 +2,7 @@
 //! worker, haptic devices and the remote-control servers.
 
 pub mod card_clip;
+pub mod catalog;
 pub mod downloads;
 pub mod folder_playback;
 pub mod follow;
@@ -49,7 +50,7 @@ fn is_local_path(location: &str) -> bool {
 fn delete_error(e: &fp_sources::Error) -> String {
     match e {
         fp_sources::Error::Auth(_) => tr!("delete-not-allowed").to_string(),
-        e => crate::ui::errors::source(e),
+        e => crate::errors::source(e),
     }
 }
 
@@ -64,7 +65,7 @@ pub struct OpenError {
 impl From<&fp_sources::Error> for OpenError {
     fn from(e: &fp_sources::Error) -> OpenError {
         OpenError {
-            message: crate::ui::errors::source(e),
+            message: crate::errors::source(e),
             gone: matches!(e, fp_sources::Error::NotFound(_)),
         }
     }
@@ -257,7 +258,7 @@ impl Opener {
         for s in sources {
             match s.open(location) {
                 Ok(b) => return Ok(b),
-                Err(e) => last = crate::ui::errors::source(&e),
+                Err(e) => last = crate::errors::source(&e),
             }
         }
         if fp_sources::urlutil::is_http_url(location) {
@@ -332,7 +333,7 @@ impl Opener {
             DeleteRoute::Local => Ok(true),
             DeleteRoute::Source(src) => src
                 .ask_delete_allowed(location)
-                .map_err(|e| crate::ui::errors::source(&e)),
+                .map_err(|e| crate::errors::source(&e)),
             DeleteRoute::None => Ok(false),
         }
     }
@@ -352,7 +353,7 @@ impl Opener {
         match self.source(source_id) {
             Some(src) => src
                 .ask_download_allowed(location)
-                .map_err(|e| crate::ui::errors::source(&e)),
+                .map_err(|e| crate::errors::source(&e)),
             None => Ok(false),
         }
     }
@@ -398,7 +399,7 @@ impl Opener {
         {
             let read = src
                 .open(location)
-                .map_err(|e| crate::ui::errors::source(&e))
+                .map_err(|e| crate::errors::source(&e))
                 .and_then(|f| read_whole(&*f, limit));
             match read {
                 Ok(bytes) => return Ok(bytes),
@@ -433,7 +434,7 @@ impl Opener {
         }
         self.http
             .get_bytes(url, limit)
-            .map_err(|e| crate::ui::errors::source(&e))
+            .map_err(|e| crate::errors::source(&e))
     }
 }
 

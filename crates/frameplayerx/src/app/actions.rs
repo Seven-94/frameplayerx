@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::playback::{MAX_DELAY_MS, Timing, TrackKind};
+use crate::wording::display_title;
 
 impl App {
     pub(crate) fn apply(&mut self, a: Action) {
@@ -487,7 +488,7 @@ impl App {
     /// Up next is on the control bar, so a queue started otherwise would
     /// go unseen.
     fn queue_video(&mut self, req: OpenRequest, next: bool) {
-        let title = ui::widgets::display_title(&req.shown_title());
+        let title = display_title(&req.shown_title());
         let Some(playing) = self.playback.as_ref().map(|p| p.request.clone()) else {
             self.queue.set(vec![req.clone()], 0);
             self.open_request(req);

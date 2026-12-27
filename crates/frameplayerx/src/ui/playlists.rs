@@ -5,6 +5,7 @@ use super::page::{self, Card};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind};
 use super::{Action, View, icons};
+use crate::wording::display_title;
 use egui::RichText;
 use fp_library::{MediaRecord, Playlist, PlaylistId};
 
@@ -141,7 +142,7 @@ fn playlist(ui: &mut egui::Ui, v: &mut View, id: PlaylistId) {
         .unwrap_or_default();
     let reqs: Vec<_> = entries
         .iter()
-        .map(|e| super::library::request(&e.record))
+        .map(|e| crate::playback::OpenRequest::of_record(&e.record))
         .collect();
     let armed = v
         .state
@@ -249,7 +250,7 @@ fn playlist(ui: &mut egui::Ui, v: &mut View, id: PlaylistId) {
                 ui,
                 v.thumbs,
                 thumb.as_deref(),
-                &widgets::display_title(&e.record.title),
+                &display_title(&e.record.title),
                 &facts,
                 false,
                 (i == 0, i + 1 == n),
@@ -297,10 +298,10 @@ pub fn picker(ui: &mut egui::Ui, v: &mut View) {
             .as_deref()
             .and_then(|id| v.services.opener.source(id))
             .map(|s| s.name().to_string());
-        page::header(ui, &widgets::display_title(stem), source.as_deref(), |_| {})
+        page::header(ui, &display_title(stem), source.as_deref(), |_| {})
     } else {
         let subtitle = match picking.reqs.len() {
-            1 => widgets::display_title(&picking.title),
+            1 => display_title(&picking.title),
             n => format!("{}: {}", picking.title, tr!("count-videos", count = n)),
         };
         page::header(ui, tr!("playlists-picker-title"), Some(&subtitle), |_| {})

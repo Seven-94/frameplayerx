@@ -15,6 +15,7 @@ mod i18n;
 mod app;
 mod cli;
 mod crash;
+mod errors;
 mod headless;
 mod headset;
 mod input;
@@ -29,6 +30,7 @@ mod services;
 mod settings;
 mod ui;
 mod whats_new;
+mod wording;
 mod world;
 
 use headless::{preview, seektest};

@@ -26,7 +26,7 @@ impl App {
                 generation,
                 PlexAuthClient::new()
                     .initiate(&client)
-                    .map_err(|e| ui::errors::source(&e)),
+                    .map_err(|e| crate::errors::source(&e)),
             )
         });
     }
@@ -56,7 +56,7 @@ impl App {
                         })
                         .transpose()
                 })
-                .map_err(|e| ui::errors::source(&e));
+                .map_err(|e| crate::errors::source(&e));
             Job::PlexPolled(generation, Box::new(result))
         });
     }
@@ -79,7 +79,7 @@ impl App {
                 Box::new(
                     fp_sources::plex::PlexSource::new(&config)
                         .and_then(|s| s.probe())
-                        .map_err(|e| ui::errors::source(&e)),
+                        .map_err(|e| crate::errors::source(&e)),
                 ),
             )
         });
@@ -244,6 +244,6 @@ fn switch(
         .and_then(|c| api.resources(&c).map(|servers| (c, servers)))
         .map_err(|e| {
             let pin = matches!(e, fp_sources::Error::Auth(_)) && member.protected && !member.own;
-            (ui::errors::source(&e), pin)
+            (crate::errors::source(&e), pin)
         })
 }

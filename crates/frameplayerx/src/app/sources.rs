@@ -214,7 +214,7 @@ impl App {
                     _ if removable && crate::platform::drives::removable_mounts().is_empty() => {
                         tr!("source-no-drives").to_string()
                     }
-                    e => ui::errors::source(&e),
+                    e => crate::errors::source(&e),
                 }
             });
             Job::Listed {
@@ -419,7 +419,7 @@ impl App {
             && let Some(p) = h.view.pages.first()
         {
             let (source, seq) = (h.source.clone(), p.seq);
-            let load = ui::catalog::Load::Front { retry: false };
+            let load = crate::services::catalog::Load::Front { retry: false };
             self.catalog_job(source, seq, load, HEARD);
         }
         let Some(SourceView {
@@ -441,7 +441,7 @@ impl App {
         &mut self,
         source: String,
         seq: u64,
-        load: ui::catalog::Load,
+        load: crate::services::catalog::Load,
         delay: Duration,
     ) {
         let Some(src) = self.services.opener.source(&source) else {
@@ -458,9 +458,8 @@ impl App {
         self.jobs.spawn("catalog", move || {
             std::thread::sleep(delay);
             let result = match src.as_catalog() {
-                Some(mb) => {
-                    ui::catalog::run(mb, &load).map_err(|e| ui::catalog::failure(&load, &e))
-                }
+                Some(mb) => crate::services::catalog::run(mb, &load)
+                    .map_err(|e| crate::services::catalog::failure(&load, &e)),
                 None => Err(tr!("source-not-available").to_string()),
             };
             Job::Catalog {
@@ -537,7 +536,7 @@ impl App {
                     let _ = updates.send(Job::FolderPlayAllLarge(cancel.clone()));
                 },
             )
-            .map_err(|e| ui::errors::source(&e))
+            .map_err(|e| crate::errors::source(&e))
             .map(|scan| {
                 let requests: Vec<_> = scan
                     .videos
@@ -722,12 +721,12 @@ impl App {
                             .items
                             .iter()
                             .filter(|i| i.kind.playable())
-                            .map(|i| ui::catalog::request(&source, i, false))
+                            .map(|i| OpenRequest::of_item(&source, i, false))
                             .collect();
                         let from = from.min(reqs.len().saturating_sub(1));
                         (reqs, from)
                     })
-                    .map_err(|e| ui::errors::source(&e)),
+                    .map_err(|e| crate::errors::source(&e)),
                 None => Err(tr!("source-not-available").to_string()),
             };
             Job::PlayAll(result)
@@ -780,7 +779,7 @@ impl App {
         }
         let c = c.clone();
         self.jobs.spawn("nfs_root_export", move || {
-            let r = fp_sources::nfs::exports_root(&c).map_err(|e| ui::errors::source(&e));
+            let r = fp_sources::nfs::exports_root(&c).map_err(|e| crate::errors::source(&e));
             Job::NfsRootChecked(Box::new(c), r, saved)
         });
         true
@@ -1093,7 +1092,7 @@ impl App {
             };
             match r {
                 Ok(()) => Job::Done,
-                Err(e) => Job::Toast(tr!("server-refused", error = ui::errors::source(&e))),
+                Err(e) => Job::Toast(tr!("server-refused", error = crate::errors::source(&e))),
             }
         });
     }
@@ -1109,7 +1108,7 @@ impl App {
             };
             match feed.set_favorite(&url, on) {
                 Ok(()) => Job::Done,
-                Err(e) => Job::Toast(tr!("server-refused", error = ui::errors::source(&e))),
+                Err(e) => Job::Toast(tr!("server-refused", error = crate::errors::source(&e))),
             }
         });
     }
@@ -1139,7 +1138,7 @@ impl App {
             });
             match given {
                 Ok(()) => Job::Done,
-                Err(e) => Job::Toast(tr!("server-refused", error = ui::errors::source(&e))),
+                Err(e) => Job::Toast(tr!("server-refused", error = crate::errors::source(&e))),
             }
         });
     }
@@ -1171,7 +1170,7 @@ impl App {
             };
             let mut lib = match feed.library() {
                 Ok(lib) => lib,
-                Err(e) => return listed(Err(ui::errors::source(&e)), false),
+                Err(e) => return listed(Err(crate::errors::source(&e)), false),
             };
             let _ = tx.send(listed(Ok(lib.clone()), false));
             let scenes = feed.scan();
@@ -1225,7 +1224,7 @@ impl App {
         self.ui.dlna_searching = true;
         self.jobs.spawn("dlna", || {
             Job::Dlna(
-                fp_sources::discover(Duration::from_secs(3)).map_err(|e| ui::errors::source(&e)),
+                fp_sources::discover(Duration::from_secs(3)).map_err(|e| crate::errors::source(&e)),
             )
         });
     }
@@ -1240,7 +1239,7 @@ impl App {
             Job::QuickConnectInitiated(
                 seq,
                 fp_sources::quick_connect_initiate_url(&addr, insecure_tls)
-                    .map_err(|e| ui::errors::source(&e)),
+                    .map_err(|e| crate::errors::source(&e)),
             )
         });
     }
@@ -1254,7 +1253,7 @@ impl App {
         self.jobs.spawn("quick_connect_poll", move || {
             let addr = fp_sources::urlutil::with_http_scheme(&address);
             let r = fp_sources::quick_connect_poll_url(&addr, &secret, insecure_tls)
-                .map_err(|e| ui::errors::source(&e));
+                .map_err(|e| crate::errors::source(&e));
             Job::QuickConnectPolled(secret, r)
         });
     }
@@ -1268,7 +1267,7 @@ fn scene_details(
     full: bool,
 ) -> Result<fp_sources::SceneInfo, String> {
     let feed = src.as_scene_feed().ok_or(tr!("source-not-scene-feed"))?;
-    feed.scene(url, full).map_err(|e| ui::errors::source(&e))
+    feed.scene(url, full).map_err(|e| crate::errors::source(&e))
 }
 
 /// Where `from` is in what a walk found, when that should become Up next:
