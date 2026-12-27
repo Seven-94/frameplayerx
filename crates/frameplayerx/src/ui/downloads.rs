@@ -95,15 +95,15 @@ fn locked(v: &View, source: &str) -> bool {
 
 /// Where new downloads go, and the room there.
 fn destination(v: &View) -> String {
-    let root = crate::downloads::root_location(v.settings.download_to.as_ref());
+    let root = crate::services::downloads::root_location(v.settings.download_to.as_ref());
     let place = match &v.settings.download_to {
         None => tr!("downloads-to-headset").to_string(),
         Some(c) => tr!("downloads-to-card", card = c.label.as_str()),
     };
-    if crate::downloads::path_of(&root).is_none() {
+    if crate::services::downloads::path_of(&root).is_none() {
         return format!("{place} · {}", tr!("downloads-card-missing"));
     }
-    match crate::downloads::room_at(&root) {
+    match crate::services::downloads::room_at(&root) {
         Some(free) => format!("{place} · {}", tr!("downloads-free", size = fmt_size(free))),
         None => place,
     }
@@ -250,8 +250,8 @@ fn load(v: &View, source: &str) -> Vec<Row> {
         .unwrap_or_default()
         .into_iter()
         .map(|(record, download)| {
-            let kept = download.location_of(crate::downloads::PICTURE);
-            let picture = crate::downloads::path_of(&kept)
+            let kept = download.location_of(crate::services::downloads::PICTURE);
+            let picture = crate::services::downloads::path_of(&kept)
                 .is_some_and(|p| p.is_file())
                 .then_some(kept)
                 .or_else(|| record.picture());
@@ -365,7 +365,7 @@ fn download_row(ui: &mut egui::Ui, v: &mut View, row: &Row) {
     let d = &row.download;
     let (state, failed) = progress_text(v, d);
     let place = place(d);
-    let here = crate::downloads::path_of(&d.video_location()).is_some();
+    let here = crate::services::downloads::path_of(&d.video_location()).is_some();
     widgets::card(ui, |ui| {
         egui::Frame::new()
             .inner_margin(egui::Margin::same(12))
@@ -477,7 +477,7 @@ fn allowed(p: &mut Parts, source_id: &str, location: &str) -> bool {
 }
 
 /// "Downloading 42 %", or "Downloading…" when the size isn't known.
-fn under_way(p: &crate::downloads::Progress) -> String {
+fn under_way(p: &crate::services::downloads::Progress) -> String {
     match p.fraction() {
         Some(f) => {
             let percent = (f * 100.0).floor() as u32;

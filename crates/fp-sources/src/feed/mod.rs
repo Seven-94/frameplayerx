@@ -1149,7 +1149,7 @@ impl Source for FeedSource {
                 "event": code,
                 "time": event.position * 1000.0,
                 "speed": event.speed,
-                "utc": crate::watch::now_ms(),
+                "utc": fp_core::time::now_ms(),
                 "connectionKey": "",
             }))?;
             self.with_token(

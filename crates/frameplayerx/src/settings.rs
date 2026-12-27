@@ -1,7 +1,7 @@
 //! Persistent user settings (`~/.config/frameplayerx/settings.json`).
 //! Source credentials live separately in `sources.json` (mode 0600).
 
-use crate::audio_outputs::AudioOutput;
+use crate::platform::audio_outputs::AudioOutput;
 use fp_core::unread::{self, Unread};
 use fp_core::view::{BackgroundEnvironment, Dialogue, Preset, ViewSettings};
 use fp_haptics::HapticsSettings;
@@ -35,7 +35,7 @@ impl HapticDeviceConfig {
     }
 }
 
-/// Which subtitles a video starts with (see [`crate::subtitles::choose`]).
+/// Which subtitles a video starts with (see [`crate::playback::subtitles::choose`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SubtitleMode {
@@ -301,7 +301,7 @@ pub struct Settings {
     /// Refresh rate, render resolution and foveated rendering.
     pub display: fp_core::display::Display,
     /// Room for server pictures kept on the headset, in MB
-    /// ([`crate::image_cache`]).
+    /// ([`crate::services::image_cache`]).
     pub image_cache_mb: u32,
     /// The card new downloads go to; `None` for the headset.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -325,9 +325,9 @@ pub struct Settings {
     /// The performance overlay (Settings › General › Diagnostics).
     pub perf_overlay: bool,
     /// What the controller buttons and thumbsticks do.
-    pub controls: crate::bindings::Bindings,
+    pub controls: crate::input::bindings::Bindings,
     /// Mouse preferences and custom keyboard/mouse bindings.
-    pub keyboard_mouse: crate::km_bindings::KeyboardMouseSettings,
+    pub keyboard_mouse: crate::input::km_bindings::KeyboardMouseSettings,
     /// Where the library and adjust panels were moved to: yaw and pitch in
     /// degrees from their usual places (left and up positive).
     pub panel_offsets: PanelOffsets,
@@ -556,8 +556,8 @@ impl Default for Settings {
             loop_playlist: false,
             remaining_time: false,
             perf_overlay: false,
-            controls: crate::bindings::Bindings::default(),
-            keyboard_mouse: crate::km_bindings::KeyboardMouseSettings::default(),
+            controls: crate::input::bindings::Bindings::default(),
+            keyboard_mouse: crate::input::km_bindings::KeyboardMouseSettings::default(),
             panel_offsets: PanelOffsets::default(),
             browse_sort: fp_sources::EntrySort::default(),
             list_view: false,
@@ -892,8 +892,8 @@ impl Settings {
                         .hands_free_hold_secs
                         .clamp(*HANDS_FREE_HOLD_SECS.start(), *HANDS_FREE_HOLD_SECS.end());
                     s.keyboard_mouse.pointer_speed = s.keyboard_mouse.pointer_speed.clamp(
-                        *crate::km_bindings::POINTER_SPEED_RANGE.start(),
-                        *crate::km_bindings::POINTER_SPEED_RANGE.end(),
+                        *crate::input::km_bindings::POINTER_SPEED_RANGE.start(),
+                        *crate::input::km_bindings::POINTER_SPEED_RANGE.end(),
                     );
                     s.room_dim = s.room_dim.clamp(0.0, 1.0);
                     s.house_lights.playing = s.house_lights.playing.clamp(0.0, 1.0);
@@ -911,9 +911,9 @@ impl Settings {
                     // Saved before height existed: the right grip's up / down
                     // was free then, so it gets the new default.
                     if saved_without("default_view", "height")
-                        && s.controls.right.grip_y == crate::bindings::AxisAction::Nothing
+                        && s.controls.right.grip_y == crate::input::bindings::AxisAction::Nothing
                     {
-                        s.controls.right.grip_y = crate::bindings::AxisAction::Height;
+                        s.controls.right.grip_y = crate::input::bindings::AxisAction::Height;
                     }
                     // Saved before the control bar, the Adjust panel and the
                     // overlay started lower (and panels could be raised): one
@@ -957,7 +957,6 @@ impl Settings {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension("json.tmp");
         let json = if self.unread.is_empty() {
             serde_json::to_string_pretty(self)
         } else {
@@ -967,8 +966,7 @@ impl Settings {
             })
         }
         .map_err(std::io::Error::other)?;
-        std::fs::write(&tmp, json)?;
-        std::fs::rename(&tmp, path)
+        fp_core::files::write_atomic(path, json.as_bytes())
     }
 }
 
@@ -1083,7 +1081,7 @@ mod tests {
 
     #[test]
     fn a_newer_versions_settings_survive_an_older_one() {
-        use crate::bindings::AxisAction;
+        use crate::input::bindings::AxisAction;
         let dir = std::env::temp_dir().join(format!("fp-newer-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.json");
@@ -1123,7 +1121,7 @@ mod tests {
 
     #[test]
     fn stepping_frames_and_a_chosen_nothing_survive_every_start() {
-        use crate::bindings::AxisAction;
+        use crate::input::bindings::AxisAction;
 
         let dir = std::env::temp_dir().join(format!("fp-frames-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1429,10 +1427,10 @@ mod tests {
         let old =
             r#"{"default_view": {"zoom": 1.0}, "controls": {"right": {"grip_y": "nothing"}}}"#;
         std::fs::write(&path, old).unwrap();
-        let height = crate::bindings::AxisAction::Height;
+        let height = crate::input::bindings::AxisAction::Height;
         assert_eq!(Settings::load(&path).controls.right.grip_y, height);
         let mut s = Settings::default();
-        s.controls.right.grip_y = crate::bindings::AxisAction::Nothing;
+        s.controls.right.grip_y = crate::input::bindings::AxisAction::Nothing;
         s.save(&path).unwrap();
         assert_eq!(Settings::load(&path), s);
         std::fs::write(&path, "garbage").unwrap();

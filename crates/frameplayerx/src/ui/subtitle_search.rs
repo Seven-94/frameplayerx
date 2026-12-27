@@ -556,7 +556,7 @@ fn account_form(ui: &mut egui::Ui, account: &mut Account, dispatch: &mut impl Fn
 }
 
 fn quota_text(quota: &Quota) -> String {
-    let now = fp_sources::timeutil::system_time_to_unix(std::time::SystemTime::now());
+    let now = fp_core::time::unix_now();
     let reset = quota
         .reset_time_utc
         .as_deref()

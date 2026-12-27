@@ -3,6 +3,7 @@
 //! nothing of one profile's lives on in another's.
 
 use super::*;
+use crate::Error;
 use crate::profiles::{self, Profile};
 use ui::profiles::{PictureChoice, ProfileForm};
 
@@ -18,7 +19,7 @@ pub struct Handover {
     /// The phone remote, script players' API and casting, with why they
     /// couldn't start.
     pub(super) remote: (Option<fp_remote::RemoteHub>, Option<String>),
-    evdev: Option<crate::evdev::EvdevReader>,
+    evdev: Option<crate::input::evdev::EvdevReader>,
     about: Vec<(String, String)>,
     /// Casts that came while "Who's watching?" showed, and the question
     /// about a new device that wasn't answered.
@@ -42,6 +43,81 @@ struct Updates {
     check: u64,
     start_check: Option<u64>,
     notice: Option<String>,
+}
+
+/// The open profile's app with its `library`, going on from `handover` when
+/// another came before it.
+pub fn make_app(
+    settings: Settings,
+    library: fp_library::Result<Library>,
+    handover: Option<Handover>,
+) -> Result<App, Error> {
+    match library {
+        Ok(library) => Ok(match handover {
+            Some(h) => App::handed(settings, library, h),
+            None => App::new(settings, library),
+        }),
+        Err(e @ fp_library::Error::TooNew { .. }) => {
+            log::warn!("{e}");
+            Ok(App::outdated(settings, handover)?)
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The first app: "Who's watching?" once there are two profiles or more, or
+/// the only one has a PIN, else that one's.
+pub fn first_app(settings: Settings) -> Result<App, Error> {
+    let profiles = profiles::list();
+    if profiles.len() > 1 || profiles.iter().any(|p| p.pin.is_some()) {
+        return Ok(App::who_is_watching(settings, None)?);
+    }
+    let returning = Library::exists_in(&fp_core::dirs::own_data_dir());
+    let mut app = make_app(settings, Library::open_default(), None)?;
+    app.offer_whats_new(returning);
+    Ok(app)
+}
+
+/// The app for `change`, after `app`, which shuts down: what is the
+/// headset's goes on, nothing of the profile that was open.
+pub fn next_app(
+    mut app: App,
+    renderer: &mut Renderer,
+    change: ProfileChange,
+) -> Result<App, Error> {
+    renderer.wait_idle();
+    app.release_panels(renderer);
+    let handover = Some(app.hand_over());
+    app.leave();
+    let who = |handover| {
+        fp_core::dirs::set_profile(None);
+        App::who_is_watching(Settings::load(&Settings::headset_path()), handover)
+    };
+    Ok(match change {
+        ProfileChange::Who => {
+            log::info!("who's watching");
+            who(handover)?
+        }
+        ProfileChange::Open(p) => {
+            profiles::open(&p);
+            log::info!("opening a profile");
+            let returning = Library::exists_in(&fp_core::dirs::own_data_dir());
+            match Library::open_default() {
+                // The others may still open.
+                Err(e) if !matches!(e, fp_library::Error::TooNew { .. }) => {
+                    log::error!("the profile's library: {e}");
+                    let mut app = who(handover)?;
+                    app.profile_unopened(&p, &e);
+                    app
+                }
+                library => {
+                    let mut app = make_app(Settings::load_open(), library, handover)?;
+                    app.offer_whats_new(returning);
+                    app
+                }
+            }
+        }
+    })
 }
 
 impl App {

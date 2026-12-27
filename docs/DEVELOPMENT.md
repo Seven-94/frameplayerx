@@ -88,9 +88,9 @@ tools/package-windows.sh                  # the setup program and the zip, into 
 ```
 
 `frame-probe` only runs on a Frame. What only the PC version does is in
-`crates/frameplayerx/src/pc/`, with each system's part in `win/` and `linux/`,
-`fp-media`'s `gpu.rs`, `vulkan.rs` and, for Windows, `d3d11.rs` (hardware
-decoding) and `audio/wasapi.rs` (sound).
+`crates/frameplayerx/src/platform/pc/`, with each system's part beside it in
+`win/` and `linux/`, `fp-media`'s `gpu.rs`, `vulkan.rs` and, for Windows,
+`d3d11.rs` (hardware decoding) and `audio/wasapi.rs` (sound).
 
 - **Decoding with Vulkan**: H.264, HEVC and AV1 on NVIDIA GPUs, and on Linux on
   AMD's as well. FFmpeg decodes on the renderer's own device, and the scene
@@ -281,7 +281,7 @@ tab lists every key.
 `--preview` needs no OpenXR runtime at all. It renders offscreen with a
 simulated head and right controller, driven by a script, and saves
 screenshots. The script commands are listed in
-`crates/frameplayerx/src/preview.rs`.
+`crates/frameplayerx/src/headless/preview.rs`.
 
 ```bash
 cat > /tmp/demo.fps <<'X'
@@ -417,6 +417,26 @@ medians.
 
 ## The app
 
+### Where its code is
+
+In `crates/frameplayerx/src`, one folder for each part:
+
+| Folder | What's in it |
+|---|---|
+| `headset/` | The loop in the headset: a frame's input in, its pictures out |
+| `headless/` | What runs without a headset: the preview, and tests of decoding and skipping |
+| `app/` | `App`, which owns everything below and carries out each `Action` |
+| `ui/` | The pages and panels, drawn with egui |
+| `input/` | Controllers, hands, gaze, gamepads, keyboards and mice |
+| `playback/` | The open video: its tracks, subtitles, queue and progress |
+| `services/` | What runs as long as the app does: sources, the library's worker, downloads, picture caches |
+| `platform/` | What each system does its own way, with Windows in `win/`, Linux on a PC in `linux/` and both PCs in `pc/` |
+
+Something new goes in the folder for what it is about, and one a system does its
+own way goes in `platform/`, however few lines it is. What several crates need
+goes in `fp-core`, which already has the clock (`time`), writing a file whole
+(`files`) and names in order (`text`).
+
 ### The loop
 
 One loop owns the OpenXR session and the Vulkan device. Each frame it reads the
@@ -433,7 +453,7 @@ through the projection shader, then the panels as quads in the scene.
 
 Every install uses the same data folders, and SteamVR closes the open copy as
 soon as another creates a session. So a copy first takes the lock on
-`running.lock` (`running.rs`). If another holds it, it asks that one through
+`running.lock` (`platform/running.rs`). If another holds it, it asks that one through
 the same file and quits, and the open one says in the headset that it is
 already open. A copy that hasn't answered after 10 seconds is taken to be
 frozen, and the new one starts.
@@ -497,7 +517,7 @@ folders that have one (`profiles.rs`). A picture is one of the icon font's
 
 ### Keyboards, gamepads and typing
 
-- `evdev.rs` reads Bluetooth and USB keyboards, mice, media remotes and
+- `input/evdev.rs` reads Bluetooth and USB keyboards, mice, media remotes and
   gamepads from `/dev/input`, with libxkbcommon for the layout set in Desktop
   Mode. `mouse.rs` and `km_bindings.rs` turn them into the pointer and
   shortcuts.
@@ -509,16 +529,16 @@ folders that have one (`profiles.rs`). A picture is one of the icon font's
   buttons, and Linux's `uinput` can make one for `evdev.rs` to read.
 - The on-screen keyboard (`ui/keyboard.rs`) takes its keys from
   `ui/keyboard_layouts.rs`. A test fails when an interface language has none.
-- Chinese and Japanese go through `app/typing.rs` to `ime.rs`, which runs a
+- Chinese and Japanese go through `app/typing.rs` to `input/ime/`, which runs a
   private IBus around the input methods SteamOS ships: `ibus-pinyin` for Pinyin
   and Zhuyin, `ibus-anthy` for Japanese.
 
 ### Copying and pasting
 
 SteamOS runs two X displays, one for Steam and its browser and one for the apps
-Steam starts, each with a clipboard of its own. `clipboard.rs` takes the newest
-copy of either, and offers what is copied in the app on both. It runs on its
-own thread, as another app may be slow to answer.
+Steam starts, each with a clipboard of its own. `platform/clipboard.rs` takes
+the newest copy of either, and offers what is copied in the app on both. It runs
+on its own thread, as another app may be slow to answer.
 
 ## Video
 
@@ -804,10 +824,10 @@ browses. Capability flags hide what a server doesn't have.
 
 Servers that keep watch state implement `Source::watch_session` and
 `Source::report_watch` (`fp-sources/src/watch.rs`). The open video's `Watch`
-(`frameplayerx/src/watch.rs`) turns playback into events: start, pause, resume,
-seek, speed, a tick every 10 s, and stop. One thread sends them in order, and
-quitting waits up to 3 s for it. A server's resume point (`Entry::resume`) wins
-over the database's.
+(`frameplayerx/src/playback/watch.rs`) turns playback into events: start, pause,
+resume, seek, speed, a tick every 10 s, and stop. One thread sends them in
+order, and quitting waits up to 3 s for it. A server's resume point
+(`Entry::resume`) wins over the database's.
 
 ### Reading ahead
 
@@ -853,7 +873,7 @@ absorbs the earlier one (`fp-library/src/follow.rs`).
 - The earlier file has to be gone. Only a source answering "not found" counts,
   never one that is offline, a card that is out or a folder that isn't mounted.
 - Scans do this for libraries on the headset and its cards. Elsewhere it
-  happens when a video opens (`frameplayerx/src/follow.rs`).
+  happens when a video opens (`frameplayerx/src/services/follow.rs`).
 - Jellyfin and Emby give a replaced or renamed file a new item ID. Plex keeps
   the item.
 

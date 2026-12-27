@@ -67,7 +67,7 @@ impl App {
                 && playback.transcoding.is_none()
                 && !playback.one_reader
             {
-                playback.trickplay = Some(crate::trickplay::Preview::live(
+                playback.trickplay = Some(playback::trickplay::Preview::live(
                     self.services.opener.clone(),
                     playback.request.opened_through(),
                     playback.request.location.clone(),
@@ -75,8 +75,9 @@ impl App {
                 ));
             }
             if let Some(preview) = playback.trickplay.as_mut() {
-                let crop =
-                    crate::prober::crop(fp_library::ThumbnailCrop::for_format(&playback.format));
+                let crop = crate::services::prober::crop(fp_library::ThumbnailCrop::for_format(
+                    &playback.format,
+                ));
                 ready = preview.update(
                     hover.as_ref().map(|hover| hover.time),
                     playback.player.duration(),

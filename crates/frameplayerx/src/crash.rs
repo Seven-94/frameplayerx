@@ -264,7 +264,7 @@ impl Diagnostics {
 /// The PC's system, for the report.
 #[cfg(windows)]
 pub fn system() -> String {
-    format!("System: {}", crate::win::system::describe())
+    format!("System: {}", crate::platform::win::system::describe())
 }
 
 /// The headset's system, for the report.
@@ -731,7 +731,7 @@ mod tests {
     #[test]
     fn the_sound_output_picked_is_hidden() {
         let settings = crate::settings::Settings {
-            audio_output: Some(crate::audio_outputs::AudioOutput {
+            audio_output: Some(crate::platform::audio_outputs::AudioOutput {
                 name: "bluez_output.00:11:22:33:44:55".into(),
                 description: "Alice's Headphones".into(),
             }),

@@ -14,7 +14,7 @@ use ring::signature::Ed25519KeyPair;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fmt;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 const ACCOUNT_API: &str = "https://clients.plex.tv/api/v2";
 const LINK_API: &str = "https://plex.tv/api/v2";
@@ -684,8 +684,6 @@ fn token_expiry(token: &str) -> Option<u64> {
         .as_u64()
 }
 
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+pub(super) fn now() -> u64 {
+    fp_core::time::unix_now() as u64
 }

@@ -13,11 +13,12 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_ite
 use crate::error::{Error, Result};
 use crate::record::{
     HistoryEntry, MEDIA_COLUMNS, Marker, MarkerId, MediaId, MediaRecord, PickedTracks, SessionId,
-    TagCount, effective_columns, evidence_str, file_name_of, media_from_row, now, stem_of,
+    TagCount, effective_columns, evidence_str, file_name_of, media_from_row, stem_of,
 };
 use crate::schema;
 use crate::worker::ThumbnailCrop;
 use fp_core::sync::{lock, read, write};
+use fp_core::time::unix_now;
 
 /// Fraction of the duration after which a playback counts as a full watch
 /// and the video drops out of "continue watching".
@@ -651,7 +652,7 @@ pub(crate) fn upsert_conn(conn: &Connection, u: &MediaUpsert) -> Result<UpsertOu
             scripts,
             subtitles,
             u.thumbnail_url,
-            now(),
+            unix_now(),
             u.description,
         ])?;
         let id = MediaId(conn.last_insert_rowid());
@@ -1329,7 +1330,7 @@ impl Library {
     /// `last_played`. Report progress with [`Library::update_playback`].
     pub fn start_playback(&self, id: MediaId) -> Result<SessionId> {
         self.in_tx(|c| {
-            let t = now();
+            let t = unix_now();
             let n = c.execute(
                 "UPDATE media SET last_played = ?2 WHERE id = ?1",
                 params![id.0, t],
@@ -1373,7 +1374,7 @@ impl Library {
                 finished || duration.is_some_and(|d| d > 0.0 && position >= d * WATCHED_FRACTION);
             let counted_now = watched && !completed;
             let resume = if watched { 0.0 } else { position };
-            let t = now();
+            let t = unix_now();
             c.execute(
                 "UPDATE media SET resume_position = ?2, last_played = ?3,
                      play_count = play_count + ?4 WHERE id = ?1",

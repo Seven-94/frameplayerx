@@ -68,7 +68,7 @@ pub use catalog::{
 pub use config::{
     CardRef, Credentials, DlnaConfig, FeedConfig, HttpConfig, LibraryConfig, LocalConfig,
     MediaBrowserConfig, NfsConfig, PlexConfig, SftpConfig, SmbConfig, SourceConfig, SourceKind,
-    default_config_path, load_configs, save_configs, write_private,
+    default_config_path, load_configs, save_configs,
 };
 pub use dlna::{DlnaDevice, DlnaSource, SsdpResponse, discover};
 pub use error::{Error, Result};
@@ -91,6 +91,7 @@ pub use watch::{PlaybackTrack, WatchEvent, WatchKind, WatchSession};
 pub use webdav::WebDavSource;
 
 use fp_core::source::{ByteSource, Entry, EntryKind, is_video_name};
+use fp_core::text::natural_cmp;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -495,7 +496,8 @@ pub fn sort_entries_by(entries: &mut [Entry], sort: EntrySort) {
         };
         da.cmp(&db)
             .then(by)
-            .then_with(|| urlutil::natural_cmp(&a.name, &b.name))
+            .then_with(|| natural_cmp(&a.name, &b.name))
+            .then_with(|| a.name.cmp(&b.name))
     });
 }
 

@@ -83,13 +83,13 @@ pub fn library_page(
         fp_sources::SourceConfig::Library(l) => Some(l),
         _ => None,
     };
-    let present = folder.is_none_or(crate::libraries::present);
+    let present = folder.is_none_or(crate::services::libraries::present);
     let card = folder
         .and_then(|l| l.card.as_ref())
         .map_or("", |c| c.label.as_str())
         .to_string();
     let address = match folder {
-        Some(l) => crate::libraries::display_location(&l.root()),
+        Some(l) => crate::services::libraries::display_location(&l.root()),
         None => cfg.address(),
     };
     let share = folder.is_none();
@@ -194,7 +194,7 @@ pub fn library_page(
 
 /// The places to browse: the home folder and the removable drives.
 fn roots(ui: &mut egui::Ui, v: &mut View, l: &mut LocalView) {
-    let mounts = crate::drives::removable_mounts();
+    let mounts = crate::platform::drives::removable_mounts();
     let drives = if mounts.is_empty() {
         tr!("local-no-drives").to_string()
     } else {

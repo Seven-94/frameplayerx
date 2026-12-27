@@ -5,7 +5,7 @@ use super::icons;
 use super::theme::{self, Weight};
 use super::thumbs::{Thumbs, paint_cover_rounded, paint_cover_tinted};
 use super::widgets::{self, ListArea, Tip};
-use crate::card_clip::SceneRef;
+use crate::services::card_clip::SceneRef;
 use egui::{Align, Align2, Color32, Layout, RichText, Sense, Vec2};
 use fp_core::letters::LETTERS;
 

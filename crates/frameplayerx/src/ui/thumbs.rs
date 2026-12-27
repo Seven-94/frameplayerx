@@ -2,9 +2,9 @@
 //! context, kept in a small LRU. Server pictures come through the
 //! [`ImageCache`].
 
-use crate::card_clip::CardClips;
-use crate::image_cache::ImageCache;
 use crate::services::Opener;
+use crate::services::card_clip::CardClips;
+use crate::services::image_cache::ImageCache;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use egui::{ColorImage, TextureHandle, TextureOptions};
 use std::collections::{HashMap, HashSet, VecDeque};

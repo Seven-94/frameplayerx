@@ -1,7 +1,7 @@
 //! Controller commands that are not pointing at a panel.
 
 use super::*;
-use crate::controls::{Cmd, Context};
+use crate::input::controls::{Cmd, Context};
 use crate::playback::NextAudio;
 
 impl App {
@@ -52,14 +52,14 @@ impl App {
     pub(super) fn keyboard_and_mouse(
         &mut self,
         input: &FrameInput,
-        events: &[crate::evdev::KmEvent],
-        mut cmds: Vec<crate::mouse::KmCmd>,
+        events: &[crate::input::evdev::KmEvent],
+        mut cmds: Vec<crate::input::mouse::KmCmd>,
         over_ui: bool,
         raw_wheel_dy: f32,
         buzz: &mut Vec<(usize, f32, i64)>,
     ) {
-        use crate::evdev::KmEvent;
-        use crate::km_bindings::{InputBind, KeyCode, Modifiers};
+        use crate::input::evdev::KmEvent;
+        use crate::input::km_bindings::{InputBind, KeyCode, Modifiers};
 
         let on_km_settings = self.panels[MAIN].visible
             && self.ui.screen == Screen::Settings
@@ -200,13 +200,13 @@ impl App {
 
     fn run_km_cmd(
         &mut self,
-        cmd: crate::mouse::KmCmd,
+        cmd: crate::input::mouse::KmCmd,
         input: &FrameInput,
         buzz: &mut Vec<(usize, f32, i64)>,
     ) {
         match cmd {
-            crate::mouse::KmCmd::Control(c) => self.run_cmd(c, input, buzz),
-            crate::mouse::KmCmd::Scroll(points) => {
+            crate::input::mouse::KmCmd::Control(c) => self.run_cmd(c, input, buzz),
+            crate::input::mouse::KmCmd::Scroll(points) => {
                 if let Some(i) = self.pointer.hovered() {
                     let pointable =
                         frame::pointable(&mut self.panels, &mut self.perf, &mut self.scroll_strips);
@@ -520,7 +520,7 @@ impl App {
             Cmd::MoveTo { yaw, from, to } => {
                 if let (Some(p), Some((y0, h0))) = (&mut self.playback, self.move_start) {
                     p.settings.yaw = y0 + yaw;
-                    let up = crate::controls::rise(p.settings.screen_distance, from, to);
+                    let up = crate::input::controls::rise(p.settings.screen_distance, from, to);
                     p.settings.screen_height =
                         (h0 + up).clamp(-SCREEN_HEIGHT_MAX, SCREEN_HEIGHT_MAX);
                     p.settings_dirty = true;
@@ -531,7 +531,8 @@ impl App {
                     && self.screen_movable()
                     && let Some(p) = &mut self.playback
                 {
-                    let d = crate::controls::pushed(p.settings.screen_distance, stick, input.dt);
+                    let d =
+                        crate::input::controls::pushed(p.settings.screen_distance, stick, input.dt);
                     p.settings.screen_distance = d.clamp(1.0, 20.0);
                     p.settings_dirty = true;
                 }
@@ -704,7 +705,7 @@ impl App {
         }
     }
 
-    /// Subtitles off, or back on (see [`crate::subtitles::toggled`]), as a
+    /// Subtitles off, or back on (see [`crate::playback::subtitles::toggled`]), as a
     /// pick kept with the video.
     fn toggle_subtitles(&mut self) {
         let Some(p) = &mut self.playback else { return };
@@ -713,7 +714,7 @@ impl App {
             self.ui.toast(tr!("toast-no-subtitles"));
             return;
         };
-        if showing != crate::subtitles::Pick::Off {
+        if showing != playback::subtitles::Pick::Off {
             p.last_subtitles = Some(showing);
         }
         self.apply(Action::SelectSubtitles(pick));
@@ -822,8 +823,8 @@ fn scrub_speed(push: f32, duration: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::evdev::KmEvent;
-    use crate::km_bindings::{InputBind, KeyAction, KeyCode, Modifiers};
+    use crate::input::evdev::KmEvent;
+    use crate::input::km_bindings::{InputBind, KeyAction, KeyCode, Modifiers};
 
     #[test]
     fn stars_go_round_from_none_to_five() {

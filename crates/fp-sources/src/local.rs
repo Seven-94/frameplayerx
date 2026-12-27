@@ -7,9 +7,9 @@
 
 use crate::config::{LibraryConfig, LocalConfig, SourceKind};
 use crate::error::{Error, Result};
-use crate::timeutil::system_time_to_unix;
 use crate::{Source, dir_entry, file_entry, sort_entries};
 use fp_core::source::{ByteSource, Entry, FileSource};
+use fp_core::time::unix_seconds;
 use fp_core::{local, volume};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -201,7 +201,7 @@ fn list_in(volumes: &[volume::Volume], folder: &str) -> Result<Vec<Entry>> {
         else {
             continue;
         };
-        let modified = meta.modified().ok().map(system_time_to_unix);
+        let modified = meta.modified().ok().map(unix_seconds);
         if meta.is_dir() {
             out.push(dir_entry(name, location, modified));
         } else if meta.is_file() {

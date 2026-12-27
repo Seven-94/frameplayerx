@@ -260,7 +260,7 @@ fn nav(ui: &mut egui::Ui, v: &mut View) {
             })
             .sum();
         let clock = ui.painter().layout_no_wrap(
-            crate::clock::time_at(crate::clock::unix_now()),
+            crate::platform::clock::time_at(fp_core::time::unix_now()),
             theme::font(Weight::SemiBold, 16.0),
             theme::TEXT_2,
         );
@@ -700,7 +700,7 @@ pub fn grid_page(
         if picked || again {
             if g.sort == Sort::Random {
                 // A new shuffle each time it is picked.
-                g.base.random_seed = fp_core::playback::now_ms() as u64;
+                g.base.random_seed = fp_core::time::now_ms();
             }
             changed = true;
         }
@@ -917,7 +917,7 @@ fn details(ui: &mut egui::Ui, v: &mut View, id: fp_library::MediaId) {
                 .opener
                 .source(&r.source_id)
                 .and_then(|s| s.display_location(Some(&r.location)))
-                .unwrap_or_else(|| crate::libraries::display_location(&r.location));
+                .unwrap_or_else(|| crate::services::libraries::display_location(&r.location));
             widgets::rows(ui, |rows| {
                 rows.row(tr!("adjust-format"), Some(&format), |ui| {
                     if widgets::button(

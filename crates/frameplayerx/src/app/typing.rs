@@ -3,9 +3,9 @@
 
 use super::frame::{escape, key};
 use super::{App, KEYBOARD};
-use crate::evdev::us_qwerty_text;
-use crate::ime::{Ime, Input, Method, Output};
-use crate::km_bindings::{InputBind, KeyCode, Modifiers};
+use crate::input::evdev::us_qwerty_text;
+use crate::input::ime::{Ime, Input, Method, Output};
+use crate::input::km_bindings::{InputBind, KeyCode, Modifiers};
 use crate::ui::keyboard::{self, Press, STRIP};
 use crate::ui::keyboard_layouts::Layout;
 use egui::{Event, Key};

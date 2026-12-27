@@ -2,8 +2,8 @@
 //! draws.
 
 use super::*;
-use crate::skips::Offer;
-use crate::styled_subtitles::StyledSubtitles;
+use crate::playback::skips::Offer;
+use crate::playback::styled_subtitles::StyledSubtitles;
 use fp_media::ass::Drawn;
 use fp_media::audio::surround;
 use fp_render::SubtitleOverlay;
@@ -145,7 +145,7 @@ impl App {
         dt: f32,
         buzz: &mut Vec<(usize, f32, i64)>,
     ) {
-        use crate::controls::{GRIP, GRIP_HOLD, angles, pushed, rise, tilting, wrap};
+        use crate::input::controls::{GRIP, TILT, angles, pushed, rise, wrap};
         // The adjust panel sits beside the control bar, turned with the
         // picture; the library panel and the overlay are placed in the room.
         let room = anchor.to_scale_rotation_translation().1;
@@ -194,7 +194,7 @@ impl App {
             return;
         };
         let h = &hands[d.hand];
-        if h.squeeze <= GRIP * GRIP_HOLD {
+        if !GRIP.lasts(h.squeeze) {
             self.panel_drag = None;
             self.settings.panel_offsets = self.offsets;
             return;
@@ -202,7 +202,7 @@ impl App {
         let slot = further_slot(d.panel).unwrap_or(0);
         if let Some((_, rot)) = h.aim {
             let (y, p) = angles(rot, frame_of(d.panel));
-            let tilts = tilting(d.tilts, h.trigger);
+            let tilts = TILT.holds(d.tilts, h.trigger);
             if tilts != d.tilts {
                 // The other way of moving, from where it is now.
                 d = panel_drag(&self.offsets, d.panel, d.hand, (y, p), tilts, h);
@@ -290,7 +290,7 @@ impl App {
         dt: f32,
         buzz: &mut Vec<(usize, f32, i64)>,
     ) -> Option<usize> {
-        use crate::controls::{GRIP, GRIP_HOLD, Steady, angles, pushed, wrap};
+        use crate::input::controls::{GRIP, Steady, angles, pushed, wrap};
         let room = anchor.to_scale_rotation_translation().1;
         let geometry = self
             .screen_geometry(anchor)
@@ -350,7 +350,7 @@ impl App {
         };
         self.corner_hover = None;
         let h = &hands[r.hand];
-        if h.squeeze <= GRIP * GRIP_HOLD || geometry.is_none() {
+        if !GRIP.lasts(h.squeeze) || geometry.is_none() {
             self.screen_resize = None;
             return grip;
         }
@@ -426,7 +426,7 @@ impl App {
         for hand in input.hands.iter_mut().filter(|h| h.tracked) {
             hand.squeeze = 0.0;
         }
-        crate::controls::pull_triggers(&mut input.hands, &self.settings.controls);
+        crate::input::controls::pull_triggers(&mut input.hands, &self.settings.controls);
         let mut km_events = Vec::new();
         if let Some(reader) = &mut self.evdev {
             km_events = reader.poll(!input.unfocused);
@@ -569,7 +569,7 @@ impl App {
         self.poll_jobs();
         if Instant::now() >= self.battery_due {
             self.battery_due = Instant::now() + BATTERY_EVERY;
-            let battery = crate::battery::read();
+            let battery = crate::platform::battery::read();
             if battery != self.battery {
                 self.battery = battery;
                 self.panels[MAIN].request_repaint();
@@ -1059,8 +1059,8 @@ impl App {
         input: &FrameInput,
         anchor: Mat4,
         head: Option<(Vec3, Quat)>,
-        mouse_frame: crate::mouse::MouseFrame,
-        km_events: &[crate::evdev::KmEvent],
+        mouse_frame: crate::input::mouse::MouseFrame,
+        km_events: &[crate::input::evdev::KmEvent],
         buzz: &mut Vec<(usize, f32, i64)>,
     ) -> Option<(usize, egui::Pos2)> {
         self.pointer.rays_shown = self.any_ui();
@@ -1671,7 +1671,7 @@ impl App {
         let pixel_aspect = video.map_or(1.0, |v| v.pixel_aspect as f32);
         let stereo = video
             .filter(|_| pictures)
-            .and_then(|v| crate::subtitles::StereoSubs::of(v, &p.format, s));
+            .and_then(|v| playback::subtitles::StereoSubs::of(v, &p.format, s));
         self.subs_split = stereo.is_some();
         let colour = s
             .subtitle_colour
@@ -1816,7 +1816,7 @@ fn eye_picture(
     pixel_aspect: f64,
     rotation: u32,
 ) -> ((u32, u32), (u32, u32)) {
-    let eyes = crate::subtitles::StereoSubs {
+    let eyes = playback::subtitles::StereoSubs {
         layout: stereo,
         canvas: size,
         swap_eyes: false,
@@ -2019,7 +2019,7 @@ fn panel_drag(
         start,
         from: *turn_of(&mut offsets, panel),
         raised: further_slot(panel).map_or(0.0, |i| offsets.raised[i]),
-        steady: crate::controls::Steady::start(if tilts { h.trigger } else { h.squeeze }),
+        steady: crate::input::controls::Steady::start(if tilts { h.trigger } else { h.squeeze }),
     }
 }
 
@@ -2389,7 +2389,7 @@ mod tests {
         hold(&mut app, &hands, None);
         let plane = LIBRARY_DISTANCE * BELOW_DEG.to_radians().cos();
         let up = app.offsets.raised[0];
-        let want = crate::controls::rise(plane, -7.0, 3.0);
+        let want = crate::input::controls::rise(plane, -7.0, 3.0);
         assert!((up - want).abs() < 1e-3, "{up} {want}");
         assert_eq!(app.offsets.main[1], 0.0, "upright");
         // With the trigger, it tilts from there instead.

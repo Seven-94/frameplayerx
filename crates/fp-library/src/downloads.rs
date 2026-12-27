@@ -6,11 +6,12 @@
 use std::collections::HashSet;
 
 use fp_core::source::SubtitleFile;
+use fp_core::time::unix_now;
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::library::{affected, hidden_sql};
-use crate::record::{json_col, now};
+use crate::record::json_col;
 use crate::{Library, MediaId, MediaRecord, Result};
 
 const COLUMNS: &str = "d.media_id, d.folder, d.file, d.size, d.received, d.state, d.error,
@@ -191,7 +192,7 @@ impl Library {
                 "INSERT INTO downloads (media_id, folder, file, size, added_at)
                  VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT (media_id) DO NOTHING",
-                params![id.0, folder, file, size.map(i64_of), now()],
+                params![id.0, folder, file, size.map(i64_of), unix_now()],
             )?;
             get_download(c, id)?.ok_or(crate::Error::MediaNotFound(id))
         })
@@ -326,7 +327,7 @@ impl Library {
                 "UPDATE downloads SET state = 'done', error = NULL, size = ?2, received = ?2,
                         finished_at = ?3
                  WHERE media_id = ?1",
-                params![id.0, i64_of(size), now()],
+                params![id.0, i64_of(size), unix_now()],
             )?;
             affected(n, id)
         })

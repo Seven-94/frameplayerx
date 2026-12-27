@@ -3,6 +3,7 @@
 
 use std::cmp::Ordering;
 
+use fp_core::text::natural_cmp;
 use rusqlite::Connection;
 use rusqlite::types::Value;
 use serde::{Deserialize, Serialize};
@@ -297,46 +298,6 @@ fn splitmix64(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-/// Case-insensitive comparison where runs of digits compare by value.
-pub(crate) fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let a = a.to_lowercase();
-    let b = b.to_lowercase();
-    let mut ai = a.chars().peekable();
-    let mut bi = b.chars().peekable();
-    loop {
-        match (ai.peek().copied(), bi.peek().copied()) {
-            (None, None) => return Ordering::Equal,
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
-                let mut na = String::new();
-                while let Some(c) = ai.peek().copied().filter(char::is_ascii_digit) {
-                    na.push(c);
-                    ai.next();
-                }
-                let mut nb = String::new();
-                while let Some(c) = bi.peek().copied().filter(char::is_ascii_digit) {
-                    nb.push(c);
-                    bi.next();
-                }
-                let ta = na.trim_start_matches('0');
-                let tb = nb.trim_start_matches('0');
-                let ord = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb));
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-            }
-            (Some(x), Some(y)) => {
-                if x != y {
-                    return x.cmp(&y);
-                }
-                ai.next();
-                bi.next();
-            }
-        }
-    }
-}
-
 /// Compares optional keys with `None` last whatever the direction.
 fn cmp_opt<T: PartialOrd>(a: Option<T>, b: Option<T>, dir: SortDirection) -> Ordering {
     match (a, b) {
@@ -511,14 +472,6 @@ mod tests {
         q.direction = None;
         q.text = "bay".into();
         assert_eq!(lib.letter_start(&q, 'T').unwrap(), 1);
-    }
-
-    #[test]
-    fn natural_ordering() {
-        assert_eq!(natural_cmp("Ep 2", "ep 10"), Ordering::Less);
-        assert_eq!(natural_cmp("a010", "a10"), Ordering::Equal);
-        assert_eq!(natural_cmp("B", "a"), Ordering::Greater);
-        assert_eq!(natural_cmp("x", "x1"), Ordering::Less);
     }
 
     #[test]

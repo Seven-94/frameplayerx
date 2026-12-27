@@ -4,8 +4,8 @@
 
 use super::App;
 use crate::playback::Playback;
+use crate::playback::subtitles::Pick;
 use crate::services::Services;
-use crate::subtitles::Pick;
 use fp_core::SubtitleTrack;
 use fp_remote::{RemoteAudio, RemoteDetails, RemoteMarker, RemoteSubtitles};
 use std::path::PathBuf;
@@ -92,7 +92,7 @@ pub(crate) fn tracks(p: &Playback, language: &str) -> (Vec<RemoteAudio>, Vec<Rem
             selected: pick == showing,
         })
     };
-    let rows = crate::subtitles::rows(language, info, &p.subtitle_files);
+    let rows = crate::playback::subtitles::rows(language, info, &p.subtitle_files);
     if p.server_tracks() {
         let of = |subtitles: bool| {
             p.source_tracks
@@ -121,7 +121,7 @@ pub(crate) fn tracks(p: &Playback, language: &str) -> (Vec<RemoteAudio>, Vec<Rem
     let audio = info
         .audio_streams()
         .map(|s| {
-            let (label, detail) = crate::subtitles::audio_label(info, s);
+            let (label, detail) = crate::playback::subtitles::audio_label(info, s);
             RemoteAudio {
                 stream: s.index,
                 label,

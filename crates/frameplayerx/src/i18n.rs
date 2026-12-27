@@ -193,7 +193,7 @@ pub fn system_language() -> Option<&'static str> {
 
 #[cfg(windows)]
 fn read_system_language() -> Option<String> {
-    use crate::win::registry;
+    use crate::platform::win::registry;
     use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
 
     let steam = registry::text(

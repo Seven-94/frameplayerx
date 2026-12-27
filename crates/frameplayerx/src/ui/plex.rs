@@ -566,7 +566,7 @@ fn replacement_id(f: &mut SourceForm, current: String) -> String {
         && old.access_token != f.plex.token.trim()
     {
         f.editing = None;
-        format!("plex-{}", fp_core::playback::now_ms())
+        format!("plex-{}", fp_core::time::now_ms())
     } else {
         current
     }

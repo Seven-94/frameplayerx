@@ -3,8 +3,8 @@
 use super::keyboard_layouts::{Layout, upper};
 use super::theme::{self, Weight};
 use super::{icons, widgets};
-use crate::ime::Composing;
-use crate::km_bindings::{InputBind, KeyCode, Modifiers as KeyMods};
+use crate::input::ime::Composing;
+use crate::input::km_bindings::{InputBind, KeyCode, Modifiers as KeyMods};
 use egui::{Align2, Color32, Event, Key, Modifiers, Pos2, Rect, Sense, Vec2};
 
 /// The "#+=" page: every ASCII symbol (`-` stays on the number row), for
