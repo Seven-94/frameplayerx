@@ -1,6 +1,7 @@
 //! The headset's own battery, from the kernel's power supply class.
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// How full the battery is, and whether it is charging.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -9,9 +10,45 @@ pub struct Battery {
     pub charging: bool,
 }
 
+/// How often it is read: it changes by a percent in minutes.
+const READ_EVERY: Duration = Duration::from_secs(30);
+
+/// The battery as last read.
+pub struct Gauge {
+    pub shows: Option<Battery>,
+    /// When to read it next; none keeps what it shows.
+    due: Option<Instant>,
+}
+
+impl Gauge {
+    pub fn new() -> Gauge {
+        Gauge {
+            shows: read(),
+            due: Some(Instant::now() + READ_EVERY),
+        }
+    }
+
+    /// Reads it when due; whether it shows something else now.
+    pub fn poll(&mut self) -> bool {
+        let now = Instant::now();
+        if self.due.is_none_or(|due| now < due) {
+            return false;
+        }
+        self.due = Some(now + READ_EVERY);
+        let was = std::mem::replace(&mut self.shows, read());
+        was != self.shows
+    }
+
+    /// Shows `battery` from now on, whatever the real one's (the preview).
+    pub fn hold(&mut self, battery: Battery) {
+        self.shows = Some(battery);
+        self.due = None;
+    }
+}
+
 /// The device's battery, if it has one: not a controller's, a mouse's or a
 /// keyboard's, which the kernel marks as a device's.
-pub fn read() -> Option<Battery> {
+fn read() -> Option<Battery> {
     read_in(Path::new("/sys/class/power_supply"))
 }
 

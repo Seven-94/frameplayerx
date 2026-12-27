@@ -1,11 +1,61 @@
-//! Send diagnostics, from Settings › About: the facts and logs are gathered
-//! as the page opens, and sent with what the user writes.
+//! The report of a crash, offered at the next start, and Send diagnostics,
+//! from Settings › About: its facts and logs are gathered as the page opens,
+//! and sent with what the user writes.
 
 use super::{App, Job};
 use crate::playback::Playback;
 use crate::ui;
 
 impl App {
+    /// Offers a crash report when the last run crashed. Reading its log
+    /// and hiding every name in it takes a moment with a big library.
+    pub(super) fn check_last_run(&mut self) {
+        let Some(_) = crate::crash::REPORT_URL else {
+            return;
+        };
+        let old = crate::logger::log_path().with_extension("log.old");
+        let Ok(log) = std::fs::read_to_string(&old) else {
+            return;
+        };
+        let mut private = crate::crash::Private::gather(
+            &self.services.library,
+            &self.services.source_configs,
+            &self.settings,
+        );
+        let open = fp_core::dirs::profile();
+        self.jobs.spawn("crash-report", move || {
+            private.add_other_profiles(open.as_deref());
+            match crate::crash::Report::from_log(&log, &private, &crate::crash::system()) {
+                Some(r) => Job::CrashReport(Box::new(r)),
+                None => Job::Done,
+            }
+        });
+    }
+
+    /// The crash page for `log`, at once: the preview's way to show it.
+    pub(crate) fn offer_crash_report(&mut self, log: &str) {
+        let private = crate::crash::Private::gather(
+            &self.services.library,
+            &self.services.source_configs,
+            &self.settings,
+        );
+        self.ui.crash = crate::crash::Report::from_log(log, &private, &crate::crash::system())
+            .map(ui::crash::CrashPrompt::new);
+    }
+
+    /// Sends the crash report the user agreed to send.
+    pub(super) fn send_crash_report(&mut self) {
+        let (Some(url), Some(c)) = (crate::crash::REPORT_URL, &mut self.ui.crash) else {
+            return;
+        };
+        c.sending = true;
+        c.error = None;
+        let body = c.report.body();
+        self.jobs.spawn("crash-send", move || {
+            Job::CrashSent(post_report(url, &body).map(|_| ()))
+        });
+    }
+
     pub(super) fn open_diagnostics(&mut self) {
         if crate::crash::REPORT_URL.is_none() {
             return;
@@ -91,7 +141,7 @@ impl App {
 }
 
 /// Sends a report to the relay; the relay's answer.
-pub(super) fn post_report(url: &str, body: &[u8]) -> Result<Vec<u8>, String> {
+fn post_report(url: &str, body: &[u8]) -> Result<Vec<u8>, String> {
     let http = fp_sources::http::HttpClient::new(Default::default(), None);
     let reply = http
         .request(

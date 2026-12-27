@@ -194,7 +194,7 @@ impl App {
         self.subtitle_search.generation += 1;
         search.downloading = None;
         let generation = self.subtitle_search.generation;
-        let open = self.open_seq;
+        let open = self.opening.seq();
         let cached = self
             .subtitle_search
             .identification
@@ -292,7 +292,7 @@ impl App {
         }
         self.subtitle_search.selection += 1;
         let request = DownloadRequest {
-            open: self.open_seq,
+            open: self.opening.seq(),
             search: self.subtitle_search.generation,
             selection: self.subtitle_search.selection,
         };
@@ -310,7 +310,7 @@ impl App {
             .subtitle_search
             .identification
             .as_ref()
-            .filter(|(seq, _)| *seq == self.open_seq)
+            .filter(|(seq, _)| *seq == self.opening.seq())
             .map(|(_, info)| info.signature.clone());
         let client = self.subtitle_search.client.clone();
         let store = self.subtitle_search.store.clone();
@@ -358,7 +358,7 @@ impl App {
                 languages,
                 result,
             } => {
-                if open != self.open_seq
+                if open != self.opening.seq()
                     || generation != self.subtitle_search.generation
                     || !self.subtitle_panel_current()
                 {
@@ -390,7 +390,7 @@ impl App {
                 };
                 let panel_current = self.subtitle_panel_current()
                     && self.subtitle_search.generation == request.search
-                    && self.open_seq == request.open;
+                    && self.opening.seq() == request.open;
                 if panel_current
                     && let Some(search) = &mut self.ui.subtitle_search
                     && search.downloading == Some(file)
@@ -521,7 +521,7 @@ impl App {
             return;
         };
         let opener = self.services.opener.clone();
-        let seq = self.open_seq;
+        let seq = self.opening.seq();
         let selection = self.subtitle_search.selection;
         self.jobs.spawn("subtitles", move || AppJob::Subtitles {
             seq,
@@ -547,7 +547,7 @@ impl App {
         result: Result<Subtitles, String>,
     ) {
         let Some(p) = &self.playback else { return };
-        if seq != self.open_seq
+        if seq != self.opening.seq()
             || selection != self.subtitle_search.selection
             || search.is_some_and(|generation| {
                 generation != self.subtitle_search.generation
@@ -594,13 +594,8 @@ impl App {
         p.player.set_external_subtitles(subs);
         save_pick(p, &self.services.library, Pick::File(index));
         if restart && p.request.source_subtitle.as_deref() == Some("0") {
-            let request = OpenRequest {
-                start_at: Some(p.player.position()),
-                paused: p.player.is_paused(),
-                ..p.request.clone()
-            };
-            self.reopen_as(request);
-            self.reopen_tracks = true;
+            let request = p.request_from_here();
+            self.reopen_with_tracks(request);
         }
     }
 

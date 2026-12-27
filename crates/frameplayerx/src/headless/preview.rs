@@ -573,11 +573,10 @@ impl Sim {
             // A battery this full, charging with "charging", for the clocks.
             Some("battery") => {
                 let percent = parts.get(1).and_then(|p| p.parse().ok()).unwrap_or(80);
-                self.app.battery = Some(crate::platform::battery::Battery {
+                self.app.battery.hold(crate::platform::battery::Battery {
                     percent,
                     charging: parts.get(2) == Some(&"charging"),
                 });
-                self.app.battery_due = Instant::now() + Duration::from_secs(3600);
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }

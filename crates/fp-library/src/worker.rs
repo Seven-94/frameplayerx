@@ -77,14 +77,14 @@ impl ThumbnailCrop {
 /// for the next one, or [`Error::Unreachable`] to do so with the videos of
 /// its source.
 pub trait MediaProber: Send + Sync {
-    /// Container and stream information for `location` (path or URL).
-    fn probe(&self, location: &str) -> Result<ProbeInfo>;
+    /// Container and stream information of `video`'s file.
+    fn probe(&self, video: &MediaRecord) -> Result<ProbeInfo>;
 
     /// The format a few of the video's frames show
     /// ([`fp_core::halves::Halves`]), `None` when they add nothing to what
     /// its metadata says. Asked for between its [`probe`](Self::probe) and
     /// its thumbnail, of a video nothing else identifies.
-    fn format_by_picture(&self, _location: &str) -> Result<Option<DetectedFormat>> {
+    fn format_by_picture(&self, _video: &MediaRecord) -> Result<Option<DetectedFormat>> {
         Ok(None)
     }
 
@@ -94,7 +94,7 @@ pub trait MediaProber: Send + Sync {
     /// right after what is asked about it above.
     fn thumbnail(
         &self,
-        location: &str,
+        video: &MediaRecord,
         at_seconds: f64,
         max_width: u32,
         max_height: u32,
@@ -252,7 +252,7 @@ fn write_frame(
 ) -> Result<PathBuf> {
     let (w, h) = (width.max(1), height.max(1));
     let crop = ThumbnailCrop::for_format(&rec.effective_format().format);
-    let img = prober.thumbnail(&rec.location, at, w, h, crop)?;
+    let img = prober.thumbnail(rec, at, w, h, crop)?;
     let jpeg = img.fit_within(w, h)?.to_jpeg(options.jpeg_quality)?;
     fp_core::files::write_atomic(&path, &jpeg).map_err(|e| Error::io(&path, e))?;
     Ok(path)
@@ -286,7 +286,7 @@ fn process_one(
     shared: Shared,
     rec: &MediaRecord,
 ) -> Result<Option<(bool, Option<String>)>> {
-    let info = prober.probe(&rec.location)?;
+    let info = prober.probe(rec)?;
     // Detect from the file name only, so a URL's query string cannot add
     // format tokens.
     let name = rec.file_name();
@@ -307,7 +307,7 @@ fn process_one(
     // Other videos are looked at when they are opened.
     let untold = detected.evidence > Evidence::Picture || hints.may_be_vr180(&name);
     if makes_thumbnail && rec.user_format.is_none() && untold {
-        match prober.format_by_picture(&rec.location) {
+        match prober.format_by_picture(rec) {
             Ok(Some(found)) => detected = found,
             Err(e @ (Error::Cancelled | Error::Unreachable(_))) => return Err(e),
             // A video that can't be decoded says so for its thumbnail.
@@ -876,8 +876,9 @@ mod tests {
     }
 
     impl MediaProber for FakeProber {
-        fn probe(&self, location: &str) -> Result<ProbeInfo> {
-            self.probed.lock().unwrap().push(location.into());
+        fn probe(&self, video: &MediaRecord) -> Result<ProbeInfo> {
+            let location = &video.location;
+            self.probed.lock().unwrap().push(location.clone());
             if self.unreachable.lock().unwrap().contains(location) {
                 return Err(Error::Unreachable("no route to host".into()));
             }
@@ -887,13 +888,13 @@ mod tests {
                 .ok_or_else(|| Error::Probe(format!("cannot open {location}")))
         }
 
-        fn format_by_picture(&self, location: &str) -> Result<Option<DetectedFormat>> {
-            Ok(self.pictures.get(location).copied())
+        fn format_by_picture(&self, video: &MediaRecord) -> Result<Option<DetectedFormat>> {
+            Ok(self.pictures.get(&video.location).copied())
         }
 
         fn thumbnail(
             &self,
-            location: &str,
+            video: &MediaRecord,
             at: f64,
             max_w: u32,
             max_h: u32,
@@ -903,12 +904,12 @@ mod tests {
             if self.cancel_from_call.is_some_and(|n| calls.len() >= n) {
                 return Err(Error::Cancelled);
             }
-            calls.push((location.into(), at, crop));
+            calls.push((video.location.clone(), at, crop));
             drop(calls);
-            if self.broken_thumbnails.contains(location) {
+            if self.broken_thumbnails.contains(&video.location) {
                 return Err(Error::Probe("decoder error".into()));
             }
-            let info = self.probe(location)?;
+            let info = self.probe(video)?;
             let (w, h) = match crop {
                 ThumbnailCrop::LeftEye => (info.width / 2, info.height),
                 ThumbnailCrop::TopEye => (info.width, info.height / 2),
@@ -1590,12 +1591,12 @@ mod tests {
     }
 
     impl MediaProber for RescannedMidProbe {
-        fn probe(&self, location: &str) -> Result<ProbeInfo> {
-            let mut info = self.inner.probe(location)?;
+        fn probe(&self, video: &MediaRecord) -> Result<ProbeInfo> {
+            let mut info = self.inner.probe(video)?;
             let mut probes = self.probes.lock().unwrap();
             *probes += 1;
             if *probes == 1 {
-                let mut u = MediaUpsert::new(location, "local");
+                let mut u = MediaUpsert::new(&video.location, "local");
                 u.size = Some(2);
                 self.lib.upsert(&u).unwrap();
                 info.duration = Some(10.0);
@@ -1605,13 +1606,13 @@ mod tests {
 
         fn thumbnail(
             &self,
-            location: &str,
+            video: &MediaRecord,
             at: f64,
             max_w: u32,
             max_h: u32,
             crop: ThumbnailCrop,
         ) -> Result<RgbaImage> {
-            self.inner.thumbnail(location, at, max_w, max_h, crop)
+            self.inner.thumbnail(video, at, max_w, max_h, crop)
         }
     }
 

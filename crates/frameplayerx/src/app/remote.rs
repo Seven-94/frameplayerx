@@ -1,13 +1,14 @@
-//! What the web remote shows of the open video beyond its playback status:
-//! its picture, format, markers, volume, tracks, Up next and the loop
-//! and Autoplay switches.
+//! The web remote and the other apps that control the player: what they ask
+//! for, and what they are told of the open video.
 
 use super::App;
+use crate::playback::OpenRequest;
 use crate::playback::Playback;
 use crate::playback::subtitles::Pick;
 use crate::services::Services;
+use crate::ui::{Action, Screen};
 use crate::wording::{display_title, format_short};
-use fp_core::SubtitleTrack;
+use fp_core::{PlaybackStatus, SubtitleTrack};
 use fp_remote::{RemoteAudio, RemoteDetails, RemoteMarker, RemoteSubtitles};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -16,17 +17,170 @@ use std::time::{Duration, Instant};
 /// details that did not change cost only the building.
 const EVERY: Duration = Duration::from_millis(250);
 
+/// What remotes and the haptic devices were last told.
+pub(super) struct Published {
+    /// None once they know that no video is open.
+    status: Option<PlaybackStatus>,
+    /// When the web remote's details were last built.
+    details_at: Instant,
+    /// The open video's picture for it, by its location.
+    picture: Option<(String, Option<PathBuf>)>,
+}
+
+impl Published {
+    pub(super) fn new() -> Self {
+        Self {
+            status: None,
+            details_at: Instant::now(),
+            picture: None,
+        }
+    }
+}
+
 impl App {
+    pub(super) fn remote_events(&mut self) {
+        for ev in self.services.remote_events() {
+            match ev {
+                // Nothing plays before someone is picked.
+                fp_remote::RemoteEvent::Command(_) if self.ui.who.is_some() => {}
+                fp_remote::RemoteEvent::Command(c) => self.player_command(c),
+                fp_remote::RemoteEvent::Cast(c) => self.cast_event(c),
+                fp_remote::RemoteEvent::Text(t) => {
+                    // Typed on the phone: into whichever panel has a focused field.
+                    if let Some(p) = self
+                        .panels
+                        .iter_mut()
+                        .find(|p| p.visible && p.wants_keyboard())
+                    {
+                        p.push(egui::Event::Text(t));
+                    } else if self.settings.watch_history {
+                        // A search of what was watched.
+                        self.ui.history.search = t;
+                        self.ui.screen = Screen::History;
+                        self.ui.close_details_on(Screen::History);
+                        self.ui.invalidate();
+                        self.show_browser = true;
+                        self.ui_visible = true;
+                    }
+                }
+            }
+        }
+    }
+
+    /// What a remote asks of whatever plays.
+    pub(super) fn player_command(&mut self, c: fp_core::PlayerCommand) {
+        use fp_core::PlayerCommand as C;
+        let a = match c {
+            C::Open { location } => Action::Open(OpenRequest {
+                location,
+                ..Default::default()
+            }),
+            C::Play => {
+                if let Some(p) = &self.playback {
+                    p.player.play();
+                }
+                return;
+            }
+            C::Pause => {
+                if let Some(p) = &self.playback {
+                    p.player.pause();
+                }
+                return;
+            }
+            C::TogglePause => Action::TogglePause,
+            C::Seek { position } => Action::Seek(position),
+            C::SeekRelative { delta } => Action::SeekRelative(delta),
+            C::SetSpeed { speed } => Action::SetSpeed(speed),
+            C::Stop => Action::ClosePlayback,
+            C::Recenter => Action::Recenter,
+            C::SetVolume { volume } => {
+                self.ui.unmute_volume = None;
+                Action::SetVolume(volume as f32)
+            }
+            C::ToggleMute => {
+                self.toggle_mute();
+                return;
+            }
+            C::Previous => Action::StepQueue(-1),
+            C::Next => Action::StepQueue(1),
+            C::SelectAudio { stream } => Action::SelectAudio(stream),
+            C::SelectSubtitles { track } => {
+                use crate::playback::subtitles::Pick;
+                Action::SelectSubtitles(match track {
+                    None => Pick::Off,
+                    Some(SubtitleTrack::Stream(i)) => Pick::Stream(i),
+                    Some(SubtitleTrack::File(i)) => Pick::File(i),
+                })
+            }
+            C::PlayQueued { index } => Action::QueueJump(index),
+            // Set, not flipped: a tap the phone sends twice
+            // doesn't undo itself.
+            C::SetLoopVideo { on } => {
+                self.settings.loop_video = on;
+                return;
+            }
+            C::SetAutoplay { on } => {
+                self.settings.autoplay = on;
+                return;
+            }
+            C::SetLoopPlaylist { on } => {
+                self.settings.loop_playlist = on;
+                return;
+            }
+        };
+        self.apply(a);
+    }
+
+    /// Publishes playback status to remotes and the haptics engine.
+    pub(super) fn publish_status(&mut self) {
+        let Some(p) = &self.playback else {
+            // Once, so remotes and haptics stop following the closed video.
+            if self.published.status.take().is_some() {
+                let idle = PlaybackStatus {
+                    sampled_at_ms: fp_core::time::now_ms(),
+                    ..Default::default()
+                };
+                if let Some(h) = self.services.haptics() {
+                    h.set_status(idle.clone());
+                }
+                if let Some(r) = &self.services.remote {
+                    r.publish(&idle);
+                }
+            }
+            return;
+        };
+        let s = p.status();
+        let changed = match &self.published.status {
+            Some(prev) => {
+                fp_remote::significant_change(prev, &s, s.sampled_at_ms)
+                    || s.sampled_at_ms.saturating_sub(prev.sampled_at_ms) > 1000
+            }
+            None => true,
+        };
+        if changed {
+            if let Some(h) = self.services.haptics() {
+                h.set_status(s.clone());
+            }
+            if let Some(r) = &self.services.remote {
+                r.publish(&s);
+            }
+            self.published.status = Some(s);
+        }
+    }
+
+    /// What the web remote shows of the open video beyond its playback
+    /// status: its picture, format, markers, volume, tracks, Up next and the
+    /// loop and Autoplay switches.
     pub(super) fn publish_details(&mut self) {
         let Some(remote) = &self.services.remote else {
             return;
         };
-        if self.remote_details_at.elapsed() < EVERY {
+        if self.published.details_at.elapsed() < EVERY {
             return;
         }
-        self.remote_details_at = Instant::now();
+        self.published.details_at = Instant::now();
         let Some(p) = &self.playback else {
-            self.remote_picture = None;
+            self.published.picture = None;
             remote.publish_details(&RemoteDetails {
                 choosing_profile: self.ui.who.is_some(),
                 ..RemoteDetails::default()
@@ -35,18 +189,19 @@ impl App {
         };
         // Once a video: it asks the library.
         if self
-            .remote_picture
+            .published
+            .picture
             .as_ref()
             .is_none_or(|(at, _)| *at != p.request.location)
         {
-            self.remote_picture = Some((p.request.location.clone(), picture(&self.services, p)));
+            self.published.picture = Some((p.request.location.clone(), picture(&self.services, p)));
         }
         let (audio, subtitles) = tracks(p, self.settings.subtitle_language());
         let queue = &self.queue;
         let has = |dir: i32| queue.neighbour(dir, self.settings.loop_playlist).is_some();
         remote.publish_details(&RemoteDetails {
             format: format_short(&p.format),
-            picture: self.remote_picture.as_ref().and_then(|(_, p)| p.clone()),
+            picture: self.published.picture.as_ref().and_then(|(_, p)| p.clone()),
             markers: p
                 .markers
                 .iter()

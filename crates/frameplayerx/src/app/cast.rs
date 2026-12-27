@@ -144,7 +144,7 @@ impl App {
 
     /// Every frame.
     pub(super) fn publish_cast(&mut self) {
-        self.ui.cast_waits = self.cast.opening && self.open_started.elapsed() >= APP_WAITS;
+        self.ui.cast_waits = self.cast.opening && self.opening.asked.elapsed() >= APP_WAITS;
         let casting = self
             .services
             .remote

@@ -437,6 +437,12 @@ own way goes in `platform/`, however few lines it is. What several crates need
 goes in `fp-core`, which already has the clock (`time`), writing a file whole
 (`files`) and names in order (`text`).
 
+`App` is made of parts, each in a file of its own in `app/` that keeps its own
+state: `Panels`, `Placement`, `Opening`, `Subtitles`, `Updates` and so on. What
+only that file needs is private to it. A step that takes several parts is a
+method of `App`, in the file for what it is about. So new state goes in the part
+it belongs to, or in a new part, rather than beside them in `App`.
+
 Beside the folders, `wording.rs` has what the app calls things (times, formats,
 languages) and `errors.rs` what it says went wrong. `input/`,
 `playback/`, `services/` and `platform/` don't use `ui/`, apart from its colours
@@ -447,6 +453,7 @@ and fonts (`ui/theme.rs`), which the PC window has too.
 One loop owns the OpenXR session and the Vulkan device. Each frame it reads the
 controllers, builds the interface with egui and draws both eyes: the video
 through the projection shader, then the panels as quads in the scene.
+`App::frame` (`app/frame.rs`) has a frame's steps in order.
 
 - Interface code only reads the open video and what the services hold. To change
   them it returns `Action`s, which `App::apply` carries out once every panel is

@@ -2,6 +2,7 @@
 //! the next app for the profile asked for ([`App::take_profile_change`]):
 //! nothing of one profile's lives on in another's.
 
+use super::placement::Room;
 use super::*;
 use crate::Error;
 use crate::profiles::{self, Profile};
@@ -14,6 +15,14 @@ pub enum ProfileChange {
     Who,
 }
 
+/// What came while "Who's watching?" showed, for the profile opened next.
+#[derive(Default)]
+pub(super) struct Waiting {
+    casts: Vec<fp_remote::CastEvent>,
+    /// The video FramePlayerX was started with.
+    open: Option<OpenRequest>,
+}
+
 /// What goes on from one app to the next: the headset's, not a profile's.
 pub struct Handover {
     /// The phone remote, script players' API and casting, with why they
@@ -21,28 +30,14 @@ pub struct Handover {
     pub(super) remote: (Option<fp_remote::RemoteHub>, Option<String>),
     evdev: Option<crate::input::evdev::EvdevReader>,
     about: Vec<(String, String)>,
-    /// Casts that came while "Who's watching?" showed, and the question
-    /// about a new device that wasn't answered.
-    casts: Vec<fp_remote::CastEvent>,
+    /// With the question about a new device that wasn't answered.
+    waiting: Waiting,
     /// The video last cast: the remote goes on asking how it is.
     cast_id: u64,
-    /// The video FramePlayerX was started with, while nobody was picked.
-    open: Option<OpenRequest>,
     updates: Updates,
     /// Where the panels and the surroundings are in the room: they stay
     /// there, rather than coming to where the head points to switch.
-    anchor: Option<Mat4>,
-    surroundings: Option<(Vec3, Quat)>,
-}
-
-/// What is known of a newer version, and its download.
-struct Updates {
-    status: UpdateStatus,
-    found: Option<fp_updater::Update>,
-    jobs: Jobs<Job>,
-    check: u64,
-    start_check: Option<u64>,
-    notice: Option<String>,
+    room: Room,
 }
 
 /// The open profile's app with its `library`, going on from `handover` when
@@ -141,11 +136,11 @@ impl App {
 
     /// Takes what the next app goes on with, before this one shuts down.
     pub fn hand_over(&mut self) -> Handover {
-        let mut casts = std::mem::take(&mut self.held_casts);
+        let mut waiting = std::mem::take(&mut self.waiting);
         if let Some(ask) = self.ui.cast_ask.take()
             && let Ok(address) = ask.address.parse()
         {
-            casts.push(fp_remote::CastEvent::Ask {
+            waiting.casts.push(fp_remote::CastEvent::Ask {
                 media: ask.media,
                 address,
             });
@@ -155,59 +150,37 @@ impl App {
                 self.services.remote.take(),
                 self.services.remote_error.take(),
             ),
-            evdev: self.evdev.take(),
+            evdev: self.km.reader.take(),
             about: std::mem::take(&mut self.ui.about),
-            casts,
+            waiting,
             cast_id: self.cast.id,
-            open: self.held_open.take(),
-            updates: Updates {
-                status: std::mem::take(&mut self.ui.update),
-                found: self.update.take(),
-                jobs: std::mem::take(&mut self.update_jobs),
-                check: self.update_check,
-                start_check: self.start_check,
-                notice: self.update_notice.take(),
-            },
-            anchor: self.anchor,
-            surroundings: self.surroundings,
+            updates: std::mem::take(&mut self.updates),
+            room: self.placement.room,
         }
     }
 
     /// Goes on with what the app before it handed over, but the remote,
     /// which [`Services::new`] took.
     pub(super) fn take_over(&mut self, h: Handover) {
-        if h.anchor.is_some() {
-            self.anchor = h.anchor;
-            self.surroundings = h.surroundings;
-            self.reanchor = false;
-        }
+        self.placement.stay_in(h.room);
         if let Some(e) = h.evdev {
             self.ui.km_status = e.status();
-            self.evdev = Some(e);
+            self.km.reader = Some(e);
         }
         self.ui.about = h.about;
-        self.ui.update = h.updates.status;
-        self.update = h.updates.found;
-        self.update_jobs = h.updates.jobs;
-        self.update_check = h.updates.check;
-        self.start_check = h.updates.start_check;
-        self.update_notice = h.updates.notice;
+        self.updates = h.updates;
         self.cast.id = h.cast_id;
-        if let Some(req) = h.open {
+        if let Some(req) = h.waiting.open {
             self.open(req);
         }
-        for c in h.casts {
+        for c in h.waiting.casts {
             self.cast_event(c);
         }
     }
 
     /// Frees what this app's panels hold in `renderer`.
     pub fn release_panels(&mut self, renderer: &mut Renderer) {
-        let panels = self
-            .panels
-            .iter_mut()
-            .chain(&mut self.scroll_strips)
-            .chain([&mut self.subs, &mut self.perf]);
+        let panels = self.panels.every().chain([&mut self.subs.panel]);
         for p in panels {
             if let Some(id) = p.id.take() {
                 renderer.destroy_panel(id);
@@ -467,6 +440,16 @@ impl App {
         self.ui.profiles = profiles::list();
     }
 
+    /// Opens a location (path or URL) as if picked in the UI, once a profile
+    /// is open.
+    pub fn open(&mut self, req: OpenRequest) {
+        if self.ui.who.is_some() {
+            self.waiting.open = Some(req);
+        } else {
+            self.apply(Action::Open(req));
+        }
+    }
+
     /// A cast that comes while nobody's profile is open waits for one.
     pub(super) fn hold_cast(
         &mut self,
@@ -475,7 +458,7 @@ impl App {
         if self.ui.who.is_none() {
             return Some(event);
         }
-        self.held_casts.push(event);
+        self.waiting.casts.push(event);
         None
     }
 }
@@ -554,7 +537,7 @@ mod tests {
     #[test]
     fn what_the_headset_was_at_goes_on_after_a_switch() {
         let mut app = App::new(Settings::default(), Library::open_in_memory().unwrap());
-        app.ui.update = UpdateStatus::Installed {
+        app.updates.status = ui::UpdateStatus::Installed {
             version: "9.9.9".into(),
         };
         app.cast.id = 7;
@@ -566,7 +549,7 @@ mod tests {
         assert!(who.ui.opening.is_none(), "nobody is watching yet");
         assert_eq!(who.cast.id, 7);
         let handover = who.hand_over();
-        assert!(handover.open.is_some());
+        assert!(handover.waiting.open.is_some());
         let next = App::handed(
             Settings::default(),
             Library::open_in_memory().unwrap(),
@@ -574,18 +557,25 @@ mod tests {
         );
         assert!(next.ui.opening.is_some(), "it opens for whoever was picked");
         assert_eq!(next.cast.id, 7);
-        assert!(matches!(next.ui.update, UpdateStatus::Installed { .. }));
+        assert!(matches!(
+            next.updates.status,
+            ui::UpdateStatus::Installed { .. }
+        ));
     }
 
     #[test]
     fn the_panels_stay_where_they_were_on_a_switch() {
         let mut app = App::new(Settings::default(), Library::open_in_memory().unwrap());
         let placed = Mat4::from_translation(Vec3::new(0.5, 1.6, -0.2));
-        app.anchor = Some(placed);
-        app.surroundings = Some((Vec3::new(0.5, 1.6, -0.2), Quat::IDENTITY));
-        app.reanchor = false;
+        app.placement.stay_in(Room {
+            anchor: Some(placed),
+            surroundings: Some((Vec3::new(0.5, 1.6, -0.2), Quat::IDENTITY)),
+        });
         let next = App::who_is_watching(Settings::default(), Some(app.hand_over())).unwrap();
-        assert_eq!(next.anchor, Some(placed));
-        assert!(!next.reanchor, "not placed again where the head points");
+        assert_eq!(next.placement.room.anchor, Some(placed));
+        assert!(
+            !next.placement.recenter,
+            "not placed again where the head points"
+        );
     }
 }

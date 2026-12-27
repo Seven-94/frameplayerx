@@ -15,5 +15,6 @@ pub mod linux;
 pub mod pc;
 pub mod running;
 pub mod steamvr;
+pub mod web_page;
 #[cfg(windows)]
 pub mod win;

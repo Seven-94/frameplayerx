@@ -2,6 +2,7 @@
 //! one tile. Its panel is hidden between hovers, so pointing at the seek bar
 //! again doesn't build it anew, and released when the video closes.
 
+use super::panels::panel;
 use super::*;
 use crate::ui::player::SeekHover;
 use crate::ui::{theme, widgets};
@@ -33,7 +34,7 @@ impl App {
     pub(super) fn seek_preview_shown(&self) -> bool {
         self.seek_preview
             .as_ref()
-            .is_some_and(|p| p.open == self.open_seq && p.panel.visible)
+            .is_some_and(|p| p.open == self.opening.seq() && p.panel.visible)
             && !self.ui.tracks_open
     }
 
@@ -53,7 +54,7 @@ impl App {
         if self
             .seek_preview
             .as_ref()
-            .is_some_and(|p| p.open != self.open_seq)
+            .is_some_and(|p| p.open != self.opening.seq())
         {
             self.release_seek_preview(renderer);
         }
@@ -110,7 +111,7 @@ impl App {
                     .settings
                     .ui_scale
                     .clamp(*UI_SCALES.start(), *UI_SCALES.end());
-                self.seek_preview = Some(SeekPreview::new(self.open_seq, scale, image));
+                self.seek_preview = Some(SeekPreview::new(self.opening.seq(), scale, image));
             }
         }
         let Some(preview) = self.seek_preview.as_mut() else {
