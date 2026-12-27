@@ -124,6 +124,50 @@ pub struct Context {
     pub dt: f32,
 }
 
+/// How far a trigger or grip is pulled to do something, and how little it may
+/// be eased to before it stops: less, so a finger resting near the first
+/// doesn't start and stop it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Pull {
+    from: f32,
+    until: f32,
+}
+
+/// The trigger clicking, on a panel or on empty space.
+pub(crate) const CLICK: Pull = Pull {
+    from: 0.6,
+    until: 0.45,
+};
+/// The trigger tilting what its grip holds.
+pub(crate) const TILT: Pull = Pull {
+    from: 0.7,
+    until: 0.35,
+};
+/// The grip taking hold of something.
+pub(crate) const GRIP: Pull = Pull {
+    from: 0.7,
+    until: 0.42,
+};
+
+impl Pull {
+    pub(crate) fn begins(self, pulled: f32) -> bool {
+        pulled > self.from
+    }
+
+    pub(crate) fn lasts(self, pulled: f32) -> bool {
+        pulled > self.until
+    }
+
+    /// Whether it does something now, if it `did` the frame before.
+    pub(crate) fn holds(self, did: bool, pulled: f32) -> bool {
+        if did {
+            self.lasts(pulled)
+        } else {
+            self.begins(pulled)
+        }
+    }
+}
+
 /// How fast a thumbstick tilts or turns the picture, in degrees a second.
 pub(crate) const PITCH_SPEED: f32 = 30.0;
 pub(crate) const YAW_SPEED: f32 = 45.0;
@@ -131,8 +175,6 @@ pub(crate) const YAW_SPEED: f32 = 45.0;
 pub(crate) const HEIGHT_SPEED: f32 = 0.4;
 /// Volume change a second at full stick.
 pub(crate) const VOLUME_SPEED: f32 = 0.6;
-pub(crate) const GRIP: f32 = 0.7;
-const TRIGGER: f32 = 0.7;
 const STICK: f32 = 0.75;
 const STICK_RELEASE: f32 = 0.35;
 /// Points a full push scrolls a list by each second.
@@ -147,9 +189,8 @@ pub(crate) const SCRUB_TURN: f32 = 0.15;
 const STICK_HOLD: f32 = 0.5;
 const REPEAT_DELAY: f32 = 0.5;
 const REPEAT_EVERY: f32 = 0.35;
-/// A grip held above this share of [`GRIP`] still holds what it took.
-pub(crate) const GRIP_HOLD: f32 = 0.6;
-/// Thumbstick deflection before pushing or pulling what a hand holds starts.
+/// Thumbstick deflection before pushing or pulling what a hand holds, or
+/// scrolling what it points at, starts.
 pub(crate) const PUSH_DEADZONE: f32 = 0.2;
 /// A full push sends what you hold this many times further each second; a
 /// full pull brings it as much nearer, the same near or far.
@@ -183,12 +224,6 @@ pub(crate) fn pushed(distance: f32, stick: f32, dt: f32) -> f32 {
         return distance;
     }
     distance * PUSH_PER_SECOND.powf(stick * dt)
-}
-
-/// Grip and trigger tilt what they hold (see [`TRIGGER`]); once tilting, a
-/// trigger eased to half that still does.
-pub(crate) fn tilting(was: bool, trigger: f32) -> bool {
-    trigger > if was { TRIGGER * 0.5 } else { TRIGGER }
 }
 
 /// Metres to raise something `distance` metres away (along its face's
@@ -317,7 +352,7 @@ pub(crate) fn wrap(deg: f32) -> f32 {
 }
 
 fn gripping(h: &Hand) -> bool {
-    h.squeeze > GRIP
+    GRIP.begins(h.squeeze)
 }
 
 /// Pulls the trigger of each hand holding a button set to
@@ -351,9 +386,9 @@ impl Controls {
         match self.drag {
             Some(mut d) => {
                 let h = &hands[d.hand];
-                let tilts = tilting(d.tilts, h.trigger);
+                let tilts = TILT.holds(d.tilts, h.trigger);
                 let held = if d.held {
-                    h.squeeze > GRIP * GRIP_HOLD
+                    GRIP.lasts(h.squeeze)
                 } else {
                     gripping(h) && tilts
                 };
@@ -401,8 +436,8 @@ impl Controls {
                     for i in 0..2 {
                         let h = &hands[i];
                         if gripping(h)
-                            && h.trigger > TRIGGER
-                            && prev[i].trigger <= TRIGGER
+                            && TILT.begins(h.trigger)
+                            && !TILT.begins(prev[i].trigger)
                             && let Some((_, rot)) = h.aim
                         {
                             self.drag = Some(Drag::begin(i, angles(rot, anchor), true, false, h));

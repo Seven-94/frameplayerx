@@ -1,5 +1,6 @@
 //! UI panels placed in the world, and controller pointing at them.
 
+use crate::input::controls::{CLICK, GRIP, PUSH_DEADZONE, SCROLL_SPEED};
 use egui::{Event, Modifiers, PointerButton, Pos2};
 use fp_render::{PanelId, QuadDraw, QuadTexture, Renderer};
 use fp_xr::Hand;
@@ -562,30 +563,18 @@ struct Trigger {
     pending: bool,
 }
 
-const TRIGGER_PRESS: f32 = 0.6;
-const TRIGGER_RELEASE: f32 = 0.45;
-
 impl Trigger {
     /// Returns Some(pressed) on a transition.
     fn update(&mut self, value: f32, allow_press: bool) -> Option<bool> {
-        if !self.down {
-            if value > TRIGGER_PRESS || (self.pending && value >= TRIGGER_RELEASE) {
-                if allow_press {
-                    self.down = true;
-                    self.pending = false;
-                    return Some(true);
-                }
-                self.pending = true;
-            } else if value < TRIGGER_RELEASE {
-                self.pending = false;
-            }
-            None
-        } else if value < TRIGGER_RELEASE {
-            self.down = false;
-            Some(false)
-        } else {
-            None
+        let pulled = CLICK.holds(self.down || self.pending, value);
+        if pulled && !self.down && !allow_press {
+            self.pending = true;
+            return None;
         }
+        self.pending = false;
+        let changed = pulled != self.down;
+        self.down = pulled;
+        changed.then_some(pulled)
     }
 }
 
@@ -887,13 +876,12 @@ impl Pointer {
             // A hand holding something with its grip pushes it with its
             // thumbstick, and doesn't scroll what it points at.
             let h = &hands[self.active];
-            let gripping =
-                h.squeeze > crate::input::controls::GRIP * crate::input::controls::GRIP_HOLD;
+            let gripping = GRIP.lasts(h.squeeze);
             let stick = h.stick;
-            if stick.y.abs() > 0.2 && !p.display_only && !gripping {
+            if stick.y.abs() > PUSH_DEADZONE && !p.display_only && !gripping {
                 p.push(Event::MouseWheel {
                     unit: egui::MouseWheelUnit::Point,
-                    delta: egui::vec2(0.0, stick.y * crate::input::controls::SCROLL_SPEED * dt),
+                    delta: egui::vec2(0.0, stick.y * SCROLL_SPEED * dt),
                     modifiers: Modifiers::NONE,
                 });
             }
@@ -901,7 +889,7 @@ impl Pointer {
         // Squeezing a grip while pointing at a panel grabs it; the trigger
         // doesn't click while that grip is held.
         for (i, h) in hands.iter().enumerate() {
-            let grip = h.squeeze > crate::input::controls::GRIP;
+            let grip = GRIP.begins(h.squeeze);
             if grip
                 && !self.grips[i]
                 && let Some(aim) = self.aims[i]
@@ -1046,6 +1034,8 @@ impl Pointer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::bindings::{Bindings, RIGHT};
+    use crate::input::controls::{Cmd, Context, Controls};
     use crate::ui::widgets::ListArea;
 
     fn panel_in_front() -> Panel {
@@ -1162,6 +1152,92 @@ mod tests {
                     ui(u);
                 });
         });
+    }
+
+    /// A frame as the app has it: the pointer first, and what it says of the
+    /// hands to the controls. With what the panel was sent.
+    fn routed(
+        panel: &mut Panel,
+        pointer: &mut Pointer,
+        c: &mut Controls,
+        h: &[Hand; 2],
+    ) -> (Vec<Cmd>, Routed, Vec<bool>) {
+        panel.events.clear();
+        let routed = pointer.route(&mut [&mut *panel], h, 0.01);
+        let cx = Context {
+            over_ui: routed.over_ui,
+            click_outside: routed.click_outside,
+            grip_outside: routed.grip_outside,
+            movable: true,
+            playing: true,
+            dt: 0.01,
+            ..Default::default()
+        };
+        let presses = panel.events.iter().filter_map(|e| match e {
+            Event::PointerButton { pressed, .. } => Some(*pressed),
+            _ => None,
+        });
+        (
+            c.update(h, Quat::IDENTITY, cx, &Bindings::default()),
+            routed,
+            presses.collect(),
+        )
+    }
+
+    #[test]
+    fn the_pointer_and_the_controls_take_a_pull_the_same_way() {
+        let mut panel = panel_in_front();
+        let (mut p, mut c) = (Pointer::default(), Controls::default());
+        let mut h = [Hand::default(), Hand::default()];
+        h[RIGHT].active = true;
+        h[RIGHT].aim = at(400.0, 200.0);
+        // Pulled and let go in steps, as a finger does.
+        let pull = || (0..=20).chain((0..20).rev()).map(|i| i as f32 / 20.0);
+
+        // On a panel, a pull is one click there and nothing else.
+        let mut sent = Vec::new();
+        for v in pull() {
+            h[RIGHT].trigger = v;
+            let (cmds, _, presses) = routed(&mut panel, &mut p, &mut c, &h);
+            assert_eq!(cmds, vec![], "at {v}");
+            sent.extend(presses);
+        }
+        assert_eq!(sent, [true, false]);
+        // With the grip, which has taken the panel, it doesn't click.
+        h[RIGHT].squeeze = 1.0;
+        let (_, first, _) = routed(&mut panel, &mut p, &mut c, &h);
+        assert_eq!(first.grab, Some((0, RIGHT)));
+        for v in pull() {
+            h[RIGHT].trigger = v;
+            let (_, _, presses) = routed(&mut panel, &mut p, &mut c, &h);
+            assert!(presses.is_empty(), "at {v}");
+        }
+        h[RIGHT].squeeze = 0.0;
+        routed(&mut panel, &mut p, &mut c, &h);
+
+        // Off the panels, a pull shows or hides the controls, once.
+        h[RIGHT].aim = at(2000.0, 200.0);
+        let mut out = Vec::new();
+        for v in pull() {
+            h[RIGHT].trigger = v;
+            out.extend(routed(&mut panel, &mut p, &mut c, &h).0);
+        }
+        assert_eq!(out, [Cmd::ToggleUi]);
+        // The grip there takes the screen, and a pull tilts it: one far
+        // enough to click but not to tilt does nothing.
+        let mut taken = |squeeze: f32, trigger: f32| {
+            (h[RIGHT].squeeze, h[RIGHT].trigger) = (squeeze, trigger);
+            let mut cmds = routed(&mut panel, &mut p, &mut c, &h).0;
+            cmds.retain(|c| !matches!(c, Cmd::MoveTo { .. } | Cmd::DragTo { .. }));
+            cmds
+        };
+        assert_eq!(taken(1.0, 0.0), [Cmd::MoveBegin]);
+        assert_eq!(taken(1.0, 0.65), vec![]);
+        assert_eq!(taken(1.0, 0.75), [Cmd::DragEnd, Cmd::DragBegin]);
+        assert_eq!(taken(1.0, 0.4), vec![], "eased, it still tilts");
+        assert_eq!(taken(1.0, 0.3), [Cmd::DragEnd, Cmd::MoveBegin]);
+        assert_eq!(taken(0.5, 0.0), vec![], "eased, it still holds");
+        assert_eq!(taken(0.4, 0.0), [Cmd::DragEnd]);
     }
 
     #[test]

@@ -145,7 +145,7 @@ impl App {
         dt: f32,
         buzz: &mut Vec<(usize, f32, i64)>,
     ) {
-        use crate::input::controls::{GRIP, GRIP_HOLD, angles, pushed, rise, tilting, wrap};
+        use crate::input::controls::{GRIP, TILT, angles, pushed, rise, wrap};
         // The adjust panel sits beside the control bar, turned with the
         // picture; the library panel and the overlay are placed in the room.
         let room = anchor.to_scale_rotation_translation().1;
@@ -194,7 +194,7 @@ impl App {
             return;
         };
         let h = &hands[d.hand];
-        if h.squeeze <= GRIP * GRIP_HOLD {
+        if !GRIP.lasts(h.squeeze) {
             self.panel_drag = None;
             self.settings.panel_offsets = self.offsets;
             return;
@@ -202,7 +202,7 @@ impl App {
         let slot = further_slot(d.panel).unwrap_or(0);
         if let Some((_, rot)) = h.aim {
             let (y, p) = angles(rot, frame_of(d.panel));
-            let tilts = tilting(d.tilts, h.trigger);
+            let tilts = TILT.holds(d.tilts, h.trigger);
             if tilts != d.tilts {
                 // The other way of moving, from where it is now.
                 d = panel_drag(&self.offsets, d.panel, d.hand, (y, p), tilts, h);
@@ -290,7 +290,7 @@ impl App {
         dt: f32,
         buzz: &mut Vec<(usize, f32, i64)>,
     ) -> Option<usize> {
-        use crate::input::controls::{GRIP, GRIP_HOLD, Steady, angles, pushed, wrap};
+        use crate::input::controls::{GRIP, Steady, angles, pushed, wrap};
         let room = anchor.to_scale_rotation_translation().1;
         let geometry = self
             .screen_geometry(anchor)
@@ -350,7 +350,7 @@ impl App {
         };
         self.corner_hover = None;
         let h = &hands[r.hand];
-        if h.squeeze <= GRIP * GRIP_HOLD || geometry.is_none() {
+        if !GRIP.lasts(h.squeeze) || geometry.is_none() {
             self.screen_resize = None;
             return grip;
         }
