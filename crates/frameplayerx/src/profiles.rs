@@ -485,7 +485,11 @@ mod tests {
             panic!("{feed:?}")
         };
         assert!(!needs_sign_in(&copy_for_another(&feed)), "it has none");
-        d.credentials = Some(Credentials::new("bea", ""));
+        // An account without a password is signed in to like any other.
+        d.credentials = Some(Credentials {
+            username: "bea".into(),
+            ..Default::default()
+        });
         let feed = C::DeoVr(d);
         assert!(!needs_sign_in(&feed) && needs_sign_in(&copy_for_another(&feed)));
     }
