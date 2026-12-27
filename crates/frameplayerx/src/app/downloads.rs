@@ -2,6 +2,7 @@
 //! them, and saying how they went.
 
 use super::*;
+use crate::wording::display_title;
 
 impl App {
     pub(super) fn check_download(&mut self, source_id: String, location: String) {
@@ -50,7 +51,7 @@ impl App {
         result: Result<(), String>,
     ) {
         self.ui.download_asked.remove(&location);
-        let title = ui::widgets::display_title(&title);
+        let title = display_title(&title);
         match result {
             Ok(()) => self
                 .ui
@@ -91,10 +92,7 @@ impl App {
             let (id, text) = match event {
                 crate::services::downloads::Event::Finished { media_id, title } => (
                     media_id,
-                    tr!(
-                        "toast-downloaded",
-                        title = ui::widgets::display_title(&title)
-                    ),
+                    tr!("toast-downloaded", title = display_title(&title)),
                 ),
                 crate::services::downloads::Event::Failed {
                     media_id,
@@ -104,7 +102,7 @@ impl App {
                     media_id,
                     tr!(
                         "toast-download-failed",
-                        title = ui::widgets::display_title(&title),
+                        title = display_title(&title),
                         error = error
                     ),
                 ),
@@ -154,10 +152,12 @@ fn add_download(
         )
     });
     // As playing it would: its details name it the way its library row does.
-    let entry = source.details(&entry).map_err(|e| ui::errors::source(&e))?;
+    let entry = source
+        .details(&entry)
+        .map_err(|e| crate::errors::source(&e))?;
     if !source
         .ask_download_allowed(&entry.location)
-        .map_err(|e| ui::errors::source(&e))?
+        .map_err(|e| crate::errors::source(&e))?
     {
         return Err(tr!("download-not-allowed").to_string());
     }

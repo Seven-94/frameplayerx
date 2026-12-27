@@ -1,6 +1,7 @@
 //! The media currently open: player, format, adjustments, scripts,
 //! subtitles and markers, plus progress bookkeeping in the library.
 
+use crate::wording::fmt_time;
 pub mod audio_track;
 pub mod file_tracks;
 #[cfg(test)]
@@ -111,6 +112,54 @@ pub enum Quality {
 }
 
 impl OpenRequest {
+    /// Opens the video of a library row.
+    pub fn of_record(r: &fp_library::MediaRecord) -> OpenRequest {
+        OpenRequest {
+            location: r.location.clone(),
+            source_id: (!r.source_id.is_empty()
+                && !fp_core::local::is_path(&r.location)
+                && !r.location.starts_with(fp_core::volume::SCHEME))
+            .then(|| r.source_id.clone()),
+            entry: None,
+            title: Some(r.title.clone()),
+            start_at: None,
+            ..Default::default()
+        }
+    }
+
+    /// Opens a media server's `item`, from where the server has it watched to
+    /// unless `from_start`.
+    pub fn of_item(source: &str, item: &fp_sources::CatalogItem, from_start: bool) -> OpenRequest {
+        OpenRequest {
+            location: item.location.clone(),
+            source_id: Some(source.to_string()),
+            entry: Some(item.to_entry()),
+            title: None,
+            start_at: if from_start {
+                Some(0.0)
+            } else {
+                (item.position > 1.0).then_some(item.position)
+            },
+            ..Default::default()
+        }
+    }
+
+    /// Opens a feed's `scene`.
+    pub fn of_scene(
+        source: &str,
+        scene: &fp_sources::FeedScene,
+        start_at: Option<f64>,
+    ) -> OpenRequest {
+        OpenRequest {
+            location: scene.url.clone(),
+            source_id: Some(source.to_string()),
+            entry: Some(scene.to_entry()),
+            title: None,
+            start_at,
+            ..Default::default()
+        }
+    }
+
     /// The source its video is opened through, each time.
     pub(crate) fn opened_through(&self) -> Option<String> {
         match self.cast {
@@ -915,7 +964,7 @@ fn open_request(
             }),
             ..player_config(settings, 0.0, record.as_ref())
         };
-        open_player(stream, config, asked).map_err(|e| fail(crate::ui::errors::media(&e)))
+        open_player(stream, config, asked).map_err(|e| fail(crate::errors::media(&e)))
     };
     let asked = req
         .transcode
@@ -981,7 +1030,7 @@ fn open_request(
                         instead(t).map_err(failed)?
                     }
                     (Err(e), _) => {
-                        let e = crate::ui::errors::media(&e);
+                        let e = crate::errors::media(&e);
                         // This is logged, and reports know only the
                         // library's names to hide.
                         let e = if req.cast {
@@ -2474,7 +2523,7 @@ impl Playback {
         if bookmarked_near(&self.markers, t) {
             return Ok(false);
         }
-        let name = tr!("bookmark-name", time = crate::ui::fmt_time(t));
+        let name = tr!("bookmark-name", time = fmt_time(t));
         let rows = match self.record_id {
             Some(id) => vec![library.add_marker(id, t, &name)?],
             None => Vec::new(),
@@ -2810,7 +2859,7 @@ fn damage_notice(jumps: u64, skipped: f64) -> Option<Notice> {
             tr!(
                 "notice-damaged",
                 count = jumps,
-                time = crate::ui::fmt_time(skipped.ceil())
+                time = fmt_time(skipped.ceil())
             ),
         )
     })
@@ -2825,7 +2874,7 @@ fn damage_skip_step(seen_jumps: &mut u64, skipping: bool, total_jumps: u64) -> (
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -3957,16 +4006,16 @@ mod tests {
     }
 
     /// A clip of the test data, opened anew each time, and its library.
-    struct Clip {
+    pub(crate) struct Clip {
         location: String,
-        library: Library,
+        pub(crate) library: Library,
         id: MediaId,
         opener: Arc<Opener>,
         reports: Reports,
     }
 
     impl Clip {
-        fn new(file: &str) -> Clip {
+        pub(crate) fn new(file: &str) -> Clip {
             let location = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../fp-media/tests/data")
                 .join(file)
@@ -3983,7 +4032,7 @@ mod tests {
             }
         }
 
-        fn play(&self) -> Playback {
+        pub(crate) fn play(&self) -> Playback {
             let request = OpenRequest {
                 location: self.location.clone(),
                 ..Default::default()
@@ -4001,6 +4050,11 @@ mod tests {
             )
             .unwrap()
             .playback
+        }
+
+        /// The adjustments saved with it.
+        pub(crate) fn saved_view(&self) -> Option<ViewSettings> {
+            self.library.get(self.id).unwrap().unwrap().view_settings
         }
 
         fn detected(&self) -> DetectedFormat {
@@ -4872,7 +4926,7 @@ mod tests {
 
         // 2. Reopen from Home / History without an explicit pick: automatic
         //    sidecar detection still finds Film.srt.
-        let mut from_history = crate::ui::library::request(&record);
+        let mut from_history = OpenRequest::of_record(&record);
         assert!(from_history.entry.is_none() && from_history.source_id.is_none());
         from_history.start_at = Some(0.5);
         from_history.paused = true;
@@ -4892,7 +4946,7 @@ mod tests {
         assert!(wait_closed(Duration::from_secs(5)));
 
         let record = library.continue_watching(10).unwrap().remove(0);
-        let mut from_home = crate::ui::library::request(&record);
+        let mut from_home = OpenRequest::of_record(&record);
         from_home.start_at = Some(1.2);
         from_home.paused = true;
         let pb = open(from_home, &opener, &library, &settings, &reports)

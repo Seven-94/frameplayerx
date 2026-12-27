@@ -308,7 +308,7 @@ impl App {
         let (profile, source) = (p.id.clone(), source.to_string());
         self.jobs.spawn("profile-picture", move || {
             let name = src.name().to_string();
-            let result = src.account_picture().map_err(|e| ui::errors::source(&e));
+            let result = src.account_picture().map_err(|e| crate::errors::source(&e));
             Job::ProfilePicture {
                 profile,
                 source,

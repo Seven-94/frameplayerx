@@ -267,7 +267,7 @@ impl Sim {
             })
             .unwrap_or_default()
             .iter()
-            .map(crate::ui::library::request)
+            .map(crate::playback::OpenRequest::of_record)
             .collect()
     }
 

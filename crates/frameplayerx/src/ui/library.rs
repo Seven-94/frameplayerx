@@ -4,11 +4,11 @@
 use super::page::{self, Card};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{
-    Action, FormatFilter, HomeRows, HomeServer, LibraryGrid, Screen, View, fmt_size, fmt_time,
-    icons,
-};
+use super::{Action, FormatFilter, HomeRows, HomeServer, LibraryGrid, Screen, View, icons};
 use crate::playback::OpenRequest;
+use crate::wording::{
+    display_title, evidence_label, fmt_date, fmt_size, fmt_time, format_label, format_short,
+};
 use egui::{Align, Align2, Color32, Layout, RichText, Sense, Vec2};
 use fp_core::format::{DetectedFormat, Evidence, VideoFormat};
 use fp_library::{MediaRecord, Sort};
@@ -327,7 +327,7 @@ fn status_toast(ctx: &egui::Context, v: &mut View) {
     widgets::status_pill(ctx, Align2::CENTER_BOTTOM, Vec2::new(0.0, -24.0), |ui| {
         if let Some(o) = opening {
             ui.spinner();
-            let title = widgets::display_title(&o);
+            let title = display_title(&o);
             widgets::toast_text(ui, &v.state.opening_text(&title));
         } else if let Some(e) = err {
             ui.label(
@@ -346,22 +346,8 @@ fn status_toast(ctx: &egui::Context, v: &mut View) {
     });
 }
 
-pub(crate) fn request(r: &MediaRecord) -> OpenRequest {
-    OpenRequest {
-        location: r.location.clone(),
-        source_id: (!r.source_id.is_empty()
-            && !fp_core::local::is_path(&r.location)
-            && !r.location.starts_with(fp_core::volume::SCHEME))
-        .then(|| r.source_id.clone()),
-        entry: None,
-        title: Some(r.title.clone()),
-        start_at: None,
-        ..Default::default()
-    }
-}
-
 pub(crate) fn open_record(r: &MediaRecord) -> Action {
-    Action::Open(request(r))
+    Action::Open(OpenRequest::of_record(r))
 }
 
 /// Every video of `g`'s search and filters, in its order, for Play all.
@@ -372,7 +358,7 @@ pub(super) fn play_all(v: &View, g: &LibraryGrid) -> Vec<OpenRequest> {
         ..g.query()
     };
     let records = v.services.library.search(&q).unwrap_or_default();
-    records.iter().map(request).collect()
+    records.iter().map(OpenRequest::of_record).collect()
 }
 
 /// The format a video plays in: until something identifies it, the
@@ -391,7 +377,7 @@ pub(super) fn facts(r: &MediaRecord, default: VideoFormat) -> String {
     if let Some(d) = r.duration {
         f.push(fmt_time(d));
     }
-    f.push(widgets::format_short(&shown_format(r, default).format));
+    f.push(format_short(&shown_format(r, default).format));
     f.join("  ·  ")
 }
 
@@ -399,14 +385,14 @@ pub(super) fn facts(r: &MediaRecord, default: VideoFormat) -> String {
 /// "…".
 fn record_card(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord, list: bool) -> page::CardResponse {
     let thumb = r.picture();
-    let title = widgets::display_title(&r.title);
+    let title = display_title(&r.title);
     let facts = if list {
         // A row says its badge, the format, beside the facts.
         r.duration.map(fmt_time).unwrap_or_default()
     } else {
         facts(r, v.settings.default_format)
     };
-    let badge = widgets::format_short(&shown_format(r, v.settings.default_format).format);
+    let badge = format_short(&shown_format(r, v.settings.default_format).format);
     page::tile(
         ui,
         v.thumbs,
@@ -476,7 +462,7 @@ fn hero(ui: &mut egui::Ui, v: &mut View, rows: &HomeRows) {
         let room = inner.available_width();
         widgets::title_line(
             inner,
-            &widgets::display_title(&r.title),
+            &display_title(&r.title),
             theme::font(Weight::Bold, 42.0),
             Color32::WHITE,
             room,
@@ -555,7 +541,7 @@ fn home_server(ui: &mut egui::Ui, v: &mut View) {
         v.actions.push(Action::Catalog {
             source: h.source.clone(),
             seq: p.seq,
-            load: super::catalog::Load::Front { retry: false },
+            load: crate::services::catalog::Load::Front { retry: false },
         });
     }
     super::catalog::home_server(ui, v, &h.source, &name, &mut h.view);
@@ -909,8 +895,8 @@ fn details(ui: &mut egui::Ui, v: &mut View, id: fp_library::MediaId) {
             let shown = shown_format(&r, v.settings.default_format);
             let format = tr!(
                 "library-format-value",
-                format = super::format_label(&shown.format),
-                evidence = super::evidence_label(shown.evidence)
+                format = format_label(&shown.format),
+                evidence = evidence_label(shown.evidence)
             );
             let location = v
                 .services
@@ -944,7 +930,7 @@ fn details(ui: &mut egui::Ui, v: &mut View, id: fp_library::MediaId) {
                         services: v.services,
                         actions: v.actions,
                     };
-                    super::downloads::button(ui, parts, &request(&r), &r.title);
+                    super::downloads::button(ui, parts, &OpenRequest::of_record(&r), &r.title);
                     if r.last_played.is_some()
                         && widgets::button(
                             ui,
@@ -1009,11 +995,11 @@ fn details(ui: &mut egui::Ui, v: &mut View, id: fp_library::MediaId) {
 fn details_side(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) {
     ui.spacing_mut().item_spacing.y = 8.0;
     ui.label(
-        RichText::new(widgets::display_title(&r.title))
+        RichText::new(display_title(&r.title))
             .font(theme::font(Weight::Bold, 34.0))
             .color(theme::TEXT),
     );
-    let mut f = vec![widgets::format_short(
+    let mut f = vec![format_short(
         &shown_format(r, v.settings.default_format).format,
     )];
     if let Some(d) = r.duration {
@@ -1032,7 +1018,7 @@ fn details_side(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) {
         f.push(tr!("library-watched-times", count = r.play_count));
     }
     if let Some(t) = r.last_played {
-        f.push(tr!("library-last-watched", date = super::fmt_date(t)));
+        f.push(tr!("library-last-watched", date = fmt_date(t)));
     }
     page::facts(ui, &f);
     ui.add_space(10.0);
@@ -1072,7 +1058,7 @@ fn details_side(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) {
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
-        super::queue::buttons(ui, v, &request(r));
+        super::queue::buttons(ui, v, &OpenRequest::of_record(r));
     });
     ui.add_space(4.0);
     if let Some(stars) = widgets::stars(ui, f32::from(r.rating)) {

@@ -212,7 +212,7 @@ which sends their changes as pull requests.
   changes. `const` and `static` items can't call it, so lists of labels are
   functions.
 - Errors from `fp-sources` and `fp-media` are put into words in
-  `ui/errors.rs`. Text from servers, decoders and drivers shows as it comes.
+  `errors.rs`. Text from servers, decoders and drivers shows as it comes.
 - The phone remote's pages (`crates/fp-remote/src/web/`) are filled in as they
   are served, by `remote_page_text` in `services.rs`: write
   `{{remote-send:Send}}` in the HTML and `t('remote-sent', 'Sent to headset')`
@@ -437,14 +437,22 @@ own way goes in `platform/`, however few lines it is. What several crates need
 goes in `fp-core`, which already has the clock (`time`), writing a file whole
 (`files`) and names in order (`text`).
 
+Beside the folders, `wording.rs` has what the app calls things (times, formats,
+languages) and `errors.rs` what it says went wrong. `input/`,
+`playback/`, `services/` and `platform/` don't use `ui/`, apart from its colours
+and fonts (`ui/theme.rs`), which the PC window has too.
+
 ### The loop
 
 One loop owns the OpenXR session and the Vulkan device. Each frame it reads the
 controllers, builds the interface with egui and draws both eyes: the video
 through the projection shader, then the panels as quads in the scene.
 
-- Interface code doesn't change the app's state. It returns `Action`s, which
-  `App::apply` carries out.
+- Interface code only reads the open video and what the services hold. To change
+  them it returns `Action`s, which `App::apply` carries out once every panel is
+  drawn, in the same frame. What it changes in place, as egui's controls do, is
+  the settings, which are saved when they differ, and what a page keeps for
+  itself, such as an open tab.
 - Anything slow (opening a video, browsing a server, scanning folders) runs as
   a background job whose result comes back on a channel, so a frame never waits
   on the network.
@@ -788,8 +796,8 @@ A saved reference to a network video looks like this
 
 ### Media servers
 
-Jellyfin, Emby and Plex implement `fp_sources::Catalog`, which `ui/catalog.rs`
-browses. Capability flags hide what a server doesn't have.
+Jellyfin, Emby and Plex implement `fp_sources::Catalog`.
+`services/catalog.rs` asks for its pages and `ui/catalog.rs` shows them. Capability flags hide what a server doesn't have.
 
 - **Markers.** A video's intro, recap and credits
   (`fp_core::source::Segment`) come from Jellyfin's `/MediaSegments`, Emby's

@@ -9,6 +9,7 @@ use super::widgets::{self, Kind, ListArea, Tip};
 use super::{Action, SettingsTab, UiState, View, icons};
 use crate::platform::audio_outputs::AudioOutput;
 use crate::settings::{AUTOMATIC, HapticDeviceConfig, SCREEN_HEIGHT_MAX, SoundSettings};
+use crate::wording::{fmt_size, fmt_time, language_name};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 
 /// Each page's icon and name. The Frame controller, which the icon font
@@ -478,7 +479,7 @@ fn general(ui: &mut egui::Ui, v: &mut View) {
 fn download_to(ui: &mut egui::Ui, s: &mut crate::settings::Settings) {
     let room = |card: Option<&fp_sources::CardRef>| {
         crate::services::downloads::room_at(&crate::services::downloads::root_location(card))
-            .map(super::fmt_size)
+            .map(fmt_size)
     };
     let cards: Vec<fp_sources::CardRef> = fp_core::volume::mounted()
         .into_iter()
@@ -768,7 +769,7 @@ fn playback(ui: &mut egui::Ui, v: &mut View) {
 fn video_position(ui: &mut egui::Ui, v: &mut View) {
     note(ui, tr!("settings-video-position-desc"));
     // Here too, so the browse panel can be put back without a video open.
-    let moved = super::player::placement_moved(v.settings, v.playback.as_deref());
+    let moved = super::player::placement_moved(v.settings, v.playback);
     widgets::rows(ui, |r| {
         super::player::placement_row(r, tr!("settings-placement-desc"), moved, v.actions);
     });
@@ -913,7 +914,7 @@ fn audio_language(r: &mut widgets::Rows<'_>, s: &mut crate::settings::Settings, 
     let shown = match s.audio_language.as_deref() {
         None => own.to_string(),
         Some(AUTOMATIC) => automatic_shown(s),
-        Some(code) => super::language_name(code).unwrap_or_default(),
+        Some(code) => language_name(code).unwrap_or_default(),
     };
     let mut languages = vec![(AUTOMATIC, automatic)];
     languages.extend(track_languages(*open));
@@ -994,7 +995,7 @@ fn audio_device(
 
 /// Automatic for subtitles and audio, with the language it is.
 fn automatic_shown(s: &crate::settings::Settings) -> String {
-    let name = super::language_name(s.automatic_language()).unwrap_or_default();
+    let name = language_name(s.automatic_language()).unwrap_or_default();
     tr!("settings-language-automatic", language = name)
 }
 
@@ -1003,7 +1004,7 @@ fn track_languages(open: bool) -> impl Iterator<Item = (&'static str, String)> {
     fp_core::language::LANGUAGES
         .iter()
         .filter(move |_| open)
-        .map(|(code, _, _)| (*code, super::language_name(code).unwrap_or_default()))
+        .map(|(code, _, _)| (*code, language_name(code).unwrap_or_default()))
 }
 
 /// Which subtitles videos start with, in which language, and how far away,
@@ -1039,7 +1040,7 @@ fn subtitles(ui: &mut egui::Ui, s: &mut crate::settings::Settings, languages_ope
         if s.subtitles != SubtitleMode::Off {
             let shown = match s.subtitle_language.as_deref() {
                 None => automatic_shown(s),
-                Some(code) => super::language_name(code)
+                Some(code) => language_name(code)
                     .unwrap_or_else(|| tr!("settings-language-not-set").to_string()),
             };
             let languages: Vec<_> = track_languages(*languages_open).collect();
@@ -1309,7 +1310,7 @@ fn remote(ui: &mut egui::Ui, v: &mut View) {
             let desc = match left {
                 Some(left) => tr!(
                     "settings-cast-discoverable",
-                    time = super::fmt_time(left.as_secs_f64().ceil())
+                    time = fmt_time(left.as_secs_f64().ceil())
                 ),
                 None => tr!("settings-cast-find-desc").to_owned(),
             };

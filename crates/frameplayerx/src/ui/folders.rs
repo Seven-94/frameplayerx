@@ -5,8 +5,9 @@
 use super::page;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, Browse, ServerKey, View, fmt_date, fmt_size, fmt_time, icons};
+use super::{Action, Browse, ServerKey, View, icons};
 use crate::playback::OpenRequest;
+use crate::wording::{display_title, fmt_date, fmt_size, fmt_time, format_short};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 use fp_core::source::{Entry, EntryKind};
 use fp_sources::EntrySort;
@@ -401,7 +402,7 @@ fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
     let title = if e.kind == EntryKind::Directory {
         e.name.clone()
     } else {
-        widgets::display_title(&e.name)
+        display_title(&e.name)
     };
     painter.text(
         thumb.right_center() + Vec2::new(18.0, -12.0),
@@ -415,7 +416,7 @@ fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
         facts.push(tr!("sources-folder").to_string());
     }
     if let Some(f) = e.format {
-        facts.push(widgets::format_short(&f));
+        facts.push(format_short(&f));
     }
     if let Some(d) = e.duration {
         facts.push(fmt_time(d));

@@ -4,6 +4,7 @@
 use super::*;
 use crate::playback::skips::Offer;
 use crate::playback::styled_subtitles::StyledSubtitles;
+use crate::wording::display_title;
 use fp_media::ass::Drawn;
 use fp_media::audio::surround;
 use fp_render::SubtitleOverlay;
@@ -655,7 +656,7 @@ impl App {
                 let card = next
                     .and_then(|i| self.queue.items.get(i))
                     .map(|r| ui::player::NextUp {
-                        title: ui::widgets::display_title(&r.shown_title()),
+                        title: display_title(&r.shown_title()),
                         picture: r.entry.as_ref().and_then(|e| e.thumbnail_url.clone()),
                     });
                 (
@@ -1276,7 +1277,7 @@ impl App {
                 settings,
                 services,
                 thumbs: if idx == SKIP { skip_thumbs } else { thumbs },
-                playback: playback.as_mut(),
+                playback: playback.as_ref(),
                 actions: &mut actions,
                 passthrough_available,
                 devices: &devices,
