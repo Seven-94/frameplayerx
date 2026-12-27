@@ -583,6 +583,9 @@ video's projection and stereo layout.
 - `fp-media/src/v4l2/` is the decoder: what its driver allows and needs in a file
   for each subject, which build and are tested everywhere, and the device itself
   in `linux/`. Its `mod.rs` explains the driver.
+- `fp-render/src/renderer/` records each frame: the video, the panels, and the
+  two eye passes, which are drawn again only when something changed
+  (`reuse.rs`).
 
 ### HLS streams
 
