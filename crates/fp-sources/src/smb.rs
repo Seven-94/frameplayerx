@@ -1009,6 +1009,11 @@ mod tests {
         );
     }
 
+    /// Made at run time, for code scanning; long, so nothing else contains it.
+    fn password() -> String {
+        (!u64::from(std::process::id())).to_string()
+    }
+
     fn config() -> SmbConfig {
         SmbConfig {
             id: "s".into(),
@@ -1017,7 +1022,7 @@ mod tests {
             port: None,
             share: "media".into(),
             path: "vr/new".into(),
-            credentials: Some(Credentials::new("bob", "hunter2")),
+            credentials: Some(Credentials::new("bob", password())),
             parallel_downloads: true,
             library: false,
         }
@@ -1032,8 +1037,8 @@ mod tests {
         }
         let s = s.unwrap();
         assert_eq!(s.root(), "smb://nas.local/media/vr/new");
-        assert!(!s.describe().contains("hunter2"));
-        assert!(!format!("{s:?}").contains("hunter2"));
+        assert!(!s.describe().contains(&password()));
+        assert!(!format!("{s:?}").contains(&password()));
         assert_eq!(
             s.parent("smb://nas.local/media/vr/new/a.mp4"),
             Some(crate::location::encode("s", "smb", ""))
@@ -1112,6 +1117,6 @@ mod tests {
         let s = SmbSource::new(&c).unwrap();
         let err = s.list(None).unwrap_err();
         assert!(matches!(err, Error::Smb(_)), "{err:?}");
-        assert!(!err.to_string().contains("hunter2"));
+        assert!(!err.to_string().contains(&password()));
     }
 }
