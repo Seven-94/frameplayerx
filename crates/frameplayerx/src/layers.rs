@@ -13,10 +13,12 @@ const BETWEEN: &str = "world";
 /// What the PC version's window draws with is the interface's.
 const ALLOWED: [(&str, &str); 1] = [("platform", "ui::theme")];
 
-/// The paths in `code` that start at the crate, `use crate::{a, b}` too.
+/// The paths in `code` that start at the crate, `use crate::{a, b}` too, and
+/// those that go up with `super::`, which can get there as well.
 fn crate_paths(code: &str) -> Vec<String> {
     let mut found = Vec::new();
-    for (at, start) in code.match_indices("crate::") {
+    let starts = ["crate::", "super::"];
+    for (at, start) in starts.iter().flat_map(|s| code.match_indices(s)) {
         let rest = &code[at + start.len()..];
         match rest.strip_prefix('{') {
             Some(group) => {
@@ -80,7 +82,7 @@ fn what_the_interface_is_built_on_does_not_use_it() {
                     .iter()
                     .any(|(part, may)| *part == name && path.starts_with(may));
                 if UPPER.contains(&first) && !allowed {
-                    wrong.push(format!("{}: crate::{path}", file.display()));
+                    wrong.push(format!("{}: {path}", file.display()));
                 }
             }
         }
@@ -96,4 +98,6 @@ fn paths_are_found_alone_and_in_groups() {
         crate_paths(code),
         ["app::{App, Job}", "settings", "ui::theme::BG"]
     );
+    let up = crate_paths("use super::super::ui::View;");
+    assert!(up.contains(&"ui::View".to_string()), "{up:?}");
 }
