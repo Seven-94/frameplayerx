@@ -21,6 +21,7 @@
   <link rel="preload" href="/fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="/fonts/Inter-Bold.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/site.css">
+  <script src="/clip.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -110,6 +111,14 @@
     <section class="section band" aria-labelledby="picture-title">
       <div class="wrap">
         <h2 id="picture-title">Picture and comfort</h2>
+        <figure class="wide">
+          <div class="clip">
+            <video width="1280" height="812" poster="/media/adjust-clip.webp" preload="none" muted loop playsinline aria-label="A silent clip: in the Adjust panel beside a film, a slider curves the screen, then another brightens the picture">
+              <source src="/media/adjust-clip.mp4" type="video/mp4">
+            </video>
+            <button type="button" aria-label="Play the clip" hidden><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6 3.8v12.4a.8.8 0 0 0 1.2.7l10-6.2a.8.8 0 0 0 0-1.4l-10-6.2A.8.8 0 0 0 6 3.8z"/></svg></button>
+          </div>
+        </figure>
         <div class="ruled">
           <div>
             <h3>Adjustments</h3>
