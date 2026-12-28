@@ -1097,7 +1097,8 @@ in plain words. Each `feat`, `fix` and `perf` commit adds a file to
 - Fill in every language, machine-translated, in the same commit.
   `cargo test -p frameplayerx whats_new` checks that none is missing.
 - A later commit on the same branch that changes the feature edits its file.
-  Rewording a file that has shipped doesn't show it again.
+  Rewording a file that has shipped doesn't show it again, but changes it on the
+  [website](#the-website).
 
 Packaging runs `tools/whats-new.sh`, which gives each file the first version
 that shipped it, from the release tags. Local builds show no What's New;
@@ -1149,7 +1150,10 @@ The `workers.dev` address stays active for copies of the app that use it.
 (`/developers`) are made from `docs/USER-GUIDE.md` and `docs/DEVELOPMENT.md`
 when the site is built, with a page for each `## ` section, so edit the
 Markdown. Links to other files in the repository go to GitHub. The credits page
-(`/credits`) is the README's Credits section.
+(`/credits`) is the README's Credits section. The What's new page
+(`/changelog`) lists every stable release's [What's New](#whats-new) lines, in
+English, and the home page links to it with the newest one's number. Both read
+the release tags, so building the site needs the whole history and its tags.
 
 To see it on your computer, with Node.js 24, run this from the repository's
 root:
@@ -1170,7 +1174,8 @@ npx --yes wrangler@4.161.0 dev --config tools/crash-relay/wrangler.toml
   build script lists each guide's text for it, in `search.json`.
 - `site/_redirects` sends old addresses to where their content went.
 
-`.github/workflows/cloudflare.yml` deploys changes on `main`. It needs the
+`.github/workflows/cloudflare.yml` deploys changes on `main`, and CI runs it
+again after a stable release, whose tag the What's new page needs. It needs the
 `CLOUDFLARE_ACCOUNT_ID` Actions variable and the `CLOUDFLARE_API_TOKEN` secret,
 a token that may edit Workers in the account, read the zone and manage its
 Worker routes. To deploy by hand, sign in with

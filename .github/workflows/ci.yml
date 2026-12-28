@@ -614,6 +614,8 @@ jobs:
     concurrency: release
     permissions:
       contents: write
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     env:
       TAG: ${{ needs.version.outputs.tag }}
       PRERELEASE: ${{ needs.version.outputs.prerelease }}
@@ -793,3 +795,20 @@ jobs:
                else $fit.kept | join("\n") end) as $body
             | {content: ($head + $body), flags: 4, allowed_mentions: {parse: []}}' |
             curl -fsS --retry 3 -H 'Content-Type: application/json' -d @- "$DISCORD_WEBHOOK_URL"
+
+  # The website's What's new page lists a release once its tag exists, and
+  # GitHub starts no other workflow for a tag made with this run's token.
+  website:
+    if: >-
+      !cancelled()
+      && needs.release.outputs.published == 'true'
+      && needs.version.outputs.prerelease == 'false'
+    needs: [version, release]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: gh workflow run cloudflare.yml --ref main

@@ -7,7 +7,7 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { Lexer, Marked } from "marked";
 
-const REPO = "https://github.com/remotesojourner/frameplayerx";
+export const REPO = "https://github.com/remotesojourner/frameplayerx";
 const SITE = "https://frameplayerx.org.uk";
 const FRAME_CONTROL = "frame-control://install?manifest=" + encodeURIComponent(`${REPO}/releases/latest/download/frameplayerx.json`);
 
@@ -263,7 +263,7 @@ function pager(guide, previous, next) {
         </nav>`;
 }
 
-function page({ title, description, path, nav, footer, main, script }) {
+export function page({ title, description, path, nav, footer, main, script }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -323,6 +323,6 @@ function summary(tokens, limit = 155) {
   return text.slice(0, text.lastIndexOf(" ", limit - 1)).replace(/[,;:]$/, "") + "…";
 }
 
-function escape(text) {
+export function escape(text) {
   return String(text).replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
 }

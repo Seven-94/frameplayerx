@@ -1,6 +1,7 @@
 import { cp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildChangelog } from "./changelog.mjs";
 import { buildGuides } from "./guide.mjs";
 import { fillPage, readLayout } from "./layout.mjs";
 
@@ -37,6 +38,7 @@ for (const file of ["Inter-Regular.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf",
   await cp(join(fonts, file), join(output, "fonts", file));
 }
 await buildGuides(root, output, layout);
+await buildChangelog(root, output, layout);
 
 // Every page for search engines, except the 404 page and the page that only
 // opens Frame Control.
