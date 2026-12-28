@@ -227,6 +227,7 @@ settings-cast-devices = { $count ->
    *[other] 已允許 { $count } 部裝置
 }
 settings-cast-devices-desc = 在應用程式的裝置清單中選擇 FramePlayerX。每有新裝置，頭戴顯示器都會詢問。
+settings-cast-devices-desc-pc = 在應用程式的裝置清單中選擇 FramePlayerX。每有新裝置，都會在頭戴顯示器中詢問您。
 settings-cast-forget = 全部忘記
 settings-pair = 配對手機
 settings-pair-new-code = 新的配對碼

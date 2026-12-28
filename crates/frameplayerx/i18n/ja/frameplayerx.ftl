@@ -228,6 +228,7 @@ settings-cast-devices = { $count ->
    *[other] 許可したデバイス：{ $count } 台
 }
 settings-cast-devices-desc = アプリのデバイス一覧で FramePlayerX を選びます。新しいデバイスごとにヘッドセットで確認します。
+settings-cast-devices-desc-pc = アプリのデバイス一覧で FramePlayerX を選びます。新しいデバイスごとに、ヘッドセット内で確認を求められます。
 settings-cast-forget = すべて削除
 settings-pair = スマホをペアリング
 settings-pair-new-code = 新しいペアリングコード
