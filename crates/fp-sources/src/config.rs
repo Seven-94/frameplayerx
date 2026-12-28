@@ -754,6 +754,11 @@ pub fn load_configs(path: &Path) -> Result<Vec<SourceConfig>> {
 mod tests {
     use super::*;
 
+    /// Made at run time, for code scanning; long, so nothing else contains it.
+    fn password() -> String {
+        (!u64::from(std::process::id())).to_string()
+    }
+
     fn sample() -> Vec<SourceConfig> {
         vec![
             SourceConfig::Local(LocalConfig {
@@ -765,7 +770,7 @@ mod tests {
                 id: "w".into(),
                 name: "NAS".into(),
                 url: "webdavs://nas/vr/".into(),
-                credentials: Some(Credentials::new("bob", "hunter2")),
+                credentials: Some(Credentials::new("bob", password())),
                 insecure_tls: true,
                 parallel_downloads: false,
                 library: false,
@@ -786,7 +791,7 @@ mod tests {
                 port: None,
                 share: "media".into(),
                 path: "vr".into(),
-                credentials: Some(Credentials::new("bob", "hunter2")),
+                credentials: Some(Credentials::new("bob", password())),
                 parallel_downloads: false,
                 library: false,
             }),
@@ -965,8 +970,10 @@ mod tests {
         }));
         for c in &configs {
             let dbg = format!("{c:?}");
-            assert!(!dbg.contains("hunter2"), "{dbg}");
-            assert!(!c.describe().contains("hunter2"), "{}", c.describe());
+            for secret in ["hunter2", &password()] {
+                assert!(!dbg.contains(secret), "{dbg}");
+                assert!(!c.describe().contains(secret), "{}", c.describe());
+            }
         }
         assert_eq!(configs[0].id(), "l");
         assert_eq!(configs[3].name(), "Share");
