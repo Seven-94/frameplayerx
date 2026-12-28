@@ -560,7 +560,8 @@ mod tests {
             let opened = self
                 .open(source, location, !fp_sources::is_source_location(location))
                 .unwrap();
-            let p = opened.playback;
+            let mut p = opened.playback;
+            p.begin(&self.library);
             let id = p.record_id.unwrap();
             note(&self.opener, &self.library, id, p.request.entry.as_ref());
             p.close(&self.library);
@@ -604,7 +605,7 @@ mod tests {
         let now = app.record(&new).unwrap();
         assert!(now.favorite);
         assert_eq!(opened.playback.record_id, Some(now.id));
-        assert_eq!(app.library.history(9).unwrap().len(), 2);
+        assert_eq!(app.library.history(9).unwrap()[0].media_id, now.id);
     }
 
     #[test]
@@ -682,7 +683,7 @@ mod tests {
         opened.playback.close(&app.library);
         let opened = app.open("server", &at("1"), false).unwrap();
         assert_eq!(opened.were, [at("1")]);
-        assert_eq!(app.library.history(9).unwrap().len(), 4);
+        assert_eq!(app.library.history(9).unwrap().len(), 2);
     }
 
     #[test]

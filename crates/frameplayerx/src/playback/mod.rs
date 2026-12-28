@@ -31,7 +31,7 @@ use fp_library::{Library, MediaId, SessionId, TimedTrack};
 use fp_media::thumb::{Crop, Grabber};
 use fp_media::{Player, PlayerState, StreamInfo};
 use fp_sources::urlutil::last_segment;
-use fp_sources::{Source, TranscodeTarget};
+use fp_sources::{Source, TranscodeTarget, WatchSession};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
@@ -78,6 +78,8 @@ pub struct Playback {
     /// the library's.
     pub rating: u8,
     session: Option<SessionId>,
+    /// Until the viewer has it: see [`Self::begin`].
+    beginning: Option<Beginning>,
     pub format: VideoFormat,
     pub evidence: Evidence,
     /// Format the file would have without the user's override.
@@ -158,6 +160,16 @@ pub struct Playback {
     /// Skip intro, Skip credits and Up next as it plays.
     pub skips: skips::Skips,
     pub part: loop_part::LoopPart,
+}
+
+/// What starts once the viewer has the video ([`Playback::begin`]).
+struct Beginning {
+    /// The watch history keeps this play.
+    history: bool,
+    /// Who hears how watching it goes.
+    watch: Option<(Arc<dyn Source>, WatchSession)>,
+    /// Where it starts, seconds.
+    at: f64,
 }
 
 /// What a video keeps when it opens again as it plays, for another quality,
@@ -366,7 +378,7 @@ fn kept_with_video(mut s: ViewSettings, format: VideoFormat) -> ViewSettings {
 /// keeps for the video; it may never answer.
 pub(crate) struct PendingWatch {
     source: Arc<dyn Source>,
-    answer: mpsc::Receiver<fp_sources::WatchSession>,
+    answer: mpsc::Receiver<WatchSession>,
 }
 
 impl PendingWatch {
@@ -984,6 +996,22 @@ impl Playback {
         }
         self.evidence = found.evidence;
         std::mem::replace(&mut self.format, found.format) != found.format
+    }
+
+    /// The viewer has the video: the watch history has it from now on, and its
+    /// server hears of it. One closed without this, as another was picked
+    /// while it opened, was never watched.
+    pub fn begin(&mut self, library: &Library) {
+        let Some(beginning) = self.beginning.take() else {
+            return;
+        };
+        self.session = self
+            .record_id
+            .filter(|_| beginning.history)
+            .and_then(|id| library.start_playback(id).ok());
+        self.watch = beginning.watch.map(|(source, session)| {
+            Watch::start_session(&self.reports, source, session, beginning.at)
+        });
     }
 
     /// Saves progress every few seconds and at the end.

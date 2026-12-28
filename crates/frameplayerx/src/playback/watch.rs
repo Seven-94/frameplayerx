@@ -4,7 +4,6 @@
 //! order, so a slow server never holds up the frame loop and one video's
 //! "stopped" reaches the server before the next one's "started".
 
-use fp_core::source::Entry;
 use fp_sources::{Source, WatchEvent, WatchKind, WatchSession};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -107,25 +106,7 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// Tells the server `video` came from that it started at `position`,
-    /// when the server keeps track. May ask the server (see
-    /// [`Source::watch_session`]).
-    pub fn start(
-        reports: &Reports,
-        source: Arc<dyn Source>,
-        video: &Entry,
-        position: f64,
-    ) -> Option<Watch> {
-        let session = Arc::new(source.watch_session(video)?);
-        Some(Self::start_session(
-            reports,
-            source,
-            (*session).clone(),
-            position,
-        ))
-    }
-
-    /// Starts reports using the session that opened the media stream.
+    /// Tells `source` that the video of `session` started at `position`.
     pub fn start_session(
         reports: &Reports,
         source: Arc<dyn Source>,
@@ -224,6 +205,7 @@ fn change(before: (f64, bool, f64), elapsed: f64, now: (f64, bool, f64)) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fp_core::source::Entry;
     use fp_sources::{Result, SourceKind};
     use std::sync::Mutex;
 
@@ -284,11 +266,6 @@ mod tests {
         fn open(&self, l: &str) -> Result<Arc<dyn fp_core::ByteSource>> {
             Err(fp_sources::Error::NotFound(l.into()))
         }
-        fn watch_session(&self, video: &Entry) -> Option<WatchSession> {
-            let mut s = Recorder::session(&video.location);
-            s.title.clone_from(&video.name);
-            Some(s)
-        }
         fn report_watch(&self, session: &WatchSession, event: WatchEvent) -> Result<()> {
             // Slow enough that reports queue up behind each other.
             std::thread::sleep(Duration::from_millis(30));
@@ -319,10 +296,10 @@ mod tests {
     fn videos_report_in_order_and_quitting_waits() {
         let reports = Reports::start();
         let rec = Arc::new(Recorder(Mutex::default()));
-        let video = |l: &str| Entry::new(l, l, fp_core::EntryKind::Video);
-        let a = Watch::start(&reports, rec.clone(), &video("a"), 0.0).unwrap();
-        a.stop(5.0, |_| ());
-        let mut b = Watch::start(&reports, rec.clone(), &video("b"), 0.0).unwrap();
+        let start =
+            |video| Watch::start_session(&reports, rec.clone(), Recorder::session(video), 0.0);
+        start("a").stop(5.0, |_| ());
+        let mut b = start("b");
         b.update(0.0, false, 1.0, true);
         b.update(0.0, true, 1.0, true);
         b.stop(0.0, |_| ());
@@ -345,8 +322,8 @@ mod tests {
     fn nothing_is_reported_while_opening() {
         let reports = Reports::start();
         let rec = Arc::new(Recorder(Mutex::default()));
-        let v = Entry::new("v", "v", fp_core::EntryKind::Video);
-        let mut w = Watch::start(&reports, rec.clone(), &v, 120.0).unwrap();
+        let session = Recorder::session("v");
+        let mut w = Watch::start_session(&reports, rec.clone(), session, 120.0);
         // The position reads 0 and then the resume point while opening.
         w.update(0.0, false, 1.0, false);
         w.update(120.0, false, 1.0, false);

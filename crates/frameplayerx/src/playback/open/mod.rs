@@ -15,10 +15,11 @@ pub(crate) use server::picked_source_subtitles;
 use super::request::{OpenRequest, title_from_name};
 use super::subtitles::Pick;
 use super::trickplay;
-use super::watch::{Reports, Watch};
+use super::watch::Reports;
 use super::{
-    Backdrop, BackdropSearch, CLOSE_WAIT, PendingWatch, Playback, SecondReader, hardware_holders,
-    has_hardware_decoder, markers, read_subtitle_file, slow_decode_notice, wait_closed,
+    Backdrop, BackdropSearch, Beginning, CLOSE_WAIT, PendingWatch, Playback, SecondReader,
+    hardware_holders, has_hardware_decoder, markers, read_subtitle_file, slow_decode_notice,
+    wait_closed,
 };
 use crate::services::{OpenError, Opener};
 use crate::settings::Settings;
@@ -243,11 +244,6 @@ fn playing(
         .and_then(|e| e.rating)
         .or(record.as_ref().map(|r| r.rating))
         .unwrap_or(0);
-    // Without a session nothing of this play is kept: no history, no
-    // resume point.
-    let session = record_id
-        .filter(|_| settings.watch_history && !settings.history_paused)
-        .and_then(|id| library.start_playback(id).ok());
     // The server's are of the file's own video track.
     let trickplay = source
         .as_ref()
@@ -261,13 +257,19 @@ fn playing(
     let (watch, pending_watch) = match (source, &download) {
         (Some(src), Some(_)) => (None, Some(PendingWatch::ask(src, as_entry))),
         (Some(src), None) => (
-            match server_session {
-                Some(session) => Some(Watch::start_session(reports, src, session, start_at)),
-                None => Watch::start(reports, src, &as_entry, start_at),
-            },
+            server_session
+                .or_else(|| src.watch_session(&as_entry))
+                .map(|session| (src, session)),
             None,
         ),
         (None, _) => (None, None),
+    };
+    let beginning = Beginning {
+        // Without it nothing of this play is kept: no history, no resume
+        // point.
+        history: settings.watch_history && !settings.history_paused,
+        watch,
+        at: start_at,
     };
     // A stream only sent as it plays can't be read a second time; a transcode's
     // file can.
@@ -297,7 +299,8 @@ fn playing(
         title,
         record_id,
         rating,
-        session,
+        session: None,
+        beginning: Some(beginning),
         format: resolved.format,
         evidence: resolved.evidence,
         detected,
@@ -329,7 +332,7 @@ fn playing(
         damaged_jumps: 0,
         damaged_skipped: 0.0,
         skipping_since: None,
-        watch,
+        watch: None,
         pending_watch,
         reports: reports.clone(),
         downloaded: download.is_some(),

@@ -163,6 +163,7 @@ impl App {
                 if let Some(old) = self.playback.take() {
                     self.close_video(old);
                 }
+                o.playback.begin(&self.services.library);
                 if let Some(h) = self.services.haptics() {
                     h.load(o.scripts);
                 }
