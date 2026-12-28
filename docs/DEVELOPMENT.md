@@ -23,12 +23,13 @@ using the app, see the [user guide](USER-GUIDE.md).
 ### Requirements
 
 - **Linux** (Ubuntu or Debian), or **Windows with Ubuntu under WSL2**. The
-  [PC version](#the-pc-version) is built on Windows itself.
+  [PC version](#the-pc-version) is developed on Windows itself.
 - **Rust** through rustup, which installs the version in `rust-toolchain.toml`
   with clippy, rustfmt and the ARM64 target.
 - **The tools in `tools/requirements.txt`**, from a virtualenv (the file says
-  how): zig and cargo-zigbuild for builds for the Frame, meson for dav1d and
-  libass, and git-cliff for releases.
+  how): zig and cargo-zigbuild for builds for the Frame and of the Mac's
+  installer, cargo-xwin for the PC version's packages for Windows, meson for
+  dav1d and libass, and git-cliff for releases.
 - **For FFmpeg and libass**: ninja, nasm, pkg-config and a C++ compiler.
 - **For the depth model of Show in 3D**, which only the packages need: ninja and
   cmake.
@@ -87,8 +88,17 @@ export PATH="$PWD/third_party/ffmpeg/x86_64-windows/lib:$PATH"
 cargo test --workspace --exclude frame-probe --exclude frameplayerx-install
 cargo clippy --workspace --exclude frame-probe --all-targets
 cargo run --release -p frameplayerx       # with SteamVR as the OpenXR runtime
-tools/package-windows.sh                  # the setup program and the zip, into dist/
+tools/package-windows.sh                  # the zip and the setup program, into dist/
 ```
+
+Releases are compiled on Linux, where the compiler takes half the time.
+`tools/package-windows.sh` makes the zip there too, with `apt install clang llvm`
+and cargo-xwin. That downloads Visual C++'s and Windows' libraries from Microsoft
+the first time, and using it accepts
+[Microsoft's licence](https://go.microsoft.com/fwlink/?LinkId=2086102) for them.
+On few cores that takes minutes with the published cargo-xwin, and far less with
+one from `tools/build-cargo-xwin.sh`. The setup program needs Windows:
+`tools/windows-setup.sh <zip>` makes it from the zip.
 
 `frame-probe` only runs on a Frame. What only the PC version does is in
 `crates/frameplayerx/src/platform/pc/`, with each system's part beside it in
@@ -1063,10 +1073,19 @@ stable tag.
   PC, and the Desktop Mode installer, which is the Linux PC's as well, with its
   launchers.
   Its page starts with which file is for what (`tools/release-files.sh`).
-- **`frameplayerx-install` is rebuilt only when it changed**, else taken from
-  CI's cache, so a release doesn't wait for a macOS runner. When it did change
-  and GitHub has none free for 15 minutes, nothing is released: re-run the job
-  that didn't finish.
+- **FFmpeg, the depth model and cargo-xwin are built once**, by the `libraries`
+  workflow, when their scripts or the tools they need change. They are kept in
+  the `libraries` release, a pre-release that no installer or update check
+  offers, under a name that ends in a fingerprint of what they were built from.
+  A pull request that changes them adds its build there; one from a fork builds
+  them for itself on each run. Any file deleted there is built again when it is
+  next needed.
+- **The Mac's `frameplayerx-install` is built on Linux**
+  (`tools/build-mac-installer.sh`), as GitHub has few Macs, so nothing tests it
+  on one.
+- **The PC version for Windows is compiled on Linux** as well, by the
+  `package-windows` job. The `setup-program` job then starts it on Windows and
+  makes its setup program, and lint and tests run there too.
 
 ### Setting up once
 

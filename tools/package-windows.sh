@@ -1,26 +1,46 @@
 #!/usr/bin/env bash
-# Builds the PC version and writes its packages into dist/:
+# Builds the PC version for Windows and writes its packages into dist/:
 #
-#   dist/FramePlayerX-PC-Setup-<version>.exe    the setup program
-#   dist/frameplayerx-pc-<version>-windows.zip  the same without one, which
-#                                               in-app updates use
+#   dist/frameplayerx-pc-<version>-windows.zip  what in-app updates use
+#   dist/FramePlayerX-PC-Setup-<version>.exe    the setup program, only on
+#                                               Windows (tools/windows-setup.sh)
 #
-# Usage, on Windows in Git Bash: tools/package-windows.sh
+# Usage, on Linux or on Windows in Git Bash: tools/package-windows.sh
 #
-# Needs: Rust with Visual Studio's C++ build tools, Python 3, Inno Setup 6.7
-# (ISCC says where its compiler is, if not in Program Files), and FFmpeg's
-# DLLs and the depth model, which are cross-compiled on Linux or in WSL
-# (tools/build-ffmpeg.sh x86_64-windows, tools/build-depth.sh x86_64-windows).
+# Releases are built on Linux, where the compiler takes half the time. That
+# needs clang, llvm and cargo-xwin (tools/requirements.txt, or the faster one of
+# tools/build-cargo-xwin.sh), which downloads Visual C++'s and Windows' libraries
+# from Microsoft, under Microsoft's licence for them, into target/xwin. On
+# Windows it needs Visual Studio's C++ build tools, Python 3 and what
+# tools/windows-setup.sh does.
+#
+# Both need FFmpeg's DLLs and the depth model, which are cross-compiled on
+# Linux or in WSL (tools/build-ffmpeg.sh x86_64-windows, tools/build-depth.sh
+# x86_64-windows).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target=x86_64-pc-windows-msvc
-version="$(cargo metadata --no-deps --format-version 1 | python -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="frameplayerx"))' | tr -d '\r')"
+built="${CARGO_TARGET_DIR:-$PWD/target}"
+if [ "${OS:-}" = Windows_NT ]; then
+  python=python
+  build=(cargo build)
+else
+  python=python3
+  build=(cargo xwin build)
+  PATH="$PWD/third_party/cargo-xwin/bin:$PATH"
+  # Ubuntu has LLVM's tools here, on PATH only under names with a version.
+  for tool in clang llvm-ar llvm-rc; do
+    command -v "$tool" > /dev/null || PATH="$PATH:$(printf '%s\n' /usr/lib/llvm-*/bin | sort -V | tail -1)"
+    command -v "$tool" > /dev/null || { echo "missing $tool; install clang and llvm" >&2; exit 1; }
+  done
+  export XWIN_ARCH=x86_64 XWIN_CACHE_DIR="$built/xwin"
+  rustup target add "$target"
+fi
+version="$(cargo metadata --no-deps --format-version 1 | "$python" -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="frameplayerx"))' | tr -d '\r')"
 ffmpeg=third_party/ffmpeg/x86_64-windows/lib
 [ -f "$ffmpeg/avcodec-61.dll" ] || { echo "missing $ffmpeg; run tools/build-ffmpeg.sh x86_64-windows" >&2; exit 1; }
 depth=third_party/depth/x86_64-windows
 [ -f "$depth/fpdepth.dll" ] || { echo "missing $depth; run tools/build-depth.sh x86_64-windows" >&2; exit 1; }
-iscc="${ISCC:-/c/Program Files (x86)/Inno Setup 6/ISCC.exe}"
-[ -f "$iscc" ] || { echo "missing $iscc; install Inno Setup 6.7 (https://jrsoftware.org/isinfo.php)" >&2; exit 1; }
 
 # As in tools/build-frame.sh.
 if [ -z "${FP_OPENSUBTITLES_API_KEY:-}" ] && [ -f opensubtitles.key ]; then
@@ -32,19 +52,16 @@ FP_WHATS_NEW="$(tools/whats-new.sh "$version")"
 export FP_WHATS_NEW
 
 echo "== building FramePlayerX $version for Windows"
-# The app's own crate on all cores, which takes a third off its time. What
-# must be fast is in the other crates.
-cargo build --release --target "$target" -p frameplayerx \
-  --config 'profile.release.package.frameplayerx.codegen-units=16'
+"${build[@]}" --release --target "$target" -p frameplayerx
 
 stage=dist/stage-windows/frameplayerx
 rm -rf dist/stage-windows && mkdir -p "$stage/licenses"
-cp "target/$target/release/frameplayerx.exe" "$ffmpeg"/*.dll "$depth"/* "$stage/"
+cp "$built/$target/release/frameplayerx.exe" "$ffmpeg"/*.dll "$depth"/* "$stage/"
 cp packaging/README-windows.txt "$stage/README.txt"
 cp LICENSE NOTICE "$stage/"
 cp packaging/licenses/* "$stage/licenses/"
 printf '%s\n' "$version" > "$stage/VERSION"
-cargo metadata --format-version 1 --filter-platform "$target" | python tools/crate-licenses.py \
+cargo metadata --format-version 1 --filter-platform "$target" | "$python" tools/crate-licenses.py \
   > "$stage/licenses/rust-crates.txt"
 
 # A PC may not have Visual C++'s runtime: nothing may ask for it.
@@ -52,12 +69,16 @@ if grep -qi 'vcruntime140\|msvcp140' "$stage"/*.exe "$stage"/*.dll; then
   echo "needs the Visual C++ runtime" >&2
   exit 1
 fi
-# The FFmpeg it links is the one beside it.
-PATH="$PWD/$stage:$PATH" "$stage/frameplayerx.exe" --version
+# Without its icon and version it would still build.
+"$python" - "$stage/frameplayerx.exe" <<'PY'
+import sys
+if "FileDescription\0".encode("utf-16-le") not in open(sys.argv[1], "rb").read():
+    sys.exit("the program has no icon and version")
+PY
 
 zip="dist/frameplayerx-pc-$version-windows.zip"
 rm -f "$zip"
-python - "$zip" dist/stage-windows <<'PY'
+"$python" - "$zip" dist/stage-windows <<'PY'
 import os, sys, zipfile
 out, root = sys.argv[1:]
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -68,13 +89,8 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         entry.external_attr = 0o644 << 16
         z.writestr(entry, open(name, "rb").read())
 PY
-
-setup="dist/FramePlayerX-PC-Setup-$version.exe"
-rm -f "$setup"
-# Git Bash would take the options for paths. Windows wants plain numbers for
-# the version in the file's properties.
-MSYS2_ARG_CONV_EXCL='*' "$iscc" /Qp "/DStage=$(cygpath -aw "$stage")" "/DVersion=${version%%-*}" \
-  "/O$(cygpath -aw dist)" "/F$(basename "$setup" .exe)" "$(cygpath -w packaging/windows/setup.iss)"
 rm -rf dist/stage-windows
 echo "== $(du -h "$zip" | cut -f1) $zip"
-echo "== $(du -h "$setup" | cut -f1) $setup"
+if [ "${OS:-}" = Windows_NT ]; then
+  tools/windows-setup.sh "$zip"
+fi

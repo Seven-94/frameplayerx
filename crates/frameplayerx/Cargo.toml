@@ -90,8 +90,9 @@ windows-sys = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-[target.'cfg(windows)'.build-dependencies]
-# The program's icon and version, as Explorer and the taskbar show them.
+[build-dependencies]
+# The Windows program's icon and version, as Explorer and the taskbar show
+# them. For every system, as releases are cross-compiled on Linux.
 winresource = { version = "0.1", default-features = false }
 
 [dev-dependencies]

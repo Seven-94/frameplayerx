@@ -1,5 +1,5 @@
 ; FramePlayerX's setup program for Windows, made with Inno Setup 6.7
-; (https://jrsoftware.org/isinfo.php). tools/package-windows.sh runs it:
+; (https://jrsoftware.org/isinfo.php). tools/windows-setup.sh runs it:
 ;
 ;   ISCC /DStage=<folder with the package> /DVersion=1.2.3 setup.iss
 ;
@@ -38,6 +38,9 @@ SetupIconFile=..\..\assets\windows\frameplayerx.ico
 UninstallDisplayIcon={app}\frameplayerx.exe
 UninstallDisplayName=FramePlayerX
 SolidCompression=yes
+; Packed on four threads, which takes half as long.
+LZMAUseSeparateProcess=yes
+LZMANumBlockThreads=4
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
