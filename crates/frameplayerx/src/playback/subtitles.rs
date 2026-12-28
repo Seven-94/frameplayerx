@@ -1,7 +1,9 @@
 //! Which subtitles a video starts with, and how its tracks are named.
 
+use super::Playback;
 use crate::settings::SubtitleMode;
 use crate::wording::{language_name, video_codec};
+use fp_core::SubtitleTrack;
 use fp_core::format::{StereoLayout, VideoFormat};
 use fp_core::language::Tag;
 use fp_core::source::SubtitleFile;
@@ -10,6 +12,7 @@ use fp_library::PickedSubtitles;
 use fp_media::info::Transfer;
 use fp_media::subtitle::SubBitmap;
 use fp_media::{MediaInfo, StreamInfo};
+use fp_remote::{RemoteAudio, RemoteSubtitles};
 use fp_sources::urlutil::last_segment;
 
 /// The subtitles a video starts with.
@@ -409,6 +412,70 @@ pub fn rows(language: &str, info: &MediaInfo, files: &[SubtitleFile]) -> Vec<Row
     };
     rows.sort_by_key(|(code, _)| (group(*code), code.and_then(fp_core::language::name)));
     rows.into_iter().map(|(_, row)| row).collect()
+}
+
+/// The audio and subtitles for remotes to choose from, as the headset's picker
+/// lists them: a server's own tracks while it puts them in the stream it
+/// transcodes.
+pub fn remote_tracks(p: &Playback, language: &str) -> (Vec<RemoteAudio>, Vec<RemoteSubtitles>) {
+    let info = p.tracks();
+    let showing = p.subtitles_showing();
+    let subtitle = |pick: Pick, label: String, detail: String| {
+        let track = match pick {
+            Pick::Stream(i) => SubtitleTrack::Stream(i),
+            Pick::File(i) => SubtitleTrack::File(i),
+            Pick::Off => return None,
+        };
+        Some(RemoteSubtitles {
+            track,
+            label,
+            detail,
+            selected: pick == showing,
+        })
+    };
+    let rows = rows(language, info, &p.subtitle_files);
+    if p.server_tracks() {
+        let of = |subtitles: bool| {
+            p.source_tracks
+                .iter()
+                .filter(move |t| t.subtitle == subtitles)
+        };
+        let audio = of(false)
+            .filter_map(|t| {
+                Some(RemoteAudio {
+                    stream: t.index?,
+                    label: t.title.clone(),
+                    detail: t.codec.clone(),
+                    selected: p.hears(t),
+                })
+            })
+            .collect();
+        let own =
+            of(true).filter_map(|t| subtitle(p.server_pick(t)?, t.title.clone(), t.codec.clone()));
+        let files = rows
+            .into_iter()
+            .filter(|r| matches!(r.pick, Pick::File(_)) && p.server_track(r.pick).is_none())
+            .filter_map(|r| subtitle(r.pick, r.title, r.detail));
+        return (audio, own.chain(files).collect());
+    }
+    let playing = p.audio_playing();
+    let audio = info
+        .audio_streams()
+        .map(|s| {
+            let (label, detail) = audio_label(info, s);
+            RemoteAudio {
+                stream: s.index,
+                label,
+                detail,
+                selected: playing == Some(s.index),
+            }
+        })
+        .collect();
+    let subtitles = rows
+        .into_iter()
+        .filter_map(|r| subtitle(r.pick, r.title, r.detail))
+        .collect();
+    (audio, subtitles)
 }
 
 /// Picture subtitles of a 3D video, which are drawn on the whole frame like

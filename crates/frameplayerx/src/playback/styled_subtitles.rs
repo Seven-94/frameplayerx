@@ -275,13 +275,20 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
+    fn inter() -> Font {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/assets/fonts/Inter-Regular.ttf"
+        );
+        Font {
+            name: "Inter-Regular.ttf".into(),
+            data: std::fs::read(path).unwrap(),
+        }
+    }
+
     #[test]
     fn a_videos_fonts_go_by_the_families_they_name() {
-        let inter = Font {
-            name: "Inter-Regular.ttf".into(),
-            data: crate::ui::theme::INTER_REGULAR.to_vec(),
-        };
-        assert_eq!(families(&[inter]), ["Inter"]);
+        assert_eq!(families(&[inter()]), ["Inter"]);
         assert!(families(&[]).is_empty());
     }
 
@@ -291,13 +298,9 @@ mod tests {
             .join("../fp-media/tests/data/styled.ass");
         let source = fp_core::source::FileSource::open(&path).unwrap();
         let subs = fp_media::subtitle::load_file(Arc::new(source), "styled.ass", None).unwrap();
-        let inter = Font {
-            name: "Inter-Regular.ttf".into(),
-            data: crate::ui::theme::INTER_REGULAR.to_vec(),
-        };
         let mut styled = StyledSubtitles::start(
             subs.ass_header.unwrap(),
-            Arc::new(vec![inter]),
+            Arc::new(vec![inter()]),
             (640, 360),
             (640, 360),
         );

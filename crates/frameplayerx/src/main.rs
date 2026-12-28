@@ -20,6 +20,8 @@ mod headless;
 mod headset;
 mod input;
 mod jobs;
+#[cfg(test)]
+mod layers;
 mod logger;
 mod perf;
 mod pin;

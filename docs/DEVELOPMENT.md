@@ -468,8 +468,10 @@ languages) and `errors.rs` what it says went wrong. `services/` and `playback/`
 answer with an error of their own, such as `OpenError`, or of the crate they
 asked, and what shows it puts it in words.
 
-`input/`, `playback/`, `services/` and `platform/` don't use `ui/`, apart from
-its colours and fonts (`ui/theme.rs`), which the PC window has too.
+`input/`, `playback/`, `services/`, `platform/` and the files they share, such
+as `settings.rs`, don't use `app/`, `ui/`, `headset/` or `headless/`, which a
+test checks (`layers.rs`). The PC window has the interface's colours and fonts
+(`ui/theme.rs`), and `world.rs`, the panels in the room, is between the two.
 
 ### The loop
 
