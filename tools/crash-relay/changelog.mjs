@@ -32,7 +32,7 @@ ${releases.map(releaseHtml).join("\n")}
 `;
   await writeFile(join(output, "changelog.html"), page({
     title: "What's new · FramePlayerX",
-    description: "What changed in each version of FramePlayerX, the video player for Steam Frame: new features and fixes, newest first.",
+    description: "What changed in each version of FramePlayerX, the VR video player for the Steam Frame and SteamVR: new features and fixes, newest first.",
     path: "changelog",
     nav: header("changelog"),
     footer,
