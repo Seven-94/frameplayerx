@@ -3,7 +3,9 @@
 use super::eyes::tp10_eyes;
 use super::quads::QuadVertex;
 use super::reuse::EyeFrames;
-use super::{PANEL_FORMATS, Renderer, SKY_BINDING, SLOTS, SUBTITLES_BINDING, Slot, Tex};
+use super::{
+    PANEL_FORMATS, Renderer, SHIFTS_BINDING, SKY_BINDING, SLOTS, SUBTITLES_BINDING, Slot, Tex,
+};
 use crate::focus::{AimFilter, ComfortFocus, FocusLog, FocusPass};
 use crate::foveation::{Foveation, RateMaps};
 use crate::gpu::Gpu;
@@ -87,6 +89,7 @@ impl Renderer {
                     (4, vk::DescriptorType::SAMPLED_IMAGE),
                     (SUBTITLES_BINDING, vk::DescriptorType::SAMPLED_IMAGE),
                     (SKY_BINDING, vk::DescriptorType::SAMPLED_IMAGE),
+                    (SHIFTS_BINDING, vk::DescriptorType::SAMPLED_IMAGE),
                 ],
             )?;
             let scene_pl = pipeline::layout(&gpu, &[scene_layout], 4)?;
@@ -241,6 +244,8 @@ impl Renderer {
                 focus_log: FocusLog::default(),
                 focus_drawn: [None; SLOTS],
                 shown_frame: None,
+                shown_pts: 0.0,
+                depth3d: Default::default(),
                 glow: Default::default(),
                 crop: Default::default(),
                 sky: None,
@@ -341,14 +346,15 @@ impl Renderer {
                     None,
                 )
                 .ctx("fence")?;
-            let layouts = [self.scene_layout];
-            let scene_set = d
+            let layouts = [self.scene_layout; 2];
+            let sets = d
                 .allocate_descriptor_sets(
                     &vk::DescriptorSetAllocateInfo::default()
                         .descriptor_pool(self.dpool)
                         .set_layouts(&layouts),
                 )
-                .ctx("scene descriptor set")?[0];
+                .ctx("scene descriptor sets")?;
+            let (scene_set, ahead_set) = (sets[0], sets[1]);
             let uniform = Buffer::new(
                 &self.gpu,
                 size_of::<SceneParams>() as u64,
@@ -366,6 +372,8 @@ impl Renderer {
                 uniform,
                 scene_set,
                 scene_set_dirty: true,
+                ahead_set,
+                ahead_bound: None,
                 video_bound: None,
                 shared_bound: None,
                 tp10_bound: None,

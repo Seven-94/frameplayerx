@@ -86,6 +86,9 @@ pub(crate) struct SceneParams {
     /// Edge trim: x, y how far in the edge of what the key and the mask keep
     /// is pulled, and z, w a pixel's size, all shares of each eye's picture.
     pub trim: Vec4,
+    /// 3D from a 2D picture ([`crate::depth3d`]): x how much of the shifts
+    /// applies, 0 none; y which shifts they are.
+    pub depth3d: Vec4,
 }
 
 /// Sets `p` up for a Q10C picture of `height` rows sampled where it lies
@@ -768,6 +771,7 @@ pub(crate) fn build(
         } else {
             Vec4::ZERO
         },
+        depth3d: Vec4::ZERO,
     };
     p.hdr = hdr_levels(&p, crate::hdr::DEFAULT_PEAK);
     p

@@ -19,8 +19,12 @@ fp-media.workspace = true
 glam = { workspace = true, features = ["bytemuck"] }
 gpu-allocator = { version = "0.28", default-features = false, features = ["vulkan", "std"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+libloading.workspace = true
 log.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 png = "0.18"

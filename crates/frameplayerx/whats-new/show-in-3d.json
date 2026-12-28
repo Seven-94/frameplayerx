@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Watch a flat 2D video in 3D: open Adjust, then Format, and turn on Show in 3D. FramePlayerX adds the depth as the video plays, and Depth sets how much. The headset runs hotter and uses more battery while it's on.",
+  "de": "Sehen Sie ein flaches 2D-Video in 3D: Öffnen Sie „Anpassen“, dann „Format“, und schalten Sie „In 3D zeigen“ ein. FramePlayerX fügt die Tiefe beim Abspielen hinzu, und mit „Tiefe“ stellen Sie ein, wie viel. Das Headset wird dabei heißer und verbraucht mehr Akku.",
+  "es": "Mira un vídeo 2D plano en 3D: abre Ajustar, luego Formato, y activa Ver en 3D. FramePlayerX añade la profundidad mientras se reproduce el vídeo, y con Profundidad eliges cuánta. Mientras está activado, el visor se calienta más y gasta más batería.",
+  "fr": "Regardez une vidéo 2D plate en 3D : ouvrez Ajuster, puis Format, et activez Afficher en 3D. FramePlayerX ajoute la profondeur pendant la lecture, et Profondeur règle son intensité. Le casque chauffe alors plus et consomme plus de batterie.",
+  "pl": "Obejrzyj płaski film 2D w 3D: otwórz Dostosuj, potem Format i włącz Pokaż w 3D. FramePlayerX dodaje głębię podczas odtwarzania, a suwak Głębia ustawia, jak dużą. Gogle bardziej się wtedy nagrzewają i zużywają więcej baterii.",
+  "ja": "平面の2D動画を3Dで見られるようになりました。「調整」の「形式」で「3D で表示」をオンにすると、再生しながら奥行きが付きます。強さは「奥行き」で変えられます。オンの間、ヘッドセットは熱くなり、バッテリーの減りも早くなります。",
+  "zh-CN": "现在可以用 3D 观看平面 2D 视频：打开“调整”，进入“格式”，然后开启“以 3D 显示”。FramePlayerX 会在播放时加上立体深度，用“深度”可以调节强弱。开启时头显会更热，也更耗电。",
+  "zh-TW": "現在可以用 3D 觀看平面 2D 影片：開啟「調整」，進入「格式」，然後開啟「以 3D 顯示」。FramePlayerX 會在播放時加上立體深度，用「深度」可以調整強弱。開啟時頭戴顯示器會更熱，也更耗電。"
+}

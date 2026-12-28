@@ -9,14 +9,16 @@
 #
 # Needs: Rust with Visual Studio's C++ build tools, Python 3, Inno Setup 6.7
 # (ISCC says where its compiler is, if not in Program Files), and FFmpeg's
-# DLLs, which are cross-compiled on Linux or in WSL (tools/build-ffmpeg.sh
-# x86_64-windows).
+# DLLs and the depth model, which are cross-compiled on Linux or in WSL
+# (tools/build-ffmpeg.sh x86_64-windows, tools/build-depth.sh x86_64-windows).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target=x86_64-pc-windows-msvc
 version="$(cargo metadata --no-deps --format-version 1 | python -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="frameplayerx"))' | tr -d '\r')"
 ffmpeg=third_party/ffmpeg/x86_64-windows/lib
 [ -f "$ffmpeg/avcodec-61.dll" ] || { echo "missing $ffmpeg; run tools/build-ffmpeg.sh x86_64-windows" >&2; exit 1; }
+depth=third_party/depth/x86_64-windows
+[ -f "$depth/fpdepth.dll" ] || { echo "missing $depth; run tools/build-depth.sh x86_64-windows" >&2; exit 1; }
 iscc="${ISCC:-/c/Program Files (x86)/Inno Setup 6/ISCC.exe}"
 [ -f "$iscc" ] || { echo "missing $iscc; install Inno Setup 6.7 (https://jrsoftware.org/isinfo.php)" >&2; exit 1; }
 
@@ -37,7 +39,7 @@ cargo build --release --target "$target" -p frameplayerx \
 
 stage=dist/stage-windows/frameplayerx
 rm -rf dist/stage-windows && mkdir -p "$stage/licenses"
-cp "target/$target/release/frameplayerx.exe" "$ffmpeg"/*.dll "$stage/"
+cp "target/$target/release/frameplayerx.exe" "$ffmpeg"/*.dll "$depth"/* "$stage/"
 cp packaging/README-windows.txt "$stage/README.txt"
 cp LICENSE NOTICE "$stage/"
 cp packaging/licenses/* "$stage/licenses/"

@@ -1254,6 +1254,20 @@ A 3D format has two switches under the list:
 - **Show in 2D** gives both eyes the same picture, to watch without the depth.
 - **Swap eyes** is for a video whose depth looks inside out.
 
+### 2D videos in 3D
+
+**Show in 3D**, under the format list, adds depth to a flat 2D video as it
+plays. FramePlayerX works out from the picture how far away things are, so
+nothing is sent anywhere and there is nothing to prepare. **Depth** sets how far
+things stand out: 100% is gentle, and the more you add, the more its mistakes
+show round people and thin things. It isn't offered for a video with
+[see-through parts](#passthrough-videos).
+
+On the headset it keeps the processor busy, so the headset runs hotter and its
+battery empties sooner. If it gets too hot, the video goes on in 2D until it has
+cooled down. Films do best; a video over 30 fps or 4K shows a warning, as it may
+stutter. With the PC version, your PC does the work.
+
 ### 3D Blu-rays and disc images
 
 3D Blu-rays play in full 3D, each eye at 1080p, on the Frame's hardware

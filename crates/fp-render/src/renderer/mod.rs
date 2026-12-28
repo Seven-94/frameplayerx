@@ -6,6 +6,7 @@
 //! garbage list and are destroyed when the slot comes round again, by which
 //! time no submitted frame can still read them.
 
+mod depth;
 mod eyes;
 mod panels;
 mod quads;
@@ -50,6 +51,8 @@ const SLOTS: usize = 2;
 pub(crate) const SUBTITLES_BINDING: u32 = 14;
 /// The aurora's panorama ([`crate::sky`]), past the subtitles.
 pub(crate) const SKY_BINDING: u32 = 15;
+/// Where each eye reads a 2D video shown in 3D, past the aurora.
+pub(crate) const SHIFTS_BINDING: u32 = 16;
 const ROOMS: usize = CinemaRoom::ALL.len();
 /// Linear-light background format of eye targets.
 pub const PANEL_FORMATS: [vk::Format; 2] = [vk::Format::R8G8B8A8_UNORM, vk::Format::R8G8B8A8_SRGB];
@@ -98,6 +101,10 @@ struct Slot {
     uniform: Buffer,
     scene_set: vk::DescriptorSet,
     scene_set_dirty: bool,
+    /// The same for a frame still waiting to be shown, drawn for its depth,
+    /// and the decoder buffer it is read in.
+    ahead_set: vk::DescriptorSet,
+    ahead_bound: Option<u64>,
     /// The video image set (index, generation) the scene set points at.
     video_bound: Option<(usize, u64)>,
     /// Or the NV12 decoder buffer it points at, read in place
@@ -210,6 +217,9 @@ pub struct Renderer {
     focus_drawn: [Option<bool>; SLOTS],
     /// The video frame shown ([`fp_media::VideoFrame::id`]).
     shown_frame: Option<u64>,
+    /// When it is due ([`fp_media::VideoFrame::pts`]).
+    shown_pts: f64,
+    depth3d: crate::depth3d::Depth3d,
     glow: crate::glow::Glow,
     crop: crate::crop::Crop,
     /// The aurora round a flat screen; none where it couldn't be made.
@@ -335,6 +345,7 @@ impl Renderer {
         if let Some(bars) = self.glow.read(self.current) {
             self.crop.measured(bars);
         }
+        self.depth3d.read(self.current);
         if let Some(t) = self.timer.as_mut() {
             // Read before `begin` resets the queries for this frame.
             self.gpu_times = t.read(&self.gpu, self.current);
@@ -443,6 +454,11 @@ impl Renderer {
         if let Some((buffer, _)) = slot.tp10_bound {
             self.imports.release_tp10(&self.gpu, slot.cmd, buffer);
         }
+        if let Some(buffer) = self.slots[self.current].ahead_bound.take() {
+            let cmd = self.slots[self.current].cmd;
+            self.imports.release_nv12(&self.gpu, cmd, buffer);
+            self.imports.release_tp10(&self.gpu, cmd, buffer);
+        }
         self.stamp(Mark::End);
         let slot = &self.slots[self.current];
         let d = &self.gpu.device;
@@ -523,6 +539,7 @@ impl Drop for Renderer {
                 f.destroy(&gpu);
             }
             self.glow.destroy(&gpu);
+            self.depth3d.destroy(&gpu);
             if let Some(mut s) = self.sky.take() {
                 s.destroy(&gpu);
             }

@@ -24,7 +24,7 @@ A VR video player for the Valve Steam Frame and SteamVR. It plays flat, 180°, 3
 
 ## Features
 
-- **Video formats**: flat, 180°, 360° and fisheye videos in 2D or 3D, 3D Blu-rays and MV-HEVC 3D films, in MP4, MKV and most other files, with the format detected automatically
+- **Video formats**: flat, 180°, 360° and fisheye videos in 2D or 3D, flat 2D videos with depth added as they play, 3D Blu-rays and MV-HEVC 3D films, in MP4, MKV and most other files, with the format detected automatically
 - **Hardware decoding**: HEVC, H.264 and AV1 up to 8K on the Frame's own video decoder, or on your PC's graphics card with the PC version
 - **Performance**: 8K 60 fps video, including 10-bit, at full frame rate with the display at 120 Hz, eye-tracked foveated rendering and the CPU almost idle
 - **HDR**: HDR10, HLG and Dolby Vision, tone mapped for the Frame's display
@@ -116,6 +116,7 @@ FramePlayerX comes in English, German, Spanish, French, Polish, Japanese, and Si
 | Interface | [egui](https://github.com/emilk/egui), with the [Inter](https://rsms.me/inter/) font and [Phosphor](https://phosphoricons.com/) icons |
 | Subtitles | [cosmic-text](https://github.com/pop-os/cosmic-text), and [libass](https://github.com/libass/libass) for ASS |
 | Video | [FFmpeg](https://ffmpeg.org/) 7.1, the Frame's V4L2 hardware decoder, Vulkan Video and Direct3D 11 on PCs, and [dav1d](https://code.videolan.org/videolan/dav1d) for AV1 in software |
+| Depth | [ZipDepth](https://github.com/fabiotosi92/ZipDepth), run with [ncnn](https://github.com/Tencent/ncnn), to show 2D videos in 3D |
 | Audio | ALSA or PulseAudio's client library, into PipeWire, and WASAPI on Windows |
 | Storage | SQLite (videos, watch history, adjustments), JSON settings |
 | Builds | `cargo zigbuild` for Linux, on ARM64 and x86-64, against glibc 2.28, and Microsoft's compiler and [Inno Setup](https://jrsoftware.org/isinfo.php) for Windows |

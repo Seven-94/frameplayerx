@@ -16,7 +16,7 @@ use ash::vk;
 
 /// Binding of the first luma band; the chroma bands follow the luma ones.
 const LUMA: u32 = 2;
-const BINDINGS: u32 = crate::renderer::SKY_BINDING + 1;
+const BINDINGS: u32 = crate::renderer::SHIFTS_BINDING + 1;
 
 /// One frame slot's descriptors and parameters, mapped for the CPU.
 struct SlotBuffers {
@@ -274,15 +274,14 @@ impl Tp10Eyes {
     }
 
     /// Writes slot `slot`'s parameters, `picture`'s bands, the styled
-    /// `subtitles` and the aurora's `sky`, for the frame being recorded in
-    /// it (the slot's last one has finished).
+    /// `subtitles`, the aurora's `sky` and the depth's `shifts`, for the frame
+    /// being recorded in it (the slot's last one has finished).
     pub fn write(
         &mut self,
         slot: usize,
         params: &SceneParams,
         picture: &Sampled,
-        subtitles: vk::ImageView,
-        sky: vk::ImageView,
+        [subtitles, sky, shifts]: [vk::ImageView; 3],
     ) {
         let Some(s) = self.slots.get_mut(slot) else {
             return;
@@ -293,6 +292,7 @@ impl Tp10Eyes {
         for (view, binding) in [
             (subtitles, crate::renderer::SUBTITLES_BINDING),
             (sky, crate::renderer::SKY_BINDING),
+            (shifts, crate::renderer::SHIFTS_BINDING),
         ] {
             let info = vk::DescriptorImageInfo::default()
                 .image_view(view)

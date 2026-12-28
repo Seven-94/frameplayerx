@@ -28,6 +28,7 @@ impl Renderer {
 
     fn show_video(&mut self, frame: Option<&Arc<VideoFrame>>) -> Result<()> {
         self.shown_frame = frame.map(|f| f.id);
+        self.shown_pts = frame.map_or(0.0, |f| f.pts);
         let Some(f) = frame else {
             let slot = &mut self.slots[self.current];
             if slot.has_video {
@@ -409,6 +410,7 @@ impl Renderer {
     /// still on their way.
     fn forget_scene(&mut self) {
         self.glow.reset();
+        self.depth3d.reset();
         self.crop.reset();
         self.scene_of = None;
         self.forget_measured();

@@ -20,6 +20,8 @@ pub mod capture;
 mod cinema;
 mod cinema_mesh;
 mod crop;
+pub mod depth3d;
+mod depth_map;
 mod dovi;
 mod focus;
 mod foveation;

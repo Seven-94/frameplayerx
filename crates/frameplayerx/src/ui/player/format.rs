@@ -224,6 +224,38 @@ fn format_row(
     chosen
 }
 
+/// Show in 3D's switch, with a warning when the video is `heavy` for the
+/// headset already, and while it is on, how deep.
+fn in_3d_rows(ui: &mut egui::Ui, s: &mut ViewSettings, heavy: bool) {
+    widgets::rows(ui, |r| {
+        r.switch(
+            tr!("adjust-in-3d"),
+            Some(tr!("adjust-in-3d-desc")),
+            &mut s.in_3d,
+        );
+        if heavy {
+            r.content(|ui| {
+                let text = format!("{}  {}", icons::WARNING, tr!("adjust-in-3d-heavy"));
+                ui.label(RichText::new(text).size(15.0).color(theme::WARN));
+            });
+        }
+        if s.in_3d {
+            let mut percent = s.in_3d_depth * 100.0;
+            if r.slider(
+                tr!("adjust-depth"),
+                None,
+                &mut percent,
+                50.0..=600.0,
+                100.0,
+                "%",
+                0,
+            ) {
+                s.in_3d_depth = percent / 100.0;
+            }
+        }
+    });
+}
+
 /// Format tab: the format list, the eye order, and a fisheye's lens with
 /// the presets (which it can add to).
 pub(super) fn format_tab(
@@ -282,6 +314,19 @@ pub(super) fn format_tab(
                 })));
             }
         });
+    }
+    let see_through = s.with_global_key(&settings.default_view).chroma_key
+        || pb.format.alpha_pack_scale().is_some();
+    if pb.format.projection == Projection::Flat
+        && !stereo
+        && !see_through
+        && fp_render::depth3d::is_available()
+    {
+        let heavy = !fp_core::on_a_pc()
+            && pb.player.info().video_stream().is_some_and(|v| {
+                v.fps > 31.0 || u64::from(v.width) * u64::from(v.height) > 4096 * 2304
+            });
+        in_3d_rows(ui, s, heavy);
     }
     if let Projection::Fisheye { fov } = pb.format.projection {
         ui.add_space(6.0);
