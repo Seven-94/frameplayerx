@@ -13,10 +13,14 @@ pub fn temporary(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Doesn't wait for the disk: the settings are written as a slider moves.
 pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     let tmp = temporary(path);
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, path)
+    let written = std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// Like [`write_atomic`], for secrets: only the user can read the file (mode
@@ -48,4 +52,21 @@ pub fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
         let _ = std::fs::remove_file(&tmp);
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_write_leaves_nothing_beside_the_file() {
+        let dir = std::env::temp_dir().join(format!("fp-files-{}", std::process::id()));
+        // A folder in the file's place can't be replaced.
+        let path = dir.join("settings.json");
+        std::fs::create_dir_all(&path).unwrap();
+        let written = write_atomic(&path, b"{}");
+        let left = temporary(&path).exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(written.is_err() && !left);
+    }
 }
