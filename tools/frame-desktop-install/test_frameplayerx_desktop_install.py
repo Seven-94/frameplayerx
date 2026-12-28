@@ -614,6 +614,17 @@ class Uninstall(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][0], 'zenity')
             self.assertIn('--default-cancel', run.call_args.args[0])
 
+        # kdialog starts on Yes: without zenity it is asked in the terminal.
+        only_kdialog = lambda cmd: '/usr/bin/kdialog' if cmd == 'kdialog' else None  # noqa: E731
+        with patch.dict(os.environ, {'FRAMEPLAYERX_INSTALL_YES': '', 'DISPLAY': ':0'}), \
+                patch.object(fai.shutil, 'which', side_effect=only_kdialog), \
+                patch.object(fai.subprocess, 'run') as run, \
+                patch.object(fai.sys.stdin, 'isatty', return_value=True), \
+                patch('builtins.input', return_value='') as typed:
+            self.assertFalse(fai.ask('Delete your data?', assume=False))
+            run.assert_not_called()
+            typed.assert_called_once()
+
 
 if __name__ == '__main__':
     unittest.main()
