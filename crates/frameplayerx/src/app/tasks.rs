@@ -124,7 +124,7 @@ pub(super) enum Job {
     /// The answer to pairing code request number `.0`.
     QuickConnectInitiated(u64, Result<fp_sources::QuickConnectState, String>),
     /// The answer to a poll with secret `.0`.
-    QuickConnectPolled(String, Result<Option<(String, String)>, String>),
+    QuickConnectPolled(String, fp_sources::Result<Option<(String, String)>>),
     /// Whether the server of an NFS source being added, or saved when
     /// `.2`, exports `/`.
     NfsRootChecked(Box<fp_sources::NfsConfig>, Result<bool, String>, bool),

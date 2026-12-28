@@ -104,10 +104,9 @@ pub enum Error {
     /// The hardware decoder's driver had no session or buffer to spare.
     #[error("{0}")]
     HardwareTaken(String),
-    /// What the server said, asked for its transcoding stream from another
-    /// time.
-    #[error("{0}")]
-    Refused(String),
+    /// Why the server didn't send its transcoding stream from another time.
+    #[error(transparent)]
+    Refused(std::io::Error),
     #[error("audio output: {0}")]
     Audio(String),
     #[error("I/O: {0}")]

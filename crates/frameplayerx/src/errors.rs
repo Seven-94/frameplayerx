@@ -121,7 +121,8 @@ pub fn media(e: &fp_media::Error) -> String {
         E::Unsupported(what) | E::NoHardwareDecoder(what) => {
             tr!("error-unsupported", what = what.as_str())
         }
-        E::HardwareMemory(said) | E::HardwareTaken(said) | E::Refused(said) => said.clone(),
+        E::HardwareMemory(said) | E::HardwareTaken(said) => said.clone(),
+        E::Refused(e) => io(e),
         E::Disc(message) => tr!("error-disc", error = message.as_str()),
         E::HardwareBusy(message, _) => tr!("error-hardware-busy", error = message.as_str()),
         E::HardwareTooBig(message) => tr!("error-hardware-too-big", error = message.as_str()),
@@ -275,6 +276,15 @@ mod tests {
         assert_eq!(io(&refused().into()), source(&refused()));
         let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
         assert_eq!(io(&full), full.to_string());
+        // A transcode asked for from another time, in English for the log.
+        let silent = || fp_sources::Error::Silent {
+            server: "nas".into(),
+            seconds: 10,
+        };
+        let transcode = fp_media::Error::Refused(silent().into());
+        assert_eq!(media(&transcode), source(&silent()));
+        assert_eq!(transcode.to_string(), silent().to_string());
+        assert_ne!(media(&transcode), transcode.to_string());
     }
 
     #[test]

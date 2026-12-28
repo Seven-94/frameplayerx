@@ -48,10 +48,8 @@ pub enum Stopped {
     Reading(Error),
 }
 
-/// Asks the server to transcode again from a time (seconds into the video),
-/// or says in the viewer's language why it doesn't.
-pub type Restart =
-    Arc<dyn Fn(f64) -> std::result::Result<Arc<dyn ByteSource>, String> + Send + Sync>;
+/// Asks the server to transcode again from a time (seconds into the video).
+pub type Restart = Arc<dyn Fn(f64) -> std::io::Result<Arc<dyn ByteSource>> + Send + Sync>;
 
 /// A stream a server encodes as it sends it (transcoding): it starts at
 /// [`Timeline::start`], doesn't know the video's length, and seeks by

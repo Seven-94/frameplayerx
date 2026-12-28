@@ -69,6 +69,11 @@ fn restart_as(launcher: &std::path::Path) -> std::io::Result<()> {
 /// Set for the copy [`run`] starts when it restarts.
 const RESTARTED: &str = "FRAMEPLAYERX_RESTARTED";
 
+/// SteamVR gave a PC no headset. The window says what to check.
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub struct NoSteamVr(fp_xr::Error);
+
 /// The OpenXR runtime, once it has a headset. `start` starts SteamVR on a PC
 /// where it isn't running. `None` when the viewer closed the window instead
 /// of waiting.
@@ -95,7 +100,7 @@ fn connect(start: impl Fn() -> bool) -> Result<Option<Arc<XrContext>>, Error> {
                 std::thread::sleep(Duration::from_secs(1));
             }
             Err(e) if fp_core::on_a_pc() => {
-                return Err(format!("{}\n\n{e}", tr!("window-no-steamvr")).into());
+                return Err(NoSteamVr(e).into());
             }
             Err(e) => {
                 return Err(format!("{e}\nIs SteamVR running? FramePlayerX needs an OpenXR runtime (the Steam Frame provides one).").into());
