@@ -233,7 +233,7 @@ impl App {
     }
 
     pub(super) fn save_profile(&mut self, f: ProfileForm) {
-        let result = match f.editing.and_then(|i| self.ui.profiles.all.get(i).cloned()) {
+        let result = match f.profile(&self.ui.profiles.all).cloned() {
             Some(p) => self.change_profile(p, &f),
             None => self.add_profile(&f),
         };
@@ -253,6 +253,14 @@ impl App {
         // Settings › Profiles doesn't offer it.
         if !profiles::may_change(&self.ui.profiles.open, &p) {
             return Err("the first profile is changed only from itself".into());
+        }
+        if profiles::asks_pin(&self.ui.profiles.open, &p)
+            && !p
+                .pin
+                .as_deref()
+                .is_some_and(|h| crate::pin::verify(h, &f.unlock))
+        {
+            return Err(tr!("pin-wrong").to_string());
         }
         p.name = f.name.trim().chars().take(profiles::NAME_MAX).collect();
         p.colour = f.colour % profiles::COLOURS;
@@ -545,6 +553,29 @@ mod tests {
         assert!(form.wrong && form.unlock.is_empty());
         assert_eq!(app.ui.profiles.all.len(), 3);
         assert!(app.ui.current_toast().is_none());
+    }
+
+    #[test]
+    fn changing_someone_s_profile_takes_their_pin() {
+        let mut app = App::new(Settings::default(), Library::open_in_memory().unwrap());
+        let (pin, wrong) = pins();
+        let mut kai = Profile::default();
+        kai.id = Some("0a0b0c0d".into());
+        let mut bea = Profile::default();
+        bea.id = Some("a1b2c3d4".into());
+        bea.pin = Some(crate::pin::hash(&pin));
+        app.ui.profiles.open = kai.clone();
+        app.ui.profiles.all = vec![Profile::default(), bea, kai];
+        app.apply(ProfileAction::Save(Box::new(ProfileForm {
+            editing: Some(Some("a1b2c3d4".into())),
+            name: "Bea".into(),
+            remove_pin: true,
+            unlock: wrong,
+            unlocked: true,
+            ..ProfileForm::default()
+        })));
+        let toast = app.ui.current_toast().unwrap_or_default();
+        assert!(toast.contains(tr!("pin-wrong")), "{toast}");
     }
 
     #[test]

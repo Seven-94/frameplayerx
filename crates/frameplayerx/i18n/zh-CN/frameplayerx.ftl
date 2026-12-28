@@ -228,6 +228,7 @@ settings-cast-devices = { $count ->
    *[other] 已允许 { $count } 台设备
 }
 settings-cast-devices-desc = 在应用的设备列表中选择 FramePlayerX。每有新设备，头显都会询问。
+settings-cast-devices-desc-pc = 在应用的设备列表中选择 FramePlayerX。每有新设备，都会在头显中询问你。
 settings-cast-forget = 全部忘记
 settings-pair = 配对手机
 settings-pair-new-code = 新的配对码

@@ -110,14 +110,15 @@ def say(msg=''):
 def ask(question, assume=True):
     """Yes/no question: a dialog when there is a desktop, else the terminal.
     FRAMEPLAYERX_INSTALL_YES=1 answers yes. With assume=False, for questions
-    whose yes deletes the user's data, it doesn't, and Enter means no."""
+    whose yes deletes the user's data, it doesn't, and Enter means no: they
+    are asked only where No comes first, else the answer is no."""
     if assume and os.environ.get('FRAMEPLAYERX_INSTALL_YES') == '1':
         return True
     if os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'):
         kdialog = ['kdialog', '--title', 'FramePlayerX', '--yesno', question]
         zenity = ['zenity', '--question', '--title=FramePlayerX', f'--text={question}']
         # Only zenity can start on No.
-        for cmd in (kdialog, zenity) if assume else (zenity + ['--default-cancel'], kdialog):
+        for cmd in (kdialog, zenity) if assume else (zenity + ['--default-cancel'],):
             if shutil.which(cmd[0]):
                 return subprocess.run(cmd).returncode == 0
     if sys.stdin.isatty():

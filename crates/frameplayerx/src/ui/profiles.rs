@@ -69,9 +69,9 @@ pub struct Who {
 /// Adding a profile, or changing one, in Settings › Profiles.
 #[derive(Clone, Debug, Default)]
 pub struct ProfileForm {
-    /// The profile changed, by its place in [`State::all`];
-    /// `None` adds one.
-    pub editing: Option<usize>,
+    /// The profile changed, by its id (`None` for the first); `None` adds
+    /// one.
+    pub editing: Option<Option<String>>,
     pub name: String,
     pub colour: u8,
     /// The first profile's name, asked for as the first other is added.
@@ -90,6 +90,14 @@ pub struct ProfileForm {
     pub deleting: bool,
     pub unlocked: bool,
     pub wrong: bool,
+}
+
+impl ProfileForm {
+    /// The profile it changes, among `all`.
+    pub fn profile<'a>(&self, all: &'a [Profile]) -> Option<&'a Profile> {
+        let id = self.editing.as_ref()?;
+        all.iter().find(|p| &p.id == id)
+    }
 }
 
 /// A media server account's picture, fetched to choose from.
@@ -440,7 +448,7 @@ pub fn settings_page(ui: &mut egui::Ui, v: &mut View) {
     ui.add_space(6.0);
     let profiles = v.state.profiles.all.clone();
     widgets::rows(ui, |r| {
-        for (i, p) in profiles.iter().enumerate() {
+        for p in &profiles {
             let open = p.id == v.state.profiles.open.id;
             let desc = match (open, p.pin.is_some()) {
                 (true, true) => {
@@ -489,7 +497,7 @@ pub fn settings_page(ui: &mut egui::Ui, v: &mut View) {
                                 // Its PIN is what confirms it.
                                 if draw(ui, label, Kind::Secondary).clicked() {
                                     v.state.profiles.form = Some(ProfileForm {
-                                        editing: Some(i),
+                                        editing: Some(p.id.clone()),
                                         deleting: true,
                                         ..ProfileForm::default()
                                     });
@@ -523,7 +531,7 @@ pub fn settings_page(ui: &mut egui::Ui, v: &mut View) {
                                 v.actions.push(ProfileAction::AccountPictures);
                             }
                             v.state.profiles.form = Some(ProfileForm {
-                                editing: Some(i),
+                                editing: Some(p.id.clone()),
                                 name: p.name.clone(),
                                 colour: p.colour,
                                 unlocked,
@@ -554,7 +562,7 @@ fn form(ui: &mut egui::Ui, v: &mut View) {
     let Some(mut f) = v.state.profiles.form.take() else {
         return;
     };
-    let editing = f.editing.and_then(|i| v.state.profiles.all.get(i).cloned());
+    let editing = f.profile(&v.state.profiles.all).cloned();
     let mut close = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;

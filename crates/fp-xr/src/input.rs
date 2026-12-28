@@ -26,6 +26,18 @@ pub enum Controllers {
     Vive,
 }
 
+/// What SteamVR 2.19 calls a Steam Frame on a PC.
+const FRAME_SYSTEM: &str = "SteamVR/OpenXR : cv";
+
+/// Whether the headset is a Steam Frame: as its controllers say, else, before
+/// any are held or with hands only, as the system's name does.
+pub fn is_a_frame(controllers: Option<Controllers>, system_name: &str) -> bool {
+    match controllers {
+        Some(c) => c == Controllers::Frame,
+        None => system_name == FRAME_SYSTEM,
+    }
+}
+
 /// State of one hand for this frame.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Hand {
@@ -636,6 +648,18 @@ fn gaze_action(instance: &xr::Instance, set: &xr::ActionSet) -> Result<xr::Actio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_headset_is_a_frame_by_its_controllers_else_by_its_name() {
+        let other = "SteamVR/OpenXR : lighthouse";
+        assert!(is_a_frame(None, FRAME_SYSTEM));
+        assert!(
+            !is_a_frame(None, other),
+            "before the controllers wake, or with hands only"
+        );
+        assert!(is_a_frame(Some(Controllers::Frame), other));
+        assert!(!is_a_frame(Some(Controllers::Index), FRAME_SYSTEM));
+    }
 
     #[test]
     fn a_touchpad_is_a_thumbstick_only_while_pressed() {
