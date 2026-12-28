@@ -9,15 +9,27 @@ const STARTUP_PACKETS: usize = 240;
 /// The packets a hardware decoder was sent before its first frame, for the
 /// one that takes over should it fail by then. None are kept once it gave a
 /// frame, or when there are too many.
-pub(super) struct Startup(Option<Vec<Packet>>);
+pub(super) struct Startup {
+    kept: Option<Vec<Packet>>,
+    /// The end of the stream was sent.
+    pub(super) ended: bool,
+}
 
 impl Startup {
     pub(super) fn new() -> Startup {
-        Startup(Some(Vec::new()))
+        Startup {
+            kept: Some(Vec::new()),
+            ended: false,
+        }
     }
 
-    pub(super) fn keep(&mut self, pkt: *const ff::AVPacket) {
-        let Some(kept) = self.0.as_mut() else {
+    /// `pkt` was sent, the end of the stream when null.
+    pub(super) fn sent(&mut self, pkt: *const ff::AVPacket) {
+        if pkt.is_null() {
+            self.ended = true;
+            return;
+        }
+        let Some(kept) = self.kept.as_mut() else {
             return;
         };
         let copy = Packet::new();
@@ -25,30 +37,31 @@ impl Startup {
         if kept.len() < STARTUP_PACKETS && unsafe { ff::av_packet_ref(copy.as_ptr(), pkt) } >= 0 {
             kept.push(copy);
         } else {
-            self.0 = None;
+            self.kept = None;
         }
     }
 
     /// Whether everything sent so far is here, so that a decoder taking over
     /// misses nothing.
     pub(super) fn complete(&self) -> bool {
-        self.0.is_some()
+        self.kept.is_some()
     }
 
     /// It gave a frame.
     pub(super) fn over(&mut self) {
-        self.0 = None;
+        self.kept = None;
     }
 
     /// After a seek: what was sent before it is no use.
     pub(super) fn forget(&mut self) {
-        if let Some(kept) = self.0.as_mut() {
+        self.ended = false;
+        if let Some(kept) = self.kept.as_mut() {
             kept.clear();
         }
     }
 
     pub(super) fn into_packets(self) -> impl Iterator<Item = Packet> {
-        self.0.into_iter().flatten()
+        self.kept.into_iter().flatten()
     }
 
     /// What a log line about another decoder taking over adds.
@@ -67,11 +80,13 @@ mod tests {
 
     #[test]
     fn packets_are_kept_until_a_frame_or_too_many() {
-        let send = |s: &mut Startup, n: usize| (0..n).for_each(|_| s.keep(Packet::new().as_ptr()));
+        let send = |s: &mut Startup, n: usize| (0..n).for_each(|_| s.sent(Packet::new().as_ptr()));
         let mut s = Startup::new();
         send(&mut s, 3);
+        s.sent(std::ptr::null());
+        assert!(s.ended);
         s.forget();
-        assert!(s.complete(), "a seek starts it over");
+        assert!(s.complete() && !s.ended, "a seek starts it over");
         send(&mut s, STARTUP_PACKETS);
         assert!(s.complete());
         send(&mut s, 1);

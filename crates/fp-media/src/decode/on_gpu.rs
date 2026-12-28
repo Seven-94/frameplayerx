@@ -3,12 +3,11 @@
 
 use super::owned::Parameters;
 use super::startup::Startup;
-use super::{Decoder, Frame, HW_SESSIONS, HwDecode};
+use super::{Decoder, Frame, HwDecode};
 use crate::gpu::Gpu;
 use crate::{Error, Result, check};
 use fp_ffmpeg_sys as ff;
 use std::ffi::CStr;
-use std::sync::atomic::Ordering;
 
 pub(super) use crate::gpu::{Way, ways};
 
@@ -21,8 +20,6 @@ pub(super) struct OnGpu {
     gpu: Gpu,
     par: Parameters,
     startup: Startup,
-    /// The end of the stream was sent.
-    ended: bool,
 }
 
 impl OnGpu {
@@ -34,11 +31,7 @@ impl OnGpu {
             return Err(refused());
         }
         if accepted {
-            if pkt.is_null() {
-                self.ended = true;
-            } else {
-                self.startup.keep(pkt);
-            }
+            self.startup.sent(pkt);
         }
         Ok(accepted)
     }
@@ -74,7 +67,6 @@ impl OnGpu {
     }
 
     pub(super) fn flush(&mut self) {
-        self.ended = false;
         self.startup.forget();
     }
 }
@@ -98,7 +90,6 @@ impl Decoder {
                 gpu: Gpu::open(way, &*par)?,
                 par: Parameters::copy(par)?,
                 startup: Startup::new(),
-                ended: false,
             });
             let mut dec = Self::try_open_with(codec, par, time_base, true, false, false, |ctx| {
                 on.gpu.attach(ctx)
@@ -120,12 +111,8 @@ impl Decoder {
             self.name,
             on.startup.resumes()
         );
-        // SAFETY: our own context, null afterwards; it goes before the GPU
-        // it uses.
-        unsafe { ff::avcodec_free_context(&mut self.ctx) };
-        if std::mem::take(&mut self.hardware) {
-            HW_SESSIONS.fetch_sub(1, Ordering::Relaxed);
-        }
+        // Before the GPU it uses.
+        self.close_ctx();
         let par = on.par.as_ptr();
         // SAFETY: our copy of the parameters.
         let (ways, name) = ways(unsafe { (*par).codec_id });
@@ -149,9 +136,7 @@ impl Decoder {
             gpu.gpu.share = on.gpu.share;
         }
         self.hardware_error = (!self.hardware).then(|| why.to_string());
-        self.replay_end = on.ended;
-        let rest = std::mem::take(&mut self.replay);
-        self.replay = on.startup.into_packets().chain(rest).collect();
+        self.replay_startup(on.startup);
         log::info!("now decoding with {}", self.name);
         Ok(())
     }

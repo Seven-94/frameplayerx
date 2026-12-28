@@ -3,6 +3,7 @@
 use super::on_gpu::{self, Way};
 use super::owned::Parameters;
 use super::rpus::Rpus;
+use super::wrapper::Wrapper;
 use super::{Decoder, HW_SESSIONS, hevc_10bit_hardware};
 use crate::input::Input;
 use crate::nal::NalReader;
@@ -220,6 +221,12 @@ impl Decoder {
                         continue;
                     }
                     Self::try_open(c, par, time_base, hardware, hw == HwDecode::Stills, false)
+                        .and_then(|mut d| {
+                            if hardware {
+                                d.wrapper = Some(Box::new(Wrapper::new(par)?));
+                            }
+                            Ok(d)
+                        })
                 }
                 Candidate::Default => {
                     // SAFETY: as above.
@@ -232,9 +239,8 @@ impl Decoder {
             };
             match r {
                 Ok(mut d) => {
-                    if !d.hardware {
-                        d.hardware_error = hardware_error;
-                        d.hardware_holders = hardware_holders;
+                    if let Some(why) = hardware_error {
+                        d.set_hardware_error(why, hardware_holders);
                     }
                     return Ok(d);
                 }

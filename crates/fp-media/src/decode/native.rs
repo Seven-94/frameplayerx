@@ -61,12 +61,12 @@ impl Native {
             if !self.dec.send(p.as_ptr())? {
                 return Ok(false);
             }
-            self.startup.keep(p.as_ptr());
+            self.startup.sent(p.as_ptr());
             self.replay.pop_front();
         }
         let accepted = self.dec.send(pkt)?;
-        if accepted && !pkt.is_null() {
-            self.startup.keep(pkt);
+        if accepted {
+            self.startup.sent(pkt);
         }
         Ok(accepted)
     }
@@ -164,7 +164,7 @@ impl Decoder {
         // FFmpeg's V4L2 wrapper feeds the device the same way, so a stream
         // the hardware flags as broken goes straight to software, as does
         // one it couldn't start with nothing else on it: firmware refusing
-        // a session refuses the wrapper's too, which has no fallback.
+        // a session refuses the wrapper's too.
         let hw = if dec.pictures_broken() || alone {
             HwDecode::Off
         } else {
@@ -203,19 +203,15 @@ impl Decoder {
         std::mem::swap(&mut self.ctx, &mut next.ctx);
         self.name = std::mem::take(&mut next.name);
         self.hardware = next.hardware;
-        self.hardware_error = (!next.hardware).then(|| why.to_string());
-        self.hardware_holders = if next.hardware {
-            Default::default()
-        } else {
-            let mut h = holders.unwrap_or_else(|| std::mem::take(&mut next.hardware_holders));
-            if start {
-                h.nobody_else = others.is_empty();
-                if h.programs.is_empty() {
-                    h.programs = others;
-                }
+        self.wrapper = next.wrapper.take();
+        let mut holders = holders.unwrap_or_else(|| std::mem::take(&mut next.hardware_holders));
+        if start {
+            holders.nobody_else = alone;
+            if holders.programs.is_empty() {
+                holders.programs = others;
             }
-            h
-        };
+        }
+        self.set_hardware_error(why.to_string(), holders);
         self.replay = again;
         log::info!("now decoding with {}", self.name);
         Ok(())

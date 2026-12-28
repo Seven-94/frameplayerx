@@ -3,6 +3,7 @@
 //!
 //! - `open`: the ways of decoding a stream, tried the best first.
 //! - `native`: the Frame's hardware decoder ([`crate::v4l2`]).
+//! - `wrapper`: FFmpeg's decoders for the same hardware.
 //! - `on_gpu`: a PC's GPU (`crate::gpu`).
 //! - `paired`: 3D and interlaced video, decoded by a decoder inside.
 //! - `hardware`: what hardware decoders may do, and the sessions held on them.
@@ -23,6 +24,7 @@ mod rpus;
 mod startup;
 #[cfg(test)]
 mod tests;
+mod wrapper;
 
 pub(crate) use hardware::{HW_SESSIONS, SHARED_QUEUE};
 pub use hardware::{
@@ -42,9 +44,11 @@ use on_gpu::OnGpu;
 use owned::copy_out;
 use paired::Paired;
 use rpus::Rpus;
+use startup::Startup;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use wrapper::Wrapper;
 
 pub struct Decoder {
     /// FFmpeg decoder; null while the native decoder is active.
@@ -52,6 +56,8 @@ pub struct Decoder {
     native: Option<Box<Native>>,
     /// What `ctx` decodes on, when it is a PC's GPU.
     gpu: Option<Box<OnGpu>>,
+    /// Set when `ctx` is one of FFmpeg's V4L2 decoders.
+    wrapper: Option<Box<Wrapper>>,
     /// Packets to feed the FFmpeg decoder before new ones (after a fallback).
     replay: VecDeque<Packet>,
     /// End of stream goes in after `replay`, from `receive`: the fallback
@@ -131,6 +137,7 @@ impl Decoder {
             ctx: std::ptr::null_mut(),
             native: None,
             gpu: None,
+            wrapper: None,
             replay: VecDeque::new(),
             replay_end: false,
             name: String::new(),
@@ -151,6 +158,35 @@ impl Decoder {
 
     pub fn as_ptr(&self) -> *mut ff::AVCodecContext {
         self.ctx
+    }
+
+    /// Why a hardware decoder tried before this one isn't decoding. When this
+    /// one is FFmpeg's for the same hardware, that shows only should it fail
+    /// as well.
+    fn set_hardware_error(&mut self, why: String, holders: crate::SessionHolders) {
+        if let Some(wrapper) = self.wrapper.as_mut() {
+            wrapper.before = Some((why, holders));
+        } else if !self.hardware {
+            self.hardware_error = Some(why);
+            self.hardware_holders = holders;
+        }
+    }
+
+    /// Closes FFmpeg's decoder, for another to take its place.
+    fn close_ctx(&mut self) {
+        // SAFETY: our own context, null afterwards.
+        unsafe { ff::avcodec_free_context(&mut self.ctx) };
+        if std::mem::take(&mut self.hardware) {
+            HW_SESSIONS.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Has the decoder that took over given what the one before it was sent,
+    /// then what was still waiting.
+    fn replay_startup(&mut self, startup: Startup) {
+        self.replay_end = startup.ended;
+        let rest = std::mem::take(&mut self.replay);
+        self.replay = startup.into_packets().chain(rest).collect();
     }
 
     /// Sends a packet (or end of stream when `pkt` is null). Returns false if
@@ -202,19 +238,34 @@ impl Decoder {
         }
     }
 
-    /// Sends a packet to FFmpeg's decoder: `None` when the GPU couldn't go
-    /// on and another took over, which hasn't had the packet.
+    /// Sends a packet to FFmpeg's decoder: `None` when the hardware couldn't
+    /// go on and another took over, which hasn't had the packet.
     fn send_ffmpeg(&mut self, pkt: *const ff::AVPacket) -> Result<Option<bool>> {
-        let sent = self.send_to_ctx(pkt);
-        let Some(gpu) = self.gpu.as_mut() else {
+        let mut sent = self.send_to_ctx(pkt);
+        if let Some(gpu) = self.gpu.as_mut() {
+            sent = gpu.sent(pkt, sent);
+        } else if let Some(wrapper) = self.wrapper.as_mut() {
+            if let Ok(true) = sent {
+                wrapper.startup.sent(pkt);
+            }
+        } else {
             return sent.map(Some);
-        };
-        match gpu.sent(pkt, sent) {
+        }
+        match sent {
             Ok(accepted) => Ok(Some(accepted)),
             Err(why) => {
-                self.leave_gpu(&why)?;
+                self.leave_hardware(&why)?;
                 Ok(None)
             }
+        }
+    }
+
+    /// Has another decoder take over from FFmpeg's in hardware.
+    fn leave_hardware(&mut self, why: &Error) -> Result<()> {
+        if self.gpu.is_some() {
+            self.leave_gpu(why)
+        } else {
+            self.leave_wrapper(why)
         }
     }
 
@@ -270,8 +321,10 @@ impl Decoder {
         loop {
             // SAFETY: ctx is open; frame valid.
             let r = unsafe { ff::avcodec_receive_frame(self.ctx, frame.0) };
-            if let Some(why) = self.gpu.as_ref().and_then(|gpu| gpu.gave_up(r)) {
-                self.leave_gpu(&why)?;
+            let gpu = self.gpu.as_ref().and_then(|gpu| gpu.gave_up(r));
+            let wrapper = self.wrapper.as_ref().and_then(|w| w.gave_up(r));
+            if let Some(why) = gpu.or(wrapper) {
+                self.leave_hardware(&why)?;
                 if self.replay_end {
                     continue;
                 }
@@ -310,8 +363,9 @@ impl Decoder {
                     }
                     return Ok(None);
                 }
-            } else if self.hardware {
+            } else if let Some(wrapper) = self.wrapper.as_mut() {
                 copy_out(frame)?;
+                wrapper.startup.over();
             }
             if let Some(rpus) = self.rpus.as_mut() {
                 rpus.attach(frame.0);
@@ -425,6 +479,9 @@ impl Decoder {
         self.replay_end = false;
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.flush();
+        }
+        if let Some(wrapper) = self.wrapper.as_mut() {
+            wrapper.startup.forget();
         }
         if !self.ctx.is_null() {
             // SAFETY: ctx is open.

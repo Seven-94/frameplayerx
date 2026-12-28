@@ -47,6 +47,7 @@ fn decode_part(
     let mut frame = Frame::new();
     let mut out = Vec::new();
     let (mut n, mut eof) = (0, false);
+    sent(&mut dec, Some(0));
     while out.len() < max {
         if !eof {
             if n < packets && input.read(pkt.as_ptr()).unwrap() {
@@ -286,7 +287,47 @@ fn what_takes_over_from_the_gpu_shows_every_picture() {
     }
 }
 
-#[cfg(windows)]
+/// Software standing in for one of FFmpeg's V4L2 decoders, which need a Steam
+/// Frame, as our own decoder left it when it found no room.
+fn stand_in(dec: &mut Decoder) {
+    // SAFETY: the context is open.
+    let par = Parameters::of_context(dec.ctx).unwrap();
+    let mut wrapper = Wrapper::new(par.as_ptr()).unwrap();
+    let holders = crate::SessionHolders {
+        browser_blocks: true,
+        ..Default::default()
+    };
+    wrapper.before = Some(("no room".into(), holders));
+    dec.wrapper = Some(Box::new(wrapper));
+    dec.hardware = true;
+    HW_SESSIONS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Before its first frame, or once a stream of one packet has ended.
+#[test]
+fn software_takes_over_from_ffmpegs_hardware_decoder() {
+    let why = Error::Unsupported("a test".into());
+    for name in ["h264_aac_180_LR.mp4", "hevc10_tb.mkv"] {
+        for (packets, at) in [(usize::MAX, Some(2)), (1, None)] {
+            let (_, frames) = decode_part(name, packets, 60, HwDecode::Off, |dec, n| {
+                if n == Some(0) {
+                    stand_in(dec);
+                }
+                if n == at {
+                    dec.leave_wrapper(&why).unwrap();
+                    assert!(!dec.hardware && dec.wrapper.is_none());
+                    // What our own decoder said, not this one's failure.
+                    assert_eq!(dec.hardware_error.as_deref(), Some("no room"));
+                    assert!(dec.hardware_holders.browser_blocks);
+                }
+            });
+            let (_, software) = decode_part(name, packets, 60, HwDecode::Off, |_, _| {});
+            assert!(!software.is_empty(), "{name}");
+            assert_same(name, &frames, &software);
+        }
+    }
+}
+
 fn assert_same(name: &str, a: &[crate::VideoFrame], b: &[crate::VideoFrame]) {
     assert_eq!(a.len(), b.len(), "{name}");
     for (a, b) in a.iter().zip(b) {
@@ -298,7 +339,6 @@ fn assert_same(name: &str, a: &[crate::VideoFrame], b: &[crate::VideoFrame]) {
 }
 
 /// The Y, U and V samples of a frame, however its layout keeps them.
-#[cfg(windows)]
 fn samples(f: &crate::VideoFrame) -> [Vec<u16>; 3] {
     let ten_bit = f.layout.bytes_per_sample() == 2;
     let planes: Vec<Vec<u16>> = f

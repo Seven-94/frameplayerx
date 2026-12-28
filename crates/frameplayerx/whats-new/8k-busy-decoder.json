@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "An 8K video no longer stays on Buffering without a picture when Steam's browser keeps the headset's video decoder busy: the video opens, and Free decoder shows on the control bar to make it play smoothly.",
+  "de": "Ein 8K-Video bleibt nicht mehr ohne Bild bei „Puffert“ stehen, wenn der Steam-Browser den Videodecoder des Headsets belegt: Das Video öffnet sich, und auf der Steuerleiste erscheint „Decoder freigeben“, damit es flüssig läuft.",
+  "es": "Un vídeo 8K ya no se queda en «Cargando búfer» sin imagen cuando el navegador de Steam tiene ocupado el decodificador de vídeo del visor: el vídeo se abre y en la barra de controles aparece «Liberar decodificador» para que se vea fluido.",
+  "fr": "Une vidéo 8K ne reste plus bloquée sur « Mise en mémoire tampon » sans image quand le navigateur de Steam occupe le décodeur vidéo du casque : la vidéo s’ouvre, et « Libérer le décodeur » apparaît sur la barre de contrôle pour la rendre fluide.",
+  "pl": "Film 8K nie zatrzymuje się już na komunikacie Buforowanie bez obrazu, gdy przeglądarka Steam zajmuje dekoder wideo gogli: film się otwiera, a na pasku sterowania pojawia się Zwolnij dekoder, aby odtwarzać go płynnie.",
+  "ja": "Steam のブラウザーがヘッドセットのビデオデコーダーを使用中のとき、8K 動画が映像の出ないまま「バッファリング中」で止まることがなくなりました。動画が開き、コントロールバーに「デコーダーを解放」が表示され、選ぶとなめらかに再生できます。",
+  "zh-CN": "当 Steam 浏览器占用头显的视频解码器时，8K 视频不再一直停在“正在缓冲”而没有画面：视频会正常打开，控制栏上会显示“释放解码器”，选择后即可流畅播放。",
+  "zh-TW": "當 Steam 的瀏覽器佔用頭戴顯示器的視訊解碼器時，8K 影片不再一直停在「緩衝中」而沒有畫面：影片會正常開啟，控制列上會顯示「釋放解碼器」，選取後即可流暢播放。"
+}
