@@ -1156,8 +1156,10 @@ npx --yes wrangler@4.161.0 dev --config tools/crash-relay/wrangler.toml
 
 - The build script writes `dist/website/`: the pages, the logo, the app's font,
   `install.sh` and `sitemap.xml`.
-- The pages in `site/` repeat the same header and footer, so change them in
-  every page. The guides and the credits take theirs from `site/index.html`.
+- The header and footer are in `site/parts/`, and the build script puts them on
+  every page.
+- The privacy page (`site/privacy.html`) lists everything the app connects to,
+  so change it when that changes.
 - The guides' search box (`site/search.js`) runs in the reader's browser. The
   build script lists each guide's text for it, in `search.json`.
 - `site/_redirects` sends old addresses to where their content went.
@@ -1191,6 +1193,9 @@ chooses to.
 - **Where it goes:** the Worker files it as an issue in a private repository,
   so the GitHub token never ships in the app. The app shows the issue's number
   as the reference (`D-142`).
+- **How long it's kept:** once a day the Worker permanently deletes reports sent
+  more than 90 days ago (`KEPT_DAYS` in `worker.js`). The privacy page says 90
+  days too, so change both.
 
 To set up a relay, once:
 

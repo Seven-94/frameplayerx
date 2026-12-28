@@ -13,6 +13,10 @@ run_worker_first = ["/report", "/updates/*", "/download/*"]
 # reach the Worker.
 not_found_handling = "404-page"
 
+# When old reports are deleted, each day (UTC).
+[triggers]
+crons = ["17 4 * * *"]
+
 [vars]
 # The private repository the reports become issues in.
 REPO = "remotesojourner/frameplayerx-crashes"

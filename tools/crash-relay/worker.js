@@ -2,7 +2,8 @@
 // chooses to. It files each as an issue in a private GitHub repository, so
 // the token that can do that stays here instead of in the app, and answers
 // with the issue's number. Set up as docs/DEVELOPMENT.md (Crash reports)
-// describes; the secret GITHUB_TOKEN may only write issues of REPO.
+// describes; the secret GITHUB_TOKEN may only write issues of REPO. Once a day
+// it deletes the reports older than KEPT_DAYS, as the privacy page promises.
 //
 // It also keeps the release list update checks read (/updates/releases) and
 // the README badge's total downloads (/updates/downloads-badge), and leads to
@@ -15,6 +16,15 @@ const MAX_TEXT = 60000;
 // wrong are, and its end, where the latest of the log is.
 const KEEP_START = 8000;
 const KINDS = ["crash", "diagnostics"];
+// How each kind's issue starts, which is also how old ones are found.
+const OPENINGS = {
+  crash: "Sent from FramePlayerX after a crash.",
+  diagnostics: "Diagnostics sent from FramePlayerX.",
+};
+// How long a report is kept. The website's privacy page says so too.
+const KEPT_DAYS = 90;
+// Cloudflare's free plan allows a run 50 requests; the next day's takes the rest.
+const MAX_DELETED = 40;
 
 export default {
   async fetch(request, env, ctx) {
@@ -68,7 +78,7 @@ export default {
     const diagnostics = kind === "diagnostics";
     const issue = {
       title: `${version.slice(0, 40)}${diagnostics ? " diagnostics" : ""}: ${summary.slice(0, 200)}`,
-      body: `${diagnostics ? "Diagnostics sent from FramePlayerX." : "Sent from FramePlayerX after a crash."}\n\n${fence}text\n${kept}\n${fence}\n`,
+      body: `${OPENINGS[kind]}\n\n${fence}text\n${kept}\n${fence}\n`,
     };
     const reply = await fetch(`https://api.github.com/repos/${env.REPO}/issues`, {
       method: "POST",
@@ -87,7 +97,53 @@ export default {
     const { number } = await reply.json();
     return Response.json({ number }, { status: 201 });
   },
+
+  async scheduled(event, env) {
+    await deleteOldReports(env, event.scheduledTime);
+  },
 };
+
+// Deletes REPO's reports sent more than KEPT_DAYS before `now`, oldest first,
+// and leaves issues that aren't reports. Only GitHub's GraphQL API can delete.
+async function deleteOldReports(env, now) {
+  const github = async (query, variables) => {
+    const reply = await fetch("https://api.github.com/graphql", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+        "User-Agent": "frameplayerx-crash-relay",
+      },
+      body: JSON.stringify({ query, variables }),
+    });
+    if (!reply.ok) throw new Error(`GitHub answered ${reply.status}`);
+    const { data, errors } = await reply.json();
+    if (errors?.length) throw new Error(errors[0].message);
+    return data;
+  };
+  const [owner, name] = env.REPO.split("/");
+  const { repository } = await github(
+    `query ($owner: String!, $name: String!) {
+      repository(owner: $owner, name: $name) {
+        issues(first: 100, orderBy: { field: CREATED_AT, direction: ASC }) {
+          nodes { id createdAt body }
+        }
+      }
+    }`,
+    { owner, name },
+  );
+  const before = now - KEPT_DAYS * 86400 * 1000;
+  const old = repository.issues.nodes.filter(
+    ({ createdAt, body }) =>
+      Date.parse(createdAt) < before &&
+      Object.values(OPENINGS).some((opening) => body.startsWith(opening)),
+  );
+  for (const { id } of old.slice(0, MAX_DELETED)) {
+    await github(
+      `mutation ($id: ID!) { deleteIssue(input: { issueId: $id }) { clientMutationId } }`,
+      { id },
+    );
+  }
+}
 
 // How long a copy of the release list is kept: each of Cloudflare's data
 // centres asks GitHub for it at most this often, however many players
