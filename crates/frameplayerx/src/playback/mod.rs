@@ -16,7 +16,7 @@ pub mod subtitles;
 pub mod trickplay;
 pub mod watch;
 
-use crate::services::Opener;
+use crate::services::{OpenError, Opener};
 use crate::settings::Settings;
 use crate::wording::fmt_time;
 use file_tracks::FileTracks;
@@ -254,15 +254,14 @@ impl<T: Send + 'static> SecondReader<T> {
             .spawn(move || {
                 crate::services::prober::background();
                 let began = Instant::now();
-                let look = || -> Result<Option<T>, String> {
+                let look = || -> Result<Option<T>, OpenError> {
                     let src = opener.open_in(source_id.as_deref(), &location)?;
-                    let mut grabber = Grabber::open(src, &last_segment(&location), stop)
-                        .map_err(|e| e.to_string())?;
+                    let mut grabber = Grabber::open(src, &last_segment(&location), stop)?;
                     grabber.pick_video(video);
                     let length = Some(grabber.info().duration)
                         .filter(|d| *d > 0.0)
                         .unwrap_or(duration);
-                    find(&mut grabber, length).map_err(|e| e.to_string())
+                    Ok(find(&mut grabber, length)?)
                 };
                 let found = look().unwrap_or_else(|e| {
                     log::warn!("looking for the {what} of {location}: {e}");
@@ -430,10 +429,14 @@ fn subtitle_signature(
 pub fn read_subtitle_file(
     opener: &Opener,
     file: &SubtitleFile,
-) -> Result<fp_media::subtitle::Subtitles, String> {
+) -> Result<fp_media::subtitle::Subtitles, OpenError> {
     let read = opener.open(&file.location).and_then(|s| {
-        fp_media::subtitle::load_file(s, &last_segment(&file.location), file.language.as_deref())
-            .map_err(|e| e.to_string())
+        let name = last_segment(&file.location);
+        Ok(fp_media::subtitle::load_file(
+            s,
+            &name,
+            file.language.as_deref(),
+        )?)
     });
     if let Err(e) = &read {
         log::warn!("subtitles {}: {e}", file.location);
@@ -1093,9 +1096,9 @@ impl Playback {
             st.frames_dropped - dropped,
             st.frames_shown - shown + st.frames_dropped - dropped,
             match (&st.hardware_error, hardware_on) {
-                (Some(e), _) => e.as_str(),
-                (None, false) => "off in Settings",
-                (None, true) => "not tried",
+                (Some(e), _) => e.to_string(),
+                (None, false) => "off in Settings".into(),
+                (None, true) => "not tried".into(),
             },
             hardware_holders()
         );
@@ -1540,18 +1543,17 @@ fn stream_desc(v: &StreamInfo) -> String {
 }
 
 /// Why a video decodes in software, for the stream info: the hardware
-/// decoder's error when it was tried (less the "unsupported: " most start
-/// with), else why it wasn't.
+/// decoder's error when it was tried, else why it wasn't.
 pub(crate) fn software_reason(
     v: &StreamInfo,
     hardware_on: bool,
-    hardware_error: Option<&str>,
+    hardware_error: Option<&fp_media::Error>,
 ) -> String {
+    use fp_media::Error as E;
     match hardware_error {
-        Some(e) if e.contains("no V4L2 decoder") => {
-            tr!("decoder-why-none", stream = stream_desc(v))
-        }
-        Some(e) => e.strip_prefix("unsupported: ").unwrap_or(e).to_string(),
+        Some(E::NoHardwareDecoder(_)) => tr!("decoder-why-none", stream = stream_desc(v)),
+        Some(E::Unsupported(why)) => why.clone(),
+        Some(e) => crate::errors::media(e),
         None if !has_hardware_decoder(v) => tr!("decoder-why-none", stream = stream_desc(v)),
         None if !hardware_on => tr!("decoder-why-off").to_string(),
         None => tr!("decoder-why-untried").to_string(),
@@ -1605,11 +1607,12 @@ fn holder_name(program: &str) -> String {
 pub(crate) fn slow_decode_notice(
     v: &StreamInfo,
     hardware_on: bool,
-    hardware_error: Option<&str>,
+    hardware_error: Option<&fp_media::Error>,
     holders: &fp_media::SessionHolders,
 ) -> Notice {
+    use fp_media::Error as E;
     let desc = stream_desc(v);
-    if !has_hardware_decoder(v) || hardware_error.is_some_and(|e| e.contains("no V4L2 decoder")) {
+    if !has_hardware_decoder(v) || matches!(hardware_error, Some(E::NoHardwareDecoder(_))) {
         return Notice::new(
             tr!("decoder-pill-none"),
             tr!("decoder-notice-none", stream = desc),
@@ -1622,7 +1625,7 @@ pub(crate) fn slow_decode_notice(
         );
     }
     let size = format!("{}x{}", v.width, v.height);
-    if hardware_error.is_some_and(|e| e.contains("too big")) {
+    if matches!(hardware_error, Some(E::HardwareTooBig(_))) {
         return Notice::new(
             tr!("decoder-pill-too-big"),
             tr!("decoder-notice-too-big", stream = desc, size = size),
@@ -1652,11 +1655,7 @@ pub(crate) fn slow_decode_notice(
         };
     }
     // Out of decoder memory or sessions: other apps hold the hardware decoder.
-    let busy = hardware_error.is_none_or(|e| {
-        let e = e.to_ascii_lowercase();
-        e.contains("memory") || e.contains("busy") || e.contains("no free")
-    });
-    if !busy {
+    if hardware_error.is_some_and(|e| !e.out_of_room()) {
         Notice::new(
             tr!("decoder-pill-refused"),
             tr!("decoder-notice-refused", stream = desc, size = size),
@@ -2190,6 +2189,7 @@ pub(crate) mod tests {
             channels: 0,
             ambisonic: false,
         };
+        use fp_media::Error as E;
         let nobody = fp_media::SessionHolders::default();
         let n = slow_decode_notice(&stream("hevc", 10), true, None, &nobody).detail;
         assert!(
@@ -2199,7 +2199,7 @@ pub(crate) mod tests {
         // AV1 where the device lists no AV01, as on SteamOS 0.5.9 and where
         // tests run: no hardware decoding (like VP9), whether it was tried
         // or hardware decoding is off. A PC's GPU may have it.
-        let no_av1 = "unsupported: no V4L2 decoder for Av1 with NV12 output";
+        let no_av1 = &E::NoHardwareDecoder("no V4L2 decoder for Av1 with NV12 output".into());
         let off = (!fp_media::av1_hardware()).then_some((false, None));
         for (on, error) in [(true, Some(no_av1))].into_iter().chain(off) {
             let n = slow_decode_notice(&stream("av1", 8), on, error, &nobody).detail;
@@ -2211,19 +2211,23 @@ pub(crate) mod tests {
         }
         let n = slow_decode_notice(&stream("vp9", 8), true, None, &nobody).detail;
         assert!(n.contains("for VP9,"), "{n}");
-        let busy = "hardware decoder busy: other video sessions leave room for 8192x4064, \
-                    not 8192x4096 10-bit";
+        let room = "other video sessions leave room for 8192x4064, not 8192x4096 10-bit";
+        let busy = &E::HardwareBusy(room.into(), nobody.clone());
         let n = slow_decode_notice(&stream("hevc", 8), true, Some(busy), &nobody).detail;
         assert!(n.contains("busy"), "{n}");
-        let wrapper = "V4L2 REQBUFS: Cannot allocate memory (os error 12)";
+        // As FFmpeg's decoder says it.
+        let wrapper = &E::Ffmpeg {
+            context: "send packet",
+            code: -12,
+            message: "Cannot allocate memory".into(),
+        };
         let n = slow_decode_notice(&stream("hevc", 8), true, Some(wrapper), &nobody).detail;
         assert!(n.contains("busy"), "{n}");
         // Granted fewer buffers than the video's reference pictures need:
         // the driver ran out of memory partway, as busy as when it has
         // none. (A 10-bit stream gets the same where the renderer shows
         // 10-bit, a setting this test leaves alone.)
-        let short = "unsupported: V4L2 REQBUFS capture granted 5 of the 13 buffers asked for, \
-                     fewer than the 6 the decoder keeps: the driver is out of memory";
+        let short = &E::HardwareMemory("V4L2 REQBUFS capture granted 5 of 13 buffers".into());
         let n = slow_decode_notice(&stream("hevc", 8), true, Some(short), &nobody);
         assert_eq!(n.label, "Decoder busy");
         assert!(n.detail.contains("busy"), "{}", n.detail);
@@ -2254,8 +2258,7 @@ pub(crate) mod tests {
         // Failed to start with nothing else on the decoder (its firmware
         // refused the session, out of memory as the driver put it): not
         // busy, and selecting the pill tries again.
-        let refused_start =
-            "unsupported: V4L2 STREAMON capture: Cannot allocate memory (os error 12)";
+        let refused_start = &E::HardwareMemory("V4L2 STREAMON capture".into());
         let alone = fp_media::SessionHolders {
             nobody_else: true,
             ..Default::default()
@@ -2288,7 +2291,7 @@ pub(crate) mod tests {
             n.detail
         );
         // Too big says so, whoever else is open.
-        let too_big = "too big for the hardware decoder: 8192x8192, even with nothing else open";
+        let too_big = &E::HardwareTooBig("8192x8192, even with nothing else open".into());
         let mut square = stream("hevc", 8);
         square.height = 8192;
         let n = slow_decode_notice(&square, true, Some(too_big), &recording).detail;
@@ -2305,7 +2308,7 @@ pub(crate) mod tests {
         assert!(n.contains("for 4:2:2 HEVC"), "{n}");
         let n = slow_decode_notice(&stream("hevc", 8), false, None, &nobody).detail;
         assert!(n.contains("turn on hardware decoding"), "{n}");
-        let refused = "unsupported: V4L2: stream size unknown";
+        let refused = &E::Unsupported("V4L2: stream size unknown".into());
         let n = slow_decode_notice(&stream("hevc", 8), true, Some(refused), &nobody).detail;
         assert!(n.contains("can't play this HEVC (8192x4096)"), "{n}");
 
@@ -2317,7 +2320,7 @@ pub(crate) mod tests {
         let r = software_reason(&stream("hevc", 8), false, None);
         assert_eq!(r, "hardware decoding is off in Settings");
         let r = software_reason(&stream("hevc", 10), true, Some(busy));
-        assert_eq!(r, busy);
+        assert_eq!(r, busy.to_string());
         let r = software_reason(&stream("hevc", 8), true, Some(refused));
         assert_eq!(r, "V4L2: stream size unknown");
 

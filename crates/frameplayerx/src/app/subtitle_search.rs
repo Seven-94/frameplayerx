@@ -527,13 +527,11 @@ impl App {
             seq,
             selection,
             search,
-            result: playback::read_subtitle_file(&opener, &file).and_then(|subs| {
-                if subs.cues.is_empty() {
-                    Err(tr!("subtitle-error-invalid").into())
-                } else {
-                    Ok(subs)
-                }
-            }),
+            result: match playback::read_subtitle_file(&opener, &file) {
+                Ok(subs) if subs.cues.is_empty() => Err(tr!("subtitle-error-invalid").into()),
+                Ok(subs) => Ok(subs),
+                Err(e) => Err(crate::errors::open(&e)),
+            },
             location: file.location,
         });
     }

@@ -44,6 +44,7 @@ ring = "0.17"
 rust-embed = "8"
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 # The X clipboard, to copy and paste with the headset's other apps.

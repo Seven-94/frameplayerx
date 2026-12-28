@@ -102,11 +102,11 @@ impl Start<'_> {
         if let Some(server) = self.server
             && let Some(session) = &server.session
         {
-            return (server.source.open_playback(location, session)).map_err(OpenError::Source);
+            return Ok(server.source.open_playback(location, session)?);
         }
         match &self.video.download {
-            Some(d) => opener.open_video(None, &d.video_location()),
-            None => opener.open_video(self.req.opened_through().as_deref(), location),
+            Some(d) => opener.open(&d.video_location()),
+            None => opener.open_in(self.req.opened_through().as_deref(), location),
         }
     }
 
@@ -159,9 +159,9 @@ impl Start<'_> {
         } else {
             0.0
         };
-        let restart_with = |session| restart_at(server.source.clone(), location, target, session);
-        let mut restart = restart_with(session.clone());
-        let mut stream = restart(first);
+        let ask_with = |session| transcode_from(server.source.clone(), location, target, session);
+        let mut ask = ask_with(session.clone());
+        let mut stream = ask(first);
         // The video goes before subtitles its server can't put in.
         if let Err(e) = &stream
             && let Some(session) = session.as_mut().filter(|s| s.subtitle_stream.is_some())
@@ -171,8 +171,8 @@ impl Start<'_> {
             session.subtitle_stream = None;
             tracks.subtitles = None;
             asked = Some(Pick::Off);
-            restart = restart_with(Some(session.clone()));
-            stream = restart(first);
+            ask = ask_with(Some(session.clone()));
+            stream = ask(first);
         }
         let stream = stream.map_err(|e| fail(OpenError::Transcode(e)))?;
         let duration = (self.video.entry.as_ref())
@@ -182,7 +182,13 @@ impl Start<'_> {
             timeline: Some(Timeline {
                 start: first,
                 duration: duration.unwrap_or(0.0),
-                restart: target.seekable.then_some(restart),
+                restart: target.seekable.then(|| -> fp_media::Restart {
+                    let refused = |e| {
+                        log::warn!("the transcode from another time: {e}");
+                        crate::errors::source(&e)
+                    };
+                    Arc::new(move |at| ask(at).map_err(refused))
+                }),
             }),
             ..self.config(0.0)
         };
@@ -317,20 +323,20 @@ impl Start<'_> {
     }
 }
 
-/// Asks `source` to transcode `location` to `t` from a time (seconds).
-fn restart_at(
+/// Asks for a transcode from a time (seconds).
+type Ask = Box<dyn Fn(f64) -> fp_sources::Result<Arc<dyn ByteSource>> + Send + Sync>;
+
+/// Asks `source` to transcode `location` to `t`.
+fn transcode_from(
     source: Arc<dyn Source>,
     location: &str,
     t: &TranscodeTarget,
     session: Option<WatchSession>,
-) -> fp_media::Restart {
+) -> Ask {
     let (location, id) = (location.to_string(), t.id.clone());
-    Arc::new(move |at| {
-        match &session {
-            Some(session) => source.open_transcode_session(&location, &id, at, session),
-            None => source.open_transcode(&location, &id, at),
-        }
-        .map_err(|e| e.to_string())
+    Box::new(move |at| match &session {
+        Some(session) => source.open_transcode_session(&location, &id, at, session),
+        None => source.open_transcode(&location, &id, at),
     })
 }
 

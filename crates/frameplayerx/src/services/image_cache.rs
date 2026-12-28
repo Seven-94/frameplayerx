@@ -6,6 +6,7 @@
 //! image's version) is never checked again; any other is checked once a day
 //! with a conditional request and replaced when it changed.
 
+use super::{OpenError, Opener};
 use fp_core::files::write_atomic;
 use fp_core::sync::lock;
 use fp_core::time::unix_now;
@@ -26,7 +27,7 @@ const TOUCH_EVERY: Duration = Duration::from_secs(3600);
 
 pub struct ImageCache {
     dir: PathBuf,
-    opener: Option<std::sync::Arc<crate::services::Opener>>,
+    opener: Option<std::sync::Arc<Opener>>,
     http: HttpClient,
     state: Mutex<State>,
     /// Signalled when a download ends, for threads waiting on the same
@@ -102,7 +103,7 @@ impl ImageCache {
         }
     }
 
-    pub fn with_opener(mut self, opener: std::sync::Arc<crate::services::Opener>) -> Self {
+    pub fn with_opener(mut self, opener: std::sync::Arc<Opener>) -> Self {
         self.opener = Some(opener);
         self
     }
@@ -115,7 +116,7 @@ impl ImageCache {
 
     /// The picture at `url` and whether it is due a check with its server
     /// ([`Self::refresh`]): from the cache, else downloaded into it.
-    pub fn get(&self, url: &str) -> Result<(Vec<u8>, bool), String> {
+    pub fn get(&self, url: &str) -> Result<(Vec<u8>, bool), OpenError> {
         let (key, plain) = key(url);
         let _claim = loop {
             let mut st = self.state();
@@ -145,7 +146,7 @@ impl ImageCache {
 
     /// Asks the server whether the cached picture at `url` changed, when it
     /// is due; the new picture when it did.
-    pub fn refresh(&self, url: &str) -> Result<Option<Vec<u8>>, String> {
+    pub fn refresh(&self, url: &str) -> Result<Option<Vec<u8>>, OpenError> {
         let (key, plain) = key(url);
         match self.read_meta(&key) {
             Some(meta) if meta.url == plain && meta.due() => {
@@ -222,7 +223,7 @@ impl ImageCache {
         key: &str,
         plain: &str,
         old: Option<&Meta>,
-    ) -> Result<Option<Vec<u8>>, String> {
+    ) -> Result<Option<Vec<u8>>, OpenError> {
         let owned = fp_sources::is_source_location(url);
         let request = if owned {
             self.opener.as_ref().and_then(|o| o.picture_request(url))
@@ -233,7 +234,7 @@ impl ImageCache {
             let bytes = self
                 .opener
                 .as_ref()
-                .ok_or_else(|| "source unavailable".to_string())?
+                .ok_or(OpenError::NoSource)?
                 .fetch(url, MAX_BYTES)?;
             let meta = Meta {
                 url: plain.to_string(),
@@ -252,9 +253,7 @@ impl ImageCache {
                 headers.push(("If-Modified-Since", d.as_str()));
             }
         }
-        let reply = client
-            .request("GET", &address, &headers, None, MAX_BYTES + 1)
-            .map_err(|e| e.to_string())?;
+        let reply = client.request("GET", &address, &headers, None, MAX_BYTES + 1)?;
         if reply.status == 304
             && let Some(m) = old
         {
@@ -267,11 +266,10 @@ impl ImageCache {
             }
             return Ok(None);
         }
-        let reply = reply.error_for_status(url).map_err(|e| e.to_string())?;
+        let reply = reply.error_for_status(url)?;
         // The client stops reading at its limit: kept, it would pass for whole.
         if reply.body.len() as u64 > MAX_BYTES {
-            let mb = MAX_BYTES >> 20;
-            return Err(tr!("error-too-large", mb = mb));
+            return Err(OpenError::TooLarge(MAX_BYTES));
         }
         let meta = Meta {
             url: plain.to_string(),
@@ -504,7 +502,7 @@ mod tests {
     #[test]
     fn persistent_artwork_uses_its_owning_source_and_keeps_a_stable_cache_key() {
         let server = server();
-        let opener = Arc::new(crate::services::Opener::new());
+        let opener = Arc::new(Opener::new());
         assert!(
             opener
                 .set_sources(&[fp_sources::SourceConfig::Http(fp_sources::HttpConfig {
@@ -535,8 +533,8 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    fn picture_source(s: &Server) -> Arc<crate::services::Opener> {
-        let opener = Arc::new(crate::services::Opener::new());
+    fn picture_source(s: &Server) -> Arc<Opener> {
+        let opener = Arc::new(Opener::new());
         assert!(
             opener
                 .set_sources(&[fp_sources::SourceConfig::Http(fp_sources::HttpConfig {
@@ -638,7 +636,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("picture");
         std::fs::write(&file, b"same").unwrap();
-        let opener = Arc::new(crate::services::Opener::new());
+        let opener = Arc::new(Opener::new());
         opener.insert_source(Arc::new(Files(file.clone())));
         let cache = ImageCache::new(dir.join("cache"), 500).with_opener(opener);
         let location = fp_sources::location::encode("files", "smb", "picture");

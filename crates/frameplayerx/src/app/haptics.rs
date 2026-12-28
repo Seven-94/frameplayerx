@@ -28,7 +28,7 @@ impl App {
         &mut self,
         cfg: HapticDeviceConfig,
         generation: u64,
-        r: Result<Box<dyn fp_haptics::Device>, String>,
+        r: fp_haptics::Result<Box<dyn fp_haptics::Device>>,
     ) {
         // One connected before haptics were turned off and on again, or
         // that was removed or changed meanwhile, is let go.
@@ -40,7 +40,8 @@ impl App {
         }
         if let Err(e) = &r {
             log::warn!("haptics {}: {e}", cfg.label());
-            self.ui.toast(format!("{}: {e}", cfg.label()));
+            self.ui
+                .toast(format!("{}: {}", cfg.label(), crate::errors::haptics(e)));
         }
         self.services.device_connected(cfg, r);
     }

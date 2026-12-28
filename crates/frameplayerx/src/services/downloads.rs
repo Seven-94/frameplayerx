@@ -314,7 +314,7 @@ impl Downloads {
     /// Stops and forgets video `id`'s download, deleting its files; the
     /// video and its history stay. Touches the disk, so not on the frame
     /// loop.
-    pub fn remove(&self, id: MediaId) -> Result<(), String> {
+    pub fn remove(&self, id: MediaId) -> fp_library::Result<()> {
         let folder = self.forget(id)?;
         if let Some(folder) = folder {
             delete_folder(&folder);
@@ -332,7 +332,7 @@ impl Downloads {
         })
     }
 
-    fn forget(&self, id: MediaId) -> Result<Option<String>, String> {
+    fn forget(&self, id: MediaId) -> fp_library::Result<Option<String>> {
         {
             let mut st = lock(&self.shared.state);
             if st.current.is_some_and(|p| p.media_id == id) {
@@ -341,10 +341,7 @@ impl Downloads {
             st.generation += 1;
         }
         let location = self.library.get(id).ok().flatten().map(|r| r.location);
-        let removed = self
-            .library
-            .remove_download(id)
-            .map_err(|e| e.to_string())?;
+        let removed = self.library.remove_download(id)?;
         if let Some(location) = location {
             self.opener.set_local_copy(&location, None);
         }
@@ -499,9 +496,16 @@ impl Syncing {
     }
 }
 
-/// What a source's error means for a download.
+/// The library not answering ends a download.
+fn unsaved(e: &fp_library::Error) -> Stop {
+    log::warn!("downloads: {e}");
+    Stop::Failed(crate::errors::library(e))
+}
+
+/// What a source's error means for a download, which the log has in English.
 fn stop_for(e: &fp_sources::Error) -> Stop {
     use fp_sources::Error as E;
+    log::warn!("downloads: {e}");
     let text = crate::errors::source(e);
     match e {
         E::Io(_)
@@ -707,7 +711,7 @@ impl Worker {
         let record = self
             .library
             .get(id)
-            .map_err(|e| Stop::Failed(e.to_string()))?
+            .map_err(|e| unsaved(&e))?
             .ok_or(Stop::Cancelled)?;
         let source = self
             .opener
@@ -723,7 +727,7 @@ impl Worker {
             match self.library.set_download_file(id, &name) {
                 Ok(true) => file = name,
                 Ok(false) => {}
-                Err(e) => return Err(Stop::Failed(e.to_string())),
+                Err(e) => return Err(unsaved(&e)),
             }
         }
         let size = original.reader.size().or(d.size);
@@ -783,7 +787,8 @@ impl Worker {
                 Err(e) => {
                     let _ = out.sync_all();
                     let _ = self.library.set_download_progress(id, offset, size);
-                    return Err(Stop::Again(e.to_string()));
+                    log::warn!("downloads: {e}");
+                    return Err(Stop::Again(crate::errors::io(&e)));
                 }
             };
             if n == 0 {

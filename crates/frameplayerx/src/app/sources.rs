@@ -253,13 +253,17 @@ impl App {
         match change.errors.into_iter().find(|e| e.id == cfg.id()) {
             Some(e) => {
                 self.settings.clear_play_all_limit(cfg.id());
-                self.ui.toast(e.to_string());
+                self.ui.toast(crate::errors::unbuilt(&e));
                 false
             }
             None => {
                 let saved = change.save_error.is_none();
                 self.ui.toast(match change.save_error {
-                    Some(e) => tr!("source-added-unsaved", name = cfg.name(), error = e),
+                    Some(e) => tr!(
+                        "source-added-unsaved",
+                        name = cfg.name(),
+                        error = crate::errors::source(&e)
+                    ),
                     None => tr!("source-added", name = cfg.name()),
                 });
                 self.open_source(cfg.id().to_string());
@@ -341,13 +345,17 @@ impl App {
         }
         let saved = match change.errors.into_iter().find(|e| e.id == id) {
             Some(e) => {
-                self.ui.toast(e.to_string());
+                self.ui.toast(crate::errors::unbuilt(&e));
                 false
             }
             None => {
                 let saved = change.save_error.is_none();
                 self.ui.toast(match change.save_error {
-                    Some(e) => tr!("source-changed-unsaved", name = cfg.name(), error = e),
+                    Some(e) => tr!(
+                        "source-changed-unsaved",
+                        name = cfg.name(),
+                        error = crate::errors::source(&e)
+                    ),
                     None => tr!("source-saved", name = cfg.name()),
                 });
                 saved
@@ -401,7 +409,10 @@ impl App {
             .cloned()
             .collect();
         if let Some(e) = self.services.set_sources(list).save_error {
-            self.ui.toast(tr!("source-removed-unsaved", error = e));
+            self.ui.toast(tr!(
+                "source-removed-unsaved",
+                error = crate::errors::source(&e)
+            ));
         }
     }
 

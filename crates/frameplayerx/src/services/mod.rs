@@ -31,10 +31,6 @@ use std::sync::{Arc, RwLock};
 /// holds. The user's own sources take any address for a file of theirs.
 pub const WEB: &str = "device-web";
 
-fn not_inserted() -> &'static str {
-    tr!("open-not-inserted")
-}
-
 enum DeleteRoute {
     Local,
     Source(Arc<dyn Source>),
@@ -45,40 +41,67 @@ fn is_local_path(location: &str) -> bool {
     fp_core::local::is_path(location)
 }
 
-/// Why a delete failed. A server that refuses one has already let the
-/// headset in, so "authentication failed" would mislead.
-fn delete_error(e: &fp_sources::Error) -> String {
-    match e {
-        fp_sources::Error::Auth(_) => tr!("delete-not-allowed").to_string(),
-        e => crate::errors::source(e),
-    }
-}
-
-/// Why a video didn't open; [`crate::errors::open`] puts it in words.
+/// Why a file wasn't deleted; [`crate::errors::delete`] puts it in words.
 #[derive(Debug)]
-pub enum OpenError {
-    /// No source is set up for where it is.
+pub enum DeleteError {
+    /// No source is set up for where it is, or not the one named.
     NoSource,
     /// The card or drive it is on isn't inserted.
     NotInserted,
+    /// Its server doesn't allow it.
+    NotAllowed,
+    Source(fp_sources::Error),
+}
+
+impl From<fp_sources::Error> for DeleteError {
+    fn from(e: fp_sources::Error) -> DeleteError {
+        match e {
+            // The server has already let the headset in, so "authentication
+            // failed" would mislead.
+            fp_sources::Error::Auth(_) => DeleteError::NotAllowed,
+            e => DeleteError::Source(e),
+        }
+    }
+}
+
+/// Why a video, or a file that goes with it, didn't open or couldn't be read,
+/// in English for the log; [`crate::errors::open`] puts it in words.
+#[derive(Debug, thiserror::Error)]
+pub enum OpenError {
+    /// No source is set up for where it is.
+    #[error("no source can open this location")]
+    NoSource,
+    /// The card or drive it is on isn't inserted.
+    #[error("the card or drive it is on is not inserted")]
+    NotInserted,
     /// A file on the headset or a drive can't be read.
+    #[error("{path}: {error}")]
     File {
         path: String,
         error: std::io::Error,
         /// It was deleted, renamed or moved.
         gone: bool,
     },
-    /// A downloaded subtitle can't be read.
-    Subtitle(std::io::Error),
+    /// It opened, and then couldn't be read; or a downloaded subtitle can't.
+    #[error(transparent)]
+    Read(std::io::Error),
+    /// It is over this many bytes, the most that is read of one.
+    #[error("larger than {} MB", .0 >> 20)]
+    TooLarge(u64),
     /// Its source can't open it.
-    Source(fp_sources::Error),
+    #[error(transparent)]
+    Source(#[from] fp_sources::Error),
     /// It names no source, and this is what the last one tried said of it.
+    #[error(transparent)]
     AnySource(fp_sources::Error),
     /// What its server said, asked to transcode it.
-    Transcode(String),
-    /// The player can't play it.
-    Player(fp_media::Error),
+    #[error(transparent)]
+    Transcode(fp_sources::Error),
+    /// The player can't play it, or make sense of it.
+    #[error(transparent)]
+    Player(#[from] fp_media::Error),
     /// One of these, of the video called so.
+    #[error("{0}: {1}")]
     Of(String, Box<OpenError>),
 }
 
@@ -115,7 +138,7 @@ pub struct SourcesChange {
     /// Sources that couldn't be set up.
     pub errors: Vec<SourceError>,
     /// Why the list couldn't be saved, when it couldn't.
-    pub save_error: Option<String>,
+    pub save_error: Option<fp_sources::Error>,
 }
 
 /// A configured source that could not be built.
@@ -210,22 +233,12 @@ impl Opener {
         &self,
         source_id: Option<&str>,
         location: &str,
-    ) -> Result<Arc<dyn ByteSource>, String> {
-        self.open_video(source_id, location)
-            .map_err(|e| crate::errors::open(&e))
-    }
-
-    /// [`Self::open_in`], saying why a video can't be opened.
-    pub fn open_video(
-        &self,
-        source_id: Option<&str>,
-        location: &str,
     ) -> Result<Arc<dyn ByteSource>, OpenError> {
         if source_id == Some(WEB) && fp_sources::urlutil::is_http_url(location) {
-            return self.http.open_video(location).map_err(OpenError::Source);
+            return Ok(self.http.open_video(location)?);
         }
         if let Some(local) = self.local_copy(location) {
-            match self.open_in(None, &local) {
+            match self.open(&local) {
                 Ok(file) => return Ok(file),
                 Err(e) => log::debug!("download of {location} not read ({e}): from its source"),
             }
@@ -235,18 +248,15 @@ impl Opener {
                 .subtitles
                 .open(location)
                 .map(|file| Arc::new(file) as Arc<dyn ByteSource>)
-                .map_err(OpenError::Subtitle);
+                .map_err(OpenError::Read);
         }
         if fp_sources::is_source_location(location) {
             let owner = fp_sources::location_owner(location).ok_or(OpenError::NoSource)?;
             if source_id.is_some_and(|s| s != owner) {
                 return Err(OpenError::NoSource);
             }
-            return self
-                .source(&owner)
-                .ok_or(OpenError::NoSource)?
-                .open(location)
-                .map_err(OpenError::Source);
+            let source = self.source(&owner).ok_or(OpenError::NoSource)?;
+            return Ok(source.open(location)?);
         }
         if location.starts_with(volume::SCHEME) {
             let path = volume::resolve(location).ok_or(OpenError::NotInserted)?;
@@ -259,10 +269,10 @@ impl Opener {
             return open_file(location, location);
         }
         if let Some(path) = location.strip_prefix("file://") {
-            return self.open_video(None, path);
+            return self.open(path);
         }
         if let Some(src) = source_id.and_then(|id| self.source(id)) {
-            return src.open(location).map_err(OpenError::Source);
+            return Ok(src.open(location)?);
         }
         // Try sources whose scheme fits, then plain HTTP.
         let sources: Vec<Arc<dyn Source>> = read(&self.sources).values().cloned().collect();
@@ -274,12 +284,12 @@ impl Opener {
             }
         }
         if fp_sources::urlutil::is_http_url(location) {
-            return self.http.open_video(location).map_err(OpenError::Source);
+            return Ok(self.http.open_video(location)?);
         }
         Err(last)
     }
 
-    pub fn open(&self, location: &str) -> Result<Arc<dyn ByteSource>, String> {
+    pub fn open(&self, location: &str) -> Result<Arc<dyn ByteSource>, OpenError> {
         self.open_in(None, location)
     }
 
@@ -331,12 +341,10 @@ impl Opener {
         &self,
         source_id: Option<&str>,
         location: &str,
-    ) -> Result<bool, String> {
+    ) -> fp_sources::Result<bool> {
         match self.delete_source(source_id, location) {
             DeleteRoute::Local => Ok(true),
-            DeleteRoute::Source(src) => src
-                .ask_delete_allowed(location)
-                .map_err(|e| crate::errors::source(&e)),
+            DeleteRoute::Source(src) => src.ask_delete_allowed(location),
             DeleteRoute::None => Ok(false),
         }
     }
@@ -352,33 +360,35 @@ impl Opener {
 
     /// Whether the video at `location` of `source_id` may be downloaded,
     /// asking its server when [`Self::download_allowed_in`] can't tell.
-    pub fn ask_download_allowed_in(&self, source_id: &str, location: &str) -> Result<bool, String> {
+    pub fn ask_download_allowed_in(
+        &self,
+        source_id: &str,
+        location: &str,
+    ) -> fp_sources::Result<bool> {
         match self.source(source_id) {
-            Some(src) => src
-                .ask_download_allowed(location)
-                .map_err(|e| crate::errors::source(&e)),
+            Some(src) => src.ask_download_allowed(location),
             None => Ok(false),
         }
     }
 
     /// Deletes the file at `location` for good, through the source that owns
     /// it, or on the headset's own storage.
-    pub fn delete_in(&self, source_id: Option<&str>, location: &str) -> Result<(), String> {
+    pub fn delete_in(&self, source_id: Option<&str>, location: &str) -> Result<(), DeleteError> {
         match self.delete_source(source_id, location) {
             DeleteRoute::Local => {
                 let path = match location.strip_prefix("file://") {
                     Some(path) => path.to_string(),
                     None => volume::resolve(location)
-                        .ok_or(not_inserted())?
+                        .ok_or(DeleteError::NotInserted)?
                         .into_owned(),
                 };
                 if volume::not_inserted(&path) {
-                    return Err(not_inserted().into());
+                    return Err(DeleteError::NotInserted);
                 }
-                fp_sources::LocalSource::delete_path(Path::new(&path)).map_err(|e| delete_error(&e))
+                Ok(fp_sources::LocalSource::delete_path(Path::new(&path))?)
             }
-            DeleteRoute::Source(src) => src.delete(location).map_err(|e| delete_error(&e)),
-            DeleteRoute::None => Err(tr!("open-no-source").into()),
+            DeleteRoute::Source(src) => Ok(src.delete(location)?),
+            DeleteRoute::None => Err(DeleteError::NoSource),
         }
     }
 
@@ -390,7 +400,7 @@ impl Opener {
         source_id: Option<&str>,
         location: &str,
         limit: u64,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Vec<u8>, OpenError> {
         if location.starts_with(SUBTITLE_SCHEME) || fp_sources::is_source_location(location) {
             return self
                 .open_in(source_id, location)
@@ -402,7 +412,7 @@ impl Opener {
         {
             let read = src
                 .open(location)
-                .map_err(|e| crate::errors::source(&e))
+                .map_err(OpenError::Source)
                 .and_then(|f| read_whole(&*f, limit));
             match read {
                 Ok(bytes) => return Ok(bytes),
@@ -424,38 +434,35 @@ impl Opener {
     }
 
     /// Small downloads (thumbnails, scripts) from any http(s) URL.
-    pub fn fetch(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    pub fn fetch(&self, url: &str, limit: u64) -> Result<Vec<u8>, OpenError> {
         if url.starts_with(SUBTITLE_SCHEME) || fp_sources::is_source_location(url) {
             return self.open(url).and_then(|f| read_whole(&*f, limit));
         }
         if url.starts_with(volume::SCHEME) {
-            let path = volume::resolve(url).ok_or(not_inserted())?;
+            let path = volume::resolve(url).ok_or(OpenError::NotInserted)?;
             return self.fetch(&path, limit);
         }
         if is_local_path(url) {
-            return std::fs::read(url).map_err(|e| e.to_string());
+            return std::fs::read(url).map_err(OpenError::Read);
         }
-        self.http
-            .get_bytes(url, limit)
-            .map_err(|e| crate::errors::source(&e))
+        Ok(self.http.get_bytes(url, limit)?)
     }
 }
 
 /// All of `f`, refused past `limit` bytes.
-fn read_whole(f: &dyn ByteSource, limit: u64) -> Result<Vec<u8>, String> {
+fn read_whole(f: &dyn ByteSource, limit: u64) -> Result<Vec<u8>, OpenError> {
     let mut out = Vec::new();
     let mut chunk = vec![0u8; 64 << 10];
     loop {
         let n = f
             .read_at(out.len() as u64, &mut chunk)
-            .map_err(|e| e.to_string())?;
+            .map_err(OpenError::Read)?;
         if n == 0 {
             return Ok(out);
         }
         out.extend_from_slice(&chunk[..n]);
         if out.len() as u64 > limit {
-            let mb = limit >> 20;
-            return Err(tr!("error-too-large", mb = mb));
+            return Err(OpenError::TooLarge(limit));
         }
     }
 }
@@ -538,7 +545,7 @@ pub struct HapticDeviceSlot {
     /// Its id in the haptics engine, once connected.
     pub id: Option<fp_haptics::DeviceId>,
     /// Why it could not connect.
-    pub error: Option<String>,
+    pub error: Option<fp_haptics::Error>,
 }
 
 fn worker_options(settings: &Settings) -> fp_library::WorkerOptions {
@@ -846,8 +853,7 @@ impl Services {
         rekey_moved_exports(&self.library, &self.source_configs, &configs);
         let save_error = fp_sources::save_configs(&Settings::sources_path(), &configs)
             .inspect_err(|e| log::error!("saving sources: {e}"))
-            .err()
-            .map(|e| e.to_string());
+            .err();
         let errors = self.opener.set_sources(&configs);
         migrate_source_locations(&self.library, &self.opener, &configs);
         self.source_configs = configs;
@@ -855,36 +861,31 @@ impl Services {
     }
 
     /// Connects one haptic device (blocking: call from a job thread).
-    pub fn connect_device(cfg: &HapticDeviceConfig) -> Result<Box<dyn fp_haptics::Device>, String> {
+    pub fn connect_device(
+        cfg: &HapticDeviceConfig,
+    ) -> fp_haptics::Result<Box<dyn fp_haptics::Device>> {
         use fp_haptics::{buttplug, handy, tcode};
-        fn boxed<D: fp_haptics::Device + 'static>(
-            r: Result<D, impl std::fmt::Display>,
-        ) -> Result<Box<dyn fp_haptics::Device>, String> {
-            r.map(|d| Box::new(d) as Box<dyn fp_haptics::Device>)
-                .map_err(|e| e.to_string())
-        }
-        match cfg {
+        Ok(match cfg {
             HapticDeviceConfig::Tcode { endpoint } => {
-                let endpoint = tcode::TcodeEndpoint::parse(endpoint).map_err(|e| e.to_string())?;
-                boxed(tcode::TcodeDevice::connect(tcode::TcodeConfig {
-                    endpoint,
+                Box::new(tcode::TcodeDevice::connect(tcode::TcodeConfig {
+                    endpoint: tcode::TcodeEndpoint::parse(endpoint)?,
                     ..Default::default()
-                }))
+                })?)
             }
-            HapticDeviceConfig::Buttplug { url } => boxed(buttplug::ButtplugDevice::connect(
+            HapticDeviceConfig::Buttplug { url } => Box::new(buttplug::ButtplugDevice::connect(
                 buttplug::ButtplugConfig {
                     url: url.clone(),
                     client_name: "FramePlayerX".into(),
                     ..Default::default()
                 },
-            )),
+            )?),
             HapticDeviceConfig::Handy { key } => {
-                boxed(handy::HandyDevice::connect(handy::HandyConfig {
+                Box::new(handy::HandyDevice::connect(handy::HandyConfig {
                     connection_key: key.clone(),
                     ..Default::default()
-                }))
+                })?)
             }
-        }
+        })
     }
 
     /// Starts the haptics engine when haptics are turned on and stops it,
@@ -936,7 +937,7 @@ impl Services {
     pub fn device_connected(
         &mut self,
         config: HapticDeviceConfig,
-        result: Result<Box<dyn fp_haptics::Device>, String>,
+        result: fp_haptics::Result<Box<dyn fp_haptics::Device>>,
     ) {
         self.remove_device(&config);
         let Some(engine) = &self.haptics else {
@@ -996,27 +997,32 @@ impl Services {
         if cfg.token_path.is_none() {
             cfg.token_path = Some(fp_remote::config::RemoteConfig::default_token_path());
         }
+        // The log has it in English.
+        let failed = |e: &fp_remote::RemoteError| {
+            log::warn!("remote: {e}");
+            crate::errors::remote(e)
+        };
         match RemoteHub::new(cfg.clone()) {
             Ok(hub) => {
                 hub.set_page_text(crate::i18n::current(), remote_page_text());
                 if cfg.deovr_enabled
                     && let Err(e) = hub.start_deovr_server()
                 {
-                    self.remote_error = Some(tr!("remote-error-deovr", error = e.to_string()));
+                    self.remote_error = Some(tr!("remote-error-deovr", error = failed(&e)));
                 }
                 if cfg.web_enabled
                     && let Err(e) = hub.start_web()
                 {
-                    self.remote_error = Some(tr!("remote-error-web", error = e.to_string()));
+                    self.remote_error = Some(tr!("remote-error-web", error = failed(&e)));
                 }
                 if cfg.cast_enabled
                     && let Err(e) = hub.start_cast(settings.cast_devices.clone())
                 {
-                    self.remote_error = Some(tr!("remote-error-cast", error = e.to_string()));
+                    self.remote_error = Some(tr!("remote-error-cast", error = failed(&e)));
                 }
                 self.remote = Some(hub);
             }
-            Err(e) => self.remote_error = Some(e.to_string()),
+            Err(e) => self.remote_error = Some(failed(&e)),
         }
     }
 
@@ -1238,7 +1244,13 @@ mod tests {
         let owned = fp_sources::location::encode("dav", "webdav", "clip.mp4");
         assert_eq!(opener.delete_allowed_in(None, &owned), Some(true));
         assert_eq!(opener.delete_allowed_in(Some("http"), &owned), Some(false));
-        assert!(opener.delete_in(Some("http"), &owned).is_err());
+        let refused = |source: Option<&str>, location: &str| {
+            matches!(
+                opener.delete_in(source, location),
+                Err(DeleteError::NoSource)
+            )
+        };
+        assert!(refused(Some("http"), &owned));
         assert!(!owner_deleted.load(Ordering::SeqCst));
 
         opener.delete_in(None, &owned).unwrap();
@@ -1249,7 +1261,7 @@ mod tests {
             opener.delete_allowed_in(None, "http://example.com/a.mp4"),
             Some(false)
         );
-        assert!(opener.delete_in(None, "http://example.com/a.mp4").is_err());
+        assert!(refused(None, "http://example.com/a.mp4"));
         assert!(!other_deleted.load(Ordering::SeqCst));
 
         // Local file deletes cleanly.
@@ -1268,10 +1280,10 @@ mod tests {
         // A server naming one of the headset's files doesn't get it deleted.
         for named in [path.clone(), format!("file://{path}")] {
             assert_eq!(opener.delete_allowed_in(Some("dav"), &named), Some(false));
-            assert!(opener.delete_in(Some("dav"), &named).is_err());
+            assert!(refused(Some("dav"), &named));
             // Nor does one since removed.
             assert_eq!(opener.delete_allowed_in(Some("gone"), &named), Some(false));
-            assert!(opener.delete_in(Some("gone"), &named).is_err());
+            assert!(refused(Some("gone"), &named));
         }
         assert!(file.exists());
         assert_eq!(opener.delete_allowed_in(None, &path), Some(true));
@@ -1394,7 +1406,9 @@ mod tests {
             150_000
         );
         assert_eq!(read_whole(&Dribble(0), 1 << 20).unwrap().len(), 0);
-        assert!(read_whole(&Dribble(3 << 20), 1 << 20).is_err());
+        let over = read_whole(&Dribble(3 << 20), 1 << 20).unwrap_err();
+        assert!(matches!(over, OpenError::TooLarge(_)));
+        assert_eq!(over.to_string(), "larger than 1 MB");
     }
 
     #[test]

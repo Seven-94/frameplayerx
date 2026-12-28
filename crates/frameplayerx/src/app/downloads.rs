@@ -83,7 +83,10 @@ impl App {
         self.jobs
             .spawn("download-remove", move || match downloads.remove(id) {
                 Ok(()) => Job::Done,
-                Err(e) => Job::Toast(tr!("download-remove-failed", error = e)),
+                Err(e) => Job::Toast(tr!(
+                    "download-remove-failed",
+                    error = crate::errors::library(&e)
+                )),
             });
     }
 
@@ -175,16 +178,16 @@ fn add_download(
     }
     let record = match library
         .get_by_location(&entry.location)
-        .map_err(|e| e.to_string())?
+        .map_err(|e| crate::errors::library(&e))?
     {
         Some(r) => r,
         None => {
             library
                 .upsert_entry(&source_id, &entry)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| crate::errors::library(&e))?;
             library
                 .get_by_location(&entry.location)
-                .map_err(|e| e.to_string())?
+                .map_err(|e| crate::errors::library(&e))?
                 .ok_or_else(|| tr!("source-not-available").to_string())?
         }
     };
@@ -195,6 +198,6 @@ fn add_download(
             "",
             entry.size,
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| crate::errors::library(&e))?;
     Ok(())
 }

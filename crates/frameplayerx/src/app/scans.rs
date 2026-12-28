@@ -75,7 +75,10 @@ impl App {
                             });
                         }
                     })
-                    .map_err(|e| e.to_string());
+                    .map_err(|e| {
+                        log::warn!("scanning {source}: {e}");
+                        crate::errors::library(&e)
+                    });
                 Job::ScanDone {
                     source,
                     result,
@@ -135,8 +138,14 @@ impl App {
             let result = scan_share(src.as_ref(), &lib, force, stopped, found);
             Job::ShareScanned {
                 result: result.map_err(|e| match e {
-                    ScanError::Source(e) => (crate::errors::source(&e), new_key(&e)),
-                    ScanError::Library(e) => (e.to_string(), None),
+                    ScanError::Source(e) => {
+                        log::warn!("scanning {source}: {e}");
+                        (crate::errors::source(&e), new_key(&e))
+                    }
+                    ScanError::Library(e) => {
+                        log::warn!("scanning {source}: {e}");
+                        (crate::errors::library(&e), None)
+                    }
                 }),
                 source,
                 stop,
@@ -221,7 +230,6 @@ impl App {
                 }
             }
             Err(e) => {
-                log::warn!("scanning {name}: {e}");
                 if told {
                     self.ui
                         .toast(tr!("scan-failed", name = name.as_str(), error = e.as_str()));

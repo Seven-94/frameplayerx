@@ -18,16 +18,11 @@ use std::time::Duration;
 /// recover after a crash hasn't been measured.
 const RESTART_WAIT: Duration = Duration::from_secs(2);
 
-/// Whether `why`, a native decoder failing before its first frame, reads
-/// as it being short of room (memory or sessions, which the player calls
-/// busy) rather than refusing the stream. A refusal to admit it says who
-/// holds the driver already.
+/// Whether `why`, a native decoder failing before its first frame, is it
+/// being short of room rather than refusing the stream. A refusal to admit it
+/// says who holds the driver already.
 fn start_failure(why: &Error) -> bool {
-    if matches!(why, Error::HardwareBusy(..) | Error::HardwareTooBig(_)) {
-        return false;
-    }
-    let why = why.to_string().to_ascii_lowercase();
-    why.contains("memory") || why.contains("busy") || why.contains("no free")
+    why.out_of_room() && !matches!(why, Error::HardwareBusy(..))
 }
 
 pub(super) struct Native {
@@ -127,7 +122,7 @@ impl Decoder {
     /// crashing (Steam's store trailers have done that), so it is started
     /// once more, [`RESTART_WAIT`] after its session closed, and then goes
     /// to software.
-    pub(super) fn leave_native(&mut self, why: &Error) -> Result<()> {
+    pub(super) fn leave_native(&mut self, why: Error) -> Result<()> {
         let Some(native) = self.native.take() else {
             return Ok(());
         };
@@ -139,7 +134,7 @@ impl Decoder {
             replay,
             restarted,
         } = *native;
-        let start = startup.complete() && start_failure(why);
+        let start = startup.complete() && start_failure(&why);
         let others = if start {
             dec.other_programs()
         } else {
@@ -170,11 +165,9 @@ impl Decoder {
         } else {
             hw
         };
-        let holders = match why {
+        let holders = match &why {
             Error::HardwareBusy(_, h) => Some(h.clone()),
-            _ if why.to_string().to_ascii_lowercase().contains("memory") => {
-                Some(dec.memory_holders())
-            }
+            why if why.out_of_memory() => Some(dec.memory_holders()),
             _ => None,
         };
         // Close the failed device session before opening the next decoder:
@@ -211,7 +204,7 @@ impl Decoder {
                 holders.programs = others;
             }
         }
-        self.set_hardware_error(why.to_string(), holders);
+        self.set_hardware_error(Arc::new(why), holders);
         self.replay = again;
         log::info!("now decoding with {}", self.name);
         Ok(())
@@ -224,21 +217,11 @@ mod tests {
 
     #[test]
     fn a_start_short_of_room_is_told_from_a_refusal() {
-        let unsupported = |why: &str| Error::Unsupported(why.into());
-        // What the driver said when its firmware refused a session.
-        assert!(start_failure(&unsupported(
-            "V4L2 STREAMON capture: Cannot allocate memory (os error 12)"
-        )));
-        assert!(start_failure(&unsupported(
-            "V4L2 capture got 3 of the 7 buffers wanted, fewer than the 7 the decoder keeps: \
-             the driver is out of memory"
-        )));
-        assert!(start_failure(&unsupported(
-            "V4L2 STREAMON capture: Device or resource busy (os error 16)"
-        )));
+        assert!(start_failure(&Error::HardwareMemory("STREAMON".into())));
+        assert!(start_failure(&Error::HardwareTaken("STREAMON".into())));
         // A stream it can't decode, or one it said it had no room for.
-        assert!(!start_failure(&unsupported(
-            "V4L2: 10 pictures in a row flagged as broken"
+        assert!(!start_failure(&Error::Unsupported(
+            "V4L2: 10 pictures in a row flagged as broken".into()
         )));
         assert!(!start_failure(&Error::HardwareBusy(
             "held by Steam".into(),

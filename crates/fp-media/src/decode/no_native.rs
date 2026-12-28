@@ -47,7 +47,7 @@ impl Decoder {
         Err(Error::Unsupported("V4L2 needs Linux".into()))
     }
 
-    pub(super) fn leave_native(&mut self, _why: &Error) -> Result<()> {
+    pub(super) fn leave_native(&mut self, _why: Error) -> Result<()> {
         Ok(())
     }
 }

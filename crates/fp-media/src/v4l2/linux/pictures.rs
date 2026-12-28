@@ -170,7 +170,9 @@ impl V4l2Decoder {
             }
             let buf = ff::av_buffer_pool_get(self.pool);
             if buf.is_null() {
-                return Err(Error::Unsupported("V4L2: out of memory for a frame".into()));
+                return Err(Error::HardwareMemory(
+                    "V4L2: out of memory for a frame".into(),
+                ));
             }
             let dst = (*buf).data;
             ff::av_frame_unref(frame);

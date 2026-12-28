@@ -1223,6 +1223,14 @@ fn device_kinds() -> [(&'static str, &'static str); 3] {
     ]
 }
 
+/// What a haptic device's row says while it isn't connected.
+pub(super) fn not_connected(why: Option<&fp_haptics::Error>) -> String {
+    why.map_or_else(
+        || tr!("settings-device-not-connected").to_string(),
+        crate::errors::haptics,
+    )
+}
+
 fn haptics(ui: &mut egui::Ui, v: &mut View) {
     heading(ui, tr!("settings-devices"));
     let configs = v.settings.haptic_devices.clone();
@@ -1237,14 +1245,8 @@ fn haptics(ui: &mut egui::Ui, v: &mut View) {
                     let axes = format!("{:?}", d.axes);
                     tr!("settings-device-connected", axes = axes)
                 }
-                (Some(d), _) => d
-                    .last_error
-                    .clone()
-                    .unwrap_or_else(|| tr!("settings-device-not-connected").into()),
-                (None, Some(s)) => s
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| tr!("settings-device-not-connected").into()),
+                (Some(d), _) => not_connected(d.last_error.as_deref()),
+                (None, Some(s)) => not_connected(s.error.as_ref()),
                 (None, None) => tr!("settings-device-connecting").into(),
             };
             r.row(&cfg.label(), Some(desc.as_str()), |ui| {
@@ -1491,7 +1493,7 @@ fn remote(ui: &mut egui::Ui, v: &mut View) {
                         }
                     }
                     Err(e) => {
-                        ui.label(RichText::new(e.to_string()).color(theme::ERROR));
+                        ui.label(RichText::new(crate::errors::remote(&e)).color(theme::ERROR));
                     }
                 }
                 ui.add_space(12.0);

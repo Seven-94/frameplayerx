@@ -22,7 +22,7 @@
 
 use crate::axis::Axis;
 use crate::device::{AxisMove, Device, DeviceId, DeviceStatus, SyncMode};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::script::Script;
 use crate::settings::{AxisSettings, HapticsSettings};
 use fp_core::playback::PlaybackStatus;
@@ -85,7 +85,7 @@ struct Slot {
     last_send_ms: Option<u64>,
     /// Script devices: a play command is due.
     pending_play: bool,
-    last_error: Option<String>,
+    last_error: Option<Arc<Error>>,
     commands_sent: u64,
 }
 
@@ -96,7 +96,7 @@ impl Slot {
                 self.last_error = None;
                 self.commands_sent += 1;
             }
-            Err(e) => self.last_error = Some(e.to_string()),
+            Err(e) => self.last_error = Some(Arc::new(e)),
         }
     }
 
@@ -1112,13 +1112,10 @@ pub(crate) mod tests {
         core.set_status(playing(0.0, 1.0, T0));
         core.tick(T0);
         let st = core.statuses();
-        assert!(
-            st[0]
-                .last_error
-                .as_deref()
-                .unwrap_or("")
-                .contains("unsupported")
-        );
+        assert!(matches!(
+            st[0].last_error.as_deref(),
+            Some(Error::Unsupported(_))
+        ));
         assert_eq!(st[0].commands_sent, 0);
     }
 

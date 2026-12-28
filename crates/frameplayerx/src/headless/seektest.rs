@@ -431,8 +431,9 @@ pub fn run(location: &str, opts: &SeekTestOptions) -> Result<(), String> {
     for e in opener.set_sources(&configs) {
         log::warn!("source unavailable: {e}");
     }
+    let open = || opener.open(location).map_err(|e| e.to_string());
     if let Some(secs) = opts.read_test {
-        return read_test(&*opener.open_in(None, location)?, secs);
+        return read_test(&*open()?, secs);
     }
     let name = file_name(location);
     let mut failures = Vec::new();
@@ -451,7 +452,7 @@ pub fn run(location: &str, opts: &SeekTestOptions) -> Result<(), String> {
         let t = Instant::now();
         let tally = Arc::new(Mutex::new(ReadTally::default()));
         let src: Arc<dyn ByteSource> = Arc::new(ReadProbe {
-            src: opener.open_in(None, location)?,
+            src: open()?,
             tally: tally.clone(),
             started: t,
             trace: opts.trace_reads,

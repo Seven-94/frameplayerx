@@ -4,12 +4,12 @@
 use super::App;
 use crate::playback::OpenRequest;
 use crate::playback::Playback;
-use crate::playback::subtitles::Pick;
+use crate::playback::subtitles::{Pick, remote_tracks};
 use crate::services::Services;
 use crate::ui::{Action, PlayerAction, QueueAction, RemoteAction, Screen, TrackAction};
 use crate::wording::{display_title, format_short};
 use fp_core::{PlaybackStatus, SubtitleTrack};
-use fp_remote::{RemoteAudio, RemoteDetails, RemoteMarker, RemoteSubtitles};
+use fp_remote::{RemoteDetails, RemoteMarker};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -44,7 +44,7 @@ impl App {
                 if let Some(h) = &self.services.remote
                     && let Err(e) = h.regenerate_token()
                 {
-                    self.ui.toast(e.to_string());
+                    self.ui.toast(crate::errors::remote(&e));
                 }
             }
             RemoteAction::NewPairingCode => {
@@ -129,15 +129,12 @@ impl App {
             C::Previous => QueueAction::Step(-1).into(),
             C::Next => QueueAction::Step(1).into(),
             C::SelectAudio { stream } => TrackAction::Audio(stream).into(),
-            C::SelectSubtitles { track } => {
-                use crate::playback::subtitles::Pick;
-                TrackAction::Subtitles(match track {
-                    None => Pick::Off,
-                    Some(SubtitleTrack::Stream(i)) => Pick::Stream(i),
-                    Some(SubtitleTrack::File(i)) => Pick::File(i),
-                })
-                .into()
-            }
+            C::SelectSubtitles { track } => TrackAction::Subtitles(match track {
+                None => Pick::Off,
+                Some(SubtitleTrack::Stream(i)) => Pick::Stream(i),
+                Some(SubtitleTrack::File(i)) => Pick::File(i),
+            })
+            .into(),
             C::PlayQueued { index } => QueueAction::Jump(index).into(),
             // Set, not flipped: a tap the phone sends twice
             // doesn't undo itself.
@@ -222,7 +219,7 @@ impl App {
         {
             self.published.picture = Some((p.request.location.clone(), picture(&self.services, p)));
         }
-        let (audio, subtitles) = tracks(p, self.settings.subtitle_language());
+        let (audio, subtitles) = remote_tracks(p, self.settings.subtitle_language());
         let queue = &self.queue;
         let has = |dir: i32| queue.neighbour(dir, self.settings.loop_playlist).is_some();
         remote.publish_details(&RemoteDetails {
@@ -253,70 +250,6 @@ impl App {
             choosing_profile: false,
         });
     }
-}
-
-/// The audio and subtitles to choose from, as the headset's picker lists
-/// them: a server's own tracks while it puts them in the stream it
-/// transcodes.
-pub(crate) fn tracks(p: &Playback, language: &str) -> (Vec<RemoteAudio>, Vec<RemoteSubtitles>) {
-    let info = p.tracks();
-    let showing = p.subtitles_showing();
-    let subtitle = |pick: Pick, label: String, detail: String| {
-        let track = match pick {
-            Pick::Stream(i) => SubtitleTrack::Stream(i),
-            Pick::File(i) => SubtitleTrack::File(i),
-            Pick::Off => return None,
-        };
-        Some(RemoteSubtitles {
-            track,
-            label,
-            detail,
-            selected: pick == showing,
-        })
-    };
-    let rows = crate::playback::subtitles::rows(language, info, &p.subtitle_files);
-    if p.server_tracks() {
-        let of = |subtitles: bool| {
-            p.source_tracks
-                .iter()
-                .filter(move |t| t.subtitle == subtitles)
-        };
-        let audio = of(false)
-            .filter_map(|t| {
-                Some(RemoteAudio {
-                    stream: t.index?,
-                    label: t.title.clone(),
-                    detail: t.codec.clone(),
-                    selected: p.hears(t),
-                })
-            })
-            .collect();
-        let own =
-            of(true).filter_map(|t| subtitle(p.server_pick(t)?, t.title.clone(), t.codec.clone()));
-        let files = rows
-            .into_iter()
-            .filter(|r| matches!(r.pick, Pick::File(_)) && p.server_track(r.pick).is_none())
-            .filter_map(|r| subtitle(r.pick, r.title, r.detail));
-        return (audio, own.chain(files).collect());
-    }
-    let playing = p.audio_playing();
-    let audio = info
-        .audio_streams()
-        .map(|s| {
-            let (label, detail) = crate::playback::subtitles::audio_label(info, s);
-            RemoteAudio {
-                stream: s.index,
-                label,
-                detail,
-                selected: playing == Some(s.index),
-            }
-        })
-        .collect();
-    let subtitles = rows
-        .into_iter()
-        .filter_map(|r| subtitle(r.pick, r.title, r.detail))
-        .collect();
-    (audio, subtitles)
 }
 
 /// The video's picture on the headset: the server's, if the image cache

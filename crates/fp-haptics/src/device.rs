@@ -4,6 +4,7 @@ use crate::axis::Axis;
 use crate::error::{Error, Result};
 use crate::script::Script;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// One timed move: reach `pos` on `axis` in `duration_ms`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -106,7 +107,7 @@ pub trait Device: Send {
 pub struct DeviceId(pub u64);
 
 /// A device as the UI shows it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct DeviceStatus {
     /// Engine-assigned identifier (use with
     /// [`crate::HapticsEngine::remove_device`]).
@@ -124,7 +125,7 @@ pub struct DeviceStatus {
     /// [`Device::notice`].
     pub notice: Option<String>,
     /// The last error a command returned, cleared by the next success.
-    pub last_error: Option<String>,
+    pub last_error: Option<Arc<Error>>,
     /// Commands sent so far (moves, stops, script plays).
     pub commands_sent: u64,
 }

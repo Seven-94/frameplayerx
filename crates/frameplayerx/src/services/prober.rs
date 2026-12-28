@@ -98,8 +98,8 @@ impl FfmpegProber {
         let file = self
             .opener
             .open_in(Some(&video.source_id), location)
-            .map_err(|error| Failure {
-                error,
+            .map_err(|e| Failure {
+                error: crate::errors::open(&e),
                 unread: true,
             })?;
         let file = Arc::new(Noting {
@@ -113,7 +113,7 @@ impl FfmpegProber {
                 file,
             }),
             Err(e) => Err(Failure {
-                error: e.to_string(),
+                error: crate::errors::media(&e),
                 unread: file.failed.load(Ordering::Relaxed),
             }),
         }
@@ -157,7 +157,7 @@ impl FfmpegProber {
                 Ok(mut open) => match ask(&mut open.grabber) {
                     Ok(answer) => return Ok((answer, open)),
                     Err(e) => Failure {
-                        error: e.to_string(),
+                        error: crate::errors::media(&e),
                         unread: open.file.failed.load(Ordering::Relaxed),
                     },
                 },

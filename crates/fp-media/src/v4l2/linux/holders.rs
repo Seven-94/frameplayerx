@@ -239,7 +239,7 @@ impl V4l2Decoder {
         self.holders().into_iter().map(|h| h.name).collect()
     }
 
-    /// Who else holds the driver when CAPTURE runs out of memory: a
+    /// Who else holds the driver when it runs out of memory: a
     /// helper process of Steam's browser on the decoder holds buffers in
     /// the same address space, so ending it makes room.
     pub(crate) fn memory_holders(&self) -> crate::SessionHolders {

@@ -743,14 +743,16 @@ impl Sim {
                             v.pixel_format = "yuv420p10le".into();
                         }
                         let error = if failed {
-                            Some("unsupported: V4L2 STREAMON capture: Cannot allocate memory")
+                            Some(fp_media::Error::HardwareMemory("STREAMON".into()))
                         } else {
-                            browser.then_some("hardware decoder busy: no room")
+                            browser.then(|| {
+                                fp_media::Error::HardwareBusy("no room".into(), Default::default())
+                            })
                         };
                         p.notice = Some(crate::playback::slow_decode_notice(
                             &v,
                             true,
-                            error,
+                            error.as_ref(),
                             &fp_media::SessionHolders {
                                 nobody_else: failed,
                                 browser_blocks: browser,

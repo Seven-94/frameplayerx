@@ -501,7 +501,7 @@ impl CatalogView {
             (Body::Grid(g), Loaded::Facets(f)) => {
                 g.facets = match f {
                     Ok(f) => Facets::Got(f),
-                    Err(e) => Facets::Failed(e),
+                    Err(e) => Facets::Failed(crate::errors::source(&e)),
                 }
             }
             (

@@ -211,10 +211,11 @@ which sends their changes as pull requests.
 - `tr!` without arguments returns a `&'static str`, kept until the language
   changes. `const` and `static` items can't call it, so lists of labels are
   functions.
-- Errors from `fp-sources` and `fp-media` are put into words in
-  `errors.rs`. Text from servers, decoders and drivers shows as it comes.
+- Errors from `services/` and the other crates are put into words in
+  `errors.rs`, and go to the log in English. Text from servers, decoders and
+  drivers shows as it comes.
 - The phone remote's pages (`crates/fp-remote/src/web/`) are filled in as they
-  are served, by `remote_page_text` in `services.rs`: write
+  are served, by `remote_page_text` in `services/mod.rs`: write
   `{{remote-send:Send}}` in the HTML and `t('remote-sent', 'Sent to headset')`
   in `app.js`, each with the English as a fallback.
 - [What's New](#whats-new) lines aren't on Codeberg Translate.
@@ -463,9 +464,14 @@ or on a transcode (`start.rs`). A step that fails says so with an `OpenError`,
 and a library row made for the video goes again by itself (`NewRow`).
 
 Beside the folders, `wording.rs` has what the app calls things (times, formats,
-languages) and `errors.rs` what it says went wrong. `input/`,
-`playback/`, `services/` and `platform/` don't use `ui/`, apart from its colours
-and fonts (`ui/theme.rs`), which the PC window has too.
+languages) and `errors.rs` what it says went wrong. `services/` and `playback/`
+answer with an error of their own, such as `OpenError`, or of the crate they
+asked, and what shows it puts it in words.
+
+`input/`, `playback/`, `services/`, `platform/` and the files they share, such
+as `settings.rs`, don't use `app/`, `ui/`, `headset/` or `headless/`, which a
+test checks (`layers.rs`). The PC window has the interface's colours and fonts
+(`ui/theme.rs`), and `world.rs`, the panels in the room, is between the two.
 
 ### The loop
 

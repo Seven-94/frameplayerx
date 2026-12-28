@@ -119,7 +119,7 @@ pub(super) enum Job {
     Device(
         crate::settings::HapticDeviceConfig,
         u64,
-        Result<Box<dyn fp_haptics::Device>, String>,
+        fp_haptics::Result<Box<dyn fp_haptics::Device>>,
     ),
     /// The answer to pairing code request number `.0`.
     QuickConnectInitiated(u64, Result<fp_sources::QuickConnectState, String>),
@@ -306,9 +306,7 @@ impl App {
                 self.ui.sources.dlna_searching = false;
                 match r {
                     Ok(d) => self.ui.sources.dlna_found = d,
-                    Err(e) => self
-                        .ui
-                        .toast(tr!("dlna-search-failed", error = e.to_string())),
+                    Err(e) => self.ui.toast(tr!("dlna-search-failed", error = e)),
                 }
             }
             Job::Device(cfg, generation, r) => self.device_connected(cfg, generation, r),

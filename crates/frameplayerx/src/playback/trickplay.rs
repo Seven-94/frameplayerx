@@ -462,8 +462,8 @@ impl LiveCache {
             let opened = opener
                 .open_in(source_id.as_deref(), location)
                 .and_then(|src| {
-                    Grabber::open(src, &last_segment(location), self.query.cancelled.clone())
-                        .map_err(|e| e.to_string())
+                    let stop = self.query.cancelled.clone();
+                    Ok(Grabber::open(src, &last_segment(location), stop)?)
                 });
             match opened {
                 Ok(mut g) => {

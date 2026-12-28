@@ -1066,7 +1066,10 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
                     ..old.clone()
                 }));
             }
-            SourceConfig::Library(crate::services::libraries::config_for(id, name, path)?)
+            SourceConfig::Library(
+                crate::services::libraries::config_for(id, name, path)
+                    .map_err(crate::errors::folder)?,
+            )
         }
         SourceKind::Http | SourceKind::WebDav => {
             let c = fp_sources::HttpConfig {

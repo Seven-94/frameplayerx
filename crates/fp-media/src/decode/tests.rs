@@ -266,7 +266,7 @@ fn the_gpu_decodes_the_same_pictures() {
 #[cfg(windows)]
 #[test]
 fn what_takes_over_from_the_gpu_shows_every_picture() {
-    let why = Error::Unsupported("a test".into());
+    let why = || Error::Unsupported("a test".into());
     for name in ["h264_aac_180_LR.mp4", "hevc10_tb.mkv", "av1_opus.webm"] {
         let mut names = Vec::new();
         for (packets, at) in [(usize::MAX, Some(1)), (1, None)] {
@@ -274,7 +274,7 @@ fn what_takes_over_from_the_gpu_shows_every_picture() {
             let (decoder, frames) = decode_part(name, packets, 60, HwDecode::Auto, |dec, n| {
                 // Every way of decoding on the GPU, one after the other.
                 while n == at && dec.gpu.is_some() {
-                    dec.leave_gpu(&why).unwrap();
+                    dec.leave_gpu(why()).unwrap();
                     left += 1;
                 }
             });
@@ -297,7 +297,7 @@ fn stand_in(dec: &mut Decoder) {
         browser_blocks: true,
         ..Default::default()
     };
-    wrapper.before = Some(("no room".into(), holders));
+    wrapper.before = Some((Arc::new(Error::HardwareMemory("no room".into())), holders));
     dec.wrapper = Some(Box::new(wrapper));
     dec.hardware = true;
     HW_SESSIONS.fetch_add(1, Ordering::Relaxed);
@@ -306,7 +306,7 @@ fn stand_in(dec: &mut Decoder) {
 /// Before its first frame, or once a stream of one packet has ended.
 #[test]
 fn software_takes_over_from_ffmpegs_hardware_decoder() {
-    let why = Error::Unsupported("a test".into());
+    let why = || Error::Unsupported("a test".into());
     for name in ["h264_aac_180_LR.mp4", "hevc10_tb.mkv"] {
         for (packets, at) in [(usize::MAX, Some(2)), (1, None)] {
             let (_, frames) = decode_part(name, packets, 60, HwDecode::Off, |dec, n| {
@@ -314,10 +314,10 @@ fn software_takes_over_from_ffmpegs_hardware_decoder() {
                     stand_in(dec);
                 }
                 if n == at {
-                    dec.leave_wrapper(&why).unwrap();
+                    dec.leave_wrapper(why()).unwrap();
                     assert!(!dec.hardware && dec.wrapper.is_none());
                     // What our own decoder said, not this one's failure.
-                    assert_eq!(dec.hardware_error.as_deref(), Some("no room"));
+                    assert!(dec.hardware_error.as_ref().unwrap().out_of_room());
                     assert!(dec.hardware_holders.browser_blocks);
                 }
             });

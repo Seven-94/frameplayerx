@@ -864,7 +864,7 @@ fn subtitles_the_server_puts_in_turn_off_and_on() {
     let id = Quality::Transcode("720".into());
     let mut pb = open_from(server, id, Some("720")).unwrap().playback;
     assert!(pb.server_tracks());
-    let listed = |pb: &Playback| crate::app::remote::tracks(pb, "en").1;
+    let listed = |pb: &Playback| crate::playback::subtitles::remote_tracks(pb, "en").1;
 
     assert_eq!(pb.subtitles_showing(), Pick::Off);
     assert!(!listed(&pb)[0].selected);

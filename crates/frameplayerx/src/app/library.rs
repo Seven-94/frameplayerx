@@ -41,9 +41,10 @@ impl App {
     fn clear_history(&mut self) {
         match self.services.library.clear_history() {
             Ok(()) => self.ui.toast(tr!("toast-history-cleared")),
-            Err(e) => self
-                .ui
-                .toast(tr!("error-clear-history", error = e.to_string())),
+            Err(e) => self.ui.toast(tr!(
+                "error-clear-history",
+                error = crate::errors::library(&e)
+            )),
         }
         self.ui.invalidate();
         // The frames where videos were left off go.
@@ -81,7 +82,7 @@ impl App {
         e: &fp_library::Error,
     ) {
         log::warn!("saving {what}: {e}");
-        self.ui.toast(failed(&e.to_string()));
+        self.ui.toast(failed(&crate::errors::library(e)));
     }
 }
 

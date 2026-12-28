@@ -402,7 +402,9 @@ fn warn_if_software(name: &str, info: &MediaInfo, st: &fp_media::Stats) {
     if !st.hardware && info.video_stream().is_some_and(has_hardware_decoder) {
         log::warn!(
             "{name}: no hardware decoder ({}), decoding with {}; {}",
-            st.hardware_error.as_deref().unwrap_or("not tried"),
+            st.hardware_error
+                .as_ref()
+                .map_or("not tried".into(), ToString::to_string),
             st.video_decoder,
             hardware_holders()
         );

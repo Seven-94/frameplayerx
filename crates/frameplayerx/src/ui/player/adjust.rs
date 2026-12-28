@@ -859,9 +859,7 @@ fn haptics_tab(
                 let desc = if d.connected {
                     tr!("haptics-connected").to_string()
                 } else {
-                    d.last_error
-                        .clone()
-                        .unwrap_or_else(|| tr!("settings-device-not-connected").into())
+                    crate::ui::settings::not_connected(d.last_error.as_deref())
                 };
                 r.row(&d.name, Some(desc.as_str()), |ui| {
                     let c = if d.connected { theme::OK } else { theme::ERROR };

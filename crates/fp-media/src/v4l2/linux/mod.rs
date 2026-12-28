@@ -10,6 +10,7 @@ mod pictures;
 pub(crate) use device::has_decoder;
 pub(super) use holders::free_steam_browser_decoder;
 
+use super::admission::out_of_memory;
 use super::bitstream::{AnnexbFilter, Codec, av1c_config_obus};
 use super::buffers::{MAX_BROKEN_PICTURES, lendable};
 use super::driver::{Driver, clamps_overdeclared_dpb};
@@ -363,22 +364,8 @@ impl V4l2Decoder {
             returns: Arc::default(),
         };
         crate::decode::HW_SESSIONS.fetch_add(1, Ordering::Relaxed); // until Drop
-        for t in [EVENT_SOURCE_CHANGE, EVENT_EOS] {
-            let mut s = EventSubscription {
-                type_: t,
-                ..Default::default()
-            };
-            ioctl(&dec.fd, VIDIOC_SUBSCRIBE_EVENT, &mut s)
-                .map_err(|e| err("subscribe event", e))?;
-        }
-        dec.setup_output()?;
-        let mut t = BUF_TYPE_OUTPUT_MPLANE as i32;
-        ioctl(&dec.fd, VIDIOC_STREAMON, &mut t).map_err(|e| err("STREAMON output", e))?;
-        if dec.primed
-            && let Some((primer, _)) = codec.primer()
-        {
-            dec.queue_bitstream(primer, 0)?;
-        }
+        dec.start_output()
+            .map_err(|e| out_of_memory(e, || dec.memory_holders()))?;
         log::info!(
             "V4L2 decoder {} for {codec:?} {}x{} to {}{}",
             dec.device,
@@ -392,6 +379,27 @@ impl V4l2Decoder {
             }
         );
         Ok(dec)
+    }
+
+    /// Has the driver take the stream's packets.
+    fn start_output(&mut self) -> Result<()> {
+        for t in [EVENT_SOURCE_CHANGE, EVENT_EOS] {
+            let mut s = EventSubscription {
+                type_: t,
+                ..Default::default()
+            };
+            ioctl(&self.fd, VIDIOC_SUBSCRIBE_EVENT, &mut s)
+                .map_err(|e| err("subscribe event", e))?;
+        }
+        self.setup_output()?;
+        let mut t = BUF_TYPE_OUTPUT_MPLANE as i32;
+        ioctl(&self.fd, VIDIOC_STREAMON, &mut t).map_err(|e| err("STREAMON output", e))?;
+        if self.primed
+            && let Some((primer, _)) = self.codec.primer()
+        {
+            self.queue_bitstream(primer, 0)?;
+        }
+        Ok(())
     }
 
     /// The decoder flagged too many pictures in a row as broken: it

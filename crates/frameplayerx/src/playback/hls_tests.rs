@@ -241,7 +241,7 @@ fn a_skip_lands_in_the_right_piece() {
 fn play_until(p: &Player, what: &str, done: impl Fn(&Player) -> bool) {
     let began = Instant::now();
     while !done(p) {
-        assert_eq!(p.error(), None, "{what}");
+        assert!(p.error().is_none(), "{what}: {:?}", p.error());
         assert!(began.elapsed() < Duration::from_secs(10), "{what}");
         p.current_frame();
         std::thread::sleep(Duration::from_millis(5));
@@ -291,7 +291,7 @@ fn only_the_sound_that_plays_is_fetched() {
     play_until(&p, "with the other track", |p| {
         p.state() == PlayerState::Ended
     });
-    assert_eq!(p.error(), None);
+    assert!(p.error().is_none());
 }
 
 #[test]

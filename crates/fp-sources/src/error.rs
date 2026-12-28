@@ -136,21 +136,16 @@ impl From<fp_core::xml::XmlError> for Error {
 
 impl From<Error> for io::Error {
     fn from(e: Error) -> io::Error {
-        match e {
-            Error::Io(e) => e,
-            Error::NotFound(_) => io::Error::new(io::ErrorKind::NotFound, e.to_string()),
-            Error::Auth(_) | Error::SignInRefused(_) => {
-                io::Error::new(io::ErrorKind::PermissionDenied, e.to_string())
-            }
-            Error::Unsupported(_) | Error::NeedsTranscode(_) => {
-                io::Error::new(io::ErrorKind::Unsupported, e.to_string())
-            }
-            Error::InvalidLocation { .. } => {
-                io::Error::new(io::ErrorKind::InvalidInput, e.to_string())
-            }
-            Error::Parse { .. } => io::Error::new(io::ErrorKind::InvalidData, e.to_string()),
-            other => io::Error::other(other.to_string()),
-        }
+        let kind = match e {
+            Error::Io(e) => return e,
+            Error::NotFound(_) => io::ErrorKind::NotFound,
+            Error::Auth(_) | Error::SignInRefused(_) => io::ErrorKind::PermissionDenied,
+            Error::Unsupported(_) | Error::NeedsTranscode(_) => io::ErrorKind::Unsupported,
+            Error::InvalidLocation { .. } => io::ErrorKind::InvalidInput,
+            Error::Parse { .. } => io::ErrorKind::InvalidData,
+            _ => io::ErrorKind::Other,
+        };
+        io::Error::new(kind, e)
     }
 }
 

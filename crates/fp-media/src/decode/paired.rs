@@ -11,6 +11,7 @@ use crate::mvc::MvcDecoder;
 use crate::nal::NalReader;
 use crate::{Error, Result};
 use fp_ffmpeg_sys as ff;
+use std::sync::Arc;
 
 pub(super) enum Paired {
     /// 3D Blu-ray (MVC).
@@ -241,7 +242,7 @@ impl Decoder {
         if let Paired::MvHevc(m) = paired
             && let Some(why) = &m.software_why
         {
-            self.hardware_error = Some(format!("unsupported: {why}"));
+            self.hardware_error = Some(Arc::new(Error::Unsupported(why.clone())));
         }
     }
 }

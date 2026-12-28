@@ -47,7 +47,7 @@ impl Decoder {
         match way {}
     }
 
-    pub(super) fn leave_gpu(&mut self, _why: &Error) -> Result<()> {
+    pub(super) fn leave_gpu(&mut self, _why: Error) -> Result<()> {
         Ok(())
     }
 }

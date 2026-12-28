@@ -30,7 +30,12 @@ pub(super) fn ioctl<T>(fd: &OwnedFd, req: u64, arg: &mut T) -> std::io::Result<(
 }
 
 pub(crate) fn err(what: &str, e: std::io::Error) -> Error {
-    Error::Unsupported(format!("V4L2 {what}: {e}"))
+    let said = format!("V4L2 {what}: {e}");
+    match e.raw_os_error() {
+        Some(libc::ENOMEM) => Error::HardwareMemory(said),
+        Some(libc::EBUSY) => Error::HardwareTaken(said),
+        _ => Error::Unsupported(said),
+    }
 }
 
 pub(super) fn fourcc_str(f: u32) -> String {
@@ -142,7 +147,7 @@ pub(super) fn find_device(codec: Codec) -> Result<(String, OwnedFd)> {
             return Ok((p, fd));
         }
     }
-    Err(Error::Unsupported(format!(
+    Err(Error::NoHardwareDecoder(format!(
         "no V4L2 decoder for {codec:?} with NV12 output"
     )))
 }
@@ -151,4 +156,21 @@ pub(super) fn find_device(codec: Codec) -> Result<(String, OwnedFd)> {
 #[cfg(not(target_arch = "x86_64"))]
 pub(crate) fn has_decoder(codec: Codec) -> bool {
     find_device(codec).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_driver_out_of_memory_or_busy_is_told_from_one_that_refuses() {
+        let failed = |code| err("STREAMON capture", std::io::Error::from_raw_os_error(code));
+        // What the driver says when its firmware refuses a session.
+        let memory = failed(libc::ENOMEM);
+        assert!(memory.out_of_room() && memory.out_of_memory());
+        let busy = failed(libc::EBUSY);
+        assert!(busy.out_of_room() && !busy.out_of_memory());
+        assert!(!failed(libc::EINVAL).out_of_room());
+        assert!(memory.to_string().starts_with("V4L2 STREAMON capture: "));
+    }
 }

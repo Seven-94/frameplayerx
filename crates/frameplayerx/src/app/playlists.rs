@@ -62,9 +62,10 @@ impl App {
                 self.ui.playlists.name.clear();
                 self.ui.invalidate();
             }
-            Err(e) => self
-                .ui
-                .toast(tr!("error-add-to-playlist", error = e.to_string())),
+            Err(e) => self.ui.toast(tr!(
+                "error-add-to-playlist",
+                error = crate::errors::library(&e)
+            )),
         }
     }
 }

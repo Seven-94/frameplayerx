@@ -193,23 +193,23 @@ fn play(
     scene: SceneRef,
     stop: &Arc<AtomicBool>,
     send: &Sender<Reply>,
-) -> Result<(), String> {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let source = opener.source(scene.source).ok_or("no such source")?;
     let feed = source.as_scene_feed().ok_or("not a scene feed")?;
-    let Some(found) = feed.preview_clip(scene.url).map_err(|e| e.to_string())? else {
+    let Some(found) = feed.preview_clip(scene.url)? else {
         let _ = send.send(Reply::NoClip);
         return Ok(());
     };
     if stop.load(Ordering::Relaxed) {
         return Ok(());
     }
-    let mut clip = Clip::open(found.media, &found.name, stop.clone()).map_err(|e| e.to_string())?;
+    let mut clip = Clip::open(found.media, &found.name, stop.clone())?;
     let crop = eye(found.format, clip.size());
     let mut due = Instant::now();
     loop {
         let mut last: Option<f64> = None;
         let mut pictures = 0;
-        while let Some(at) = clip.advance().map_err(|e| e.to_string())? {
+        while let Some(at) = clip.advance()? {
             if stop.load(Ordering::Relaxed) {
                 return Ok(());
             }
@@ -219,7 +219,7 @@ fn play(
                 None => APART,
             };
             last = Some(at);
-            let picture = clip.picture(SIDE, SIDE, crop).map_err(|e| e.to_string())?;
+            let picture = clip.picture(SIDE, SIDE, crop)?;
             // One that comes late shows at once, and the rest follow it.
             due = (due + Duration::from_secs_f64(apart)).max(Instant::now());
             std::thread::sleep(due.saturating_duration_since(Instant::now()));
@@ -236,7 +236,7 @@ fn play(
         if pictures < 2 {
             return Ok(());
         }
-        clip.restart().map_err(|e| e.to_string())?;
+        clip.restart()?;
     }
 }
 

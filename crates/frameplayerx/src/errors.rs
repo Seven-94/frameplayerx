@@ -1,20 +1,52 @@
-//! Why a video didn't open, and the source and media crates' errors, in the
-//! interface's language. The
-//! crates word them in English for the log; what a server, a file or a
-//! library said inside one is kept as it was said.
+//! What went wrong, in the interface's language: what `services/` answers with
+//! an error of its own, and the other crates' errors. Each words itself in
+//! English for the log; what a server, a file or a system library said inside
+//! one is kept as it was said.
 
-use crate::services::OpenError;
+use crate::services::libraries::FolderError;
+use crate::services::{DeleteError, OpenError, SourceError};
 
 pub fn open(e: &OpenError) -> String {
     match e {
         OpenError::NoSource => tr!("open-no-source").to_string(),
         OpenError::NotInserted => tr!("open-not-inserted").to_string(),
         OpenError::File { path, error, .. } => format!("{path}: {error}"),
-        OpenError::Subtitle(e) => e.to_string(),
-        OpenError::Source(e) | OpenError::AnySource(e) => source(e),
-        OpenError::Transcode(said) => said.clone(),
+        OpenError::Read(e) => io(e),
+        OpenError::TooLarge(limit) => tr!("error-too-large", mb = (*limit >> 20)),
+        OpenError::Source(e) | OpenError::AnySource(e) | OpenError::Transcode(e) => source(e),
         OpenError::Player(e) => media(e),
         OpenError::Of(name, e) => format!("{name}: {}", open(e)),
+    }
+}
+
+pub fn delete(e: &DeleteError) -> String {
+    match e {
+        DeleteError::NoSource => tr!("open-no-source").to_string(),
+        DeleteError::NotInserted => tr!("open-not-inserted").to_string(),
+        DeleteError::NotAllowed => tr!("delete-not-allowed").to_string(),
+        DeleteError::Source(e) => source(e),
+    }
+}
+
+pub fn folder(e: FolderError) -> &'static str {
+    match e {
+        FolderError::NotFound => tr!("library-error-no-folder"),
+        FolderError::NotWhole => tr!("library-error-full-path"),
+        FolderError::Name => tr!("library-error-name"),
+        FolderError::HoldsDrives => tr!("library-error-choose-folder"),
+        FolderError::NoCardId => tr!("library-error-no-id"),
+    }
+}
+
+pub fn unbuilt(e: &SourceError) -> String {
+    format!("{}: {}", e.name, source(&e.error))
+}
+
+/// Why a file couldn't be read: what its source said, if that is why.
+pub fn io(e: &std::io::Error) -> String {
+    match e.get_ref().and_then(|e| e.downcast_ref()) {
+        Some(e) => source(e),
+        None => e.to_string(),
     }
 }
 
@@ -86,13 +118,124 @@ pub fn media(e: &fp_media::Error) -> String {
         E::NoStream("video") => tr!("error-no-video").to_string(),
         E::NoStream("audio") => tr!("error-no-audio").to_string(),
         E::NoStream(kind) => tr!("error-no-stream", kind = kind.to_string()),
-        E::Unsupported(what) => tr!("error-unsupported", what = what.as_str()),
+        E::Unsupported(what) | E::NoHardwareDecoder(what) => {
+            tr!("error-unsupported", what = what.as_str())
+        }
+        E::HardwareMemory(said) | E::HardwareTaken(said) | E::Refused(said) => said.clone(),
         E::Disc(message) => tr!("error-disc", error = message.as_str()),
         E::HardwareBusy(message, _) => tr!("error-hardware-busy", error = message.as_str()),
         E::HardwareTooBig(message) => tr!("error-hardware-too-big", error = message.as_str()),
         E::Audio(message) => tr!("error-audio", error = message.as_str()),
         E::Io(io) => tr!("error-io", error = io.to_string()),
         E::Interrupted => tr!("error-interrupted").to_string(),
+    }
+}
+
+/// Why a video that was playing ended.
+pub fn stopped(e: &fp_media::Stopped) -> String {
+    use fp_media::Stopped as S;
+    match e {
+        S::Reopening { at, error } => {
+            tr!(
+                "player-stopped-jump",
+                time = crate::wording::fmt_time(*at),
+                error = media(error)
+            )
+        }
+        S::Reading(error) => tr!("player-stopped-reading", error = media(error)),
+    }
+}
+
+pub fn library(e: &fp_library::Error) -> String {
+    use fp_library::Error as E;
+    match e {
+        E::Io { path, source } => format!("{}: {source}", path.display()),
+        E::Spawn(io) => tr!("error-io", error = io.to_string()),
+        E::MediaNotFound(_) | E::PlaylistNotFound(_) => tr!("error-library-gone").to_string(),
+        // Worded here already, by the prober.
+        E::Probe(said) | E::Unreachable(said) => said.clone(),
+        E::Cancelled => tr!("error-interrupted").to_string(),
+        E::Sqlite(_) | E::Json(_) | E::Jpeg(_) | E::TooNew { .. } | E::InvalidArgument(_) => {
+            tr!("error-library", error = e.to_string())
+        }
+    }
+}
+
+pub fn update(e: &fp_updater::Error) -> String {
+    use fp_updater::Error as E;
+    match e {
+        E::Http { url, source } => {
+            tr!("error-http", url = url.as_str(), error = source.to_string())
+        }
+        E::HttpStatus { url, status } => tr!(
+            "error-http-status",
+            status = status.to_string(),
+            url = url.as_str()
+        ),
+        E::RateLimited { until } => rate_limited(*until),
+        E::Io { path, source, .. } => format!("{}: {source}", path.display()),
+        E::NoArtifact { version, .. } => {
+            tr!("error-update-no-build", version = version.as_str())
+        }
+        E::Cancelled => tr!("error-interrupted").to_string(),
+        E::InvalidManifest(_)
+        | E::MalformedSignature(_)
+        | E::SignatureMismatch
+        | E::NoPublicKey
+        | E::InvalidKey(_)
+        | E::RejectedUrl { .. }
+        | E::SizeMismatch { .. }
+        | E::ChecksumMismatch { .. }
+        | E::Zip(_)
+        | E::UnsafeArchivePath(_)
+        | E::UnsupportedArchiveEntry(_)
+        | E::ArchiveTooLarge(_)
+        | E::InvalidInstall(_)
+        | E::VersionMismatch { .. }
+        | E::NoPreviousVersion(_) => tr!("error-update", error = e.to_string()),
+    }
+}
+
+/// GitHub turned away this network, until the local time it said.
+fn rate_limited(until: Option<u64>) -> String {
+    let time = until
+        .and_then(|t| i64::try_from(t).ok())
+        .filter(|&t| t > fp_core::time::unix_now())
+        .map(crate::platform::clock::time_at)
+        .filter(|time| !time.is_empty());
+    match time {
+        Some(time) => tr!("settings-update-rate-limited", time = time),
+        None => tr!("settings-update-rate-limited-later").to_string(),
+    }
+}
+
+pub fn haptics(e: &fp_haptics::Error) -> String {
+    use fp_haptics::Error as E;
+    match e {
+        E::Io(io) => tr!("error-io", error = io.to_string()),
+        E::Script(said) => tr!("error-parse", what = "funscript", error = said.as_str()),
+        E::Json(json) => tr!("error-parse", what = "JSON", error = json.to_string()),
+        E::NotConnected(what) => tr!("error-haptics-not-connected", what = what.as_str()),
+        E::Unsupported(what) => tr!("error-unsupported", what = what.as_str()),
+        E::Http(said) | E::WebSocket(said) | E::Protocol(said) | E::Timeout(said) => {
+            tr!("error-haptics-connection", error = said.as_str())
+        }
+        E::Config(said) => tr!("error-haptics-config", error = said.as_str()),
+    }
+}
+
+pub fn remote(e: &fp_remote::RemoteError) -> String {
+    use fp_remote::RemoteError as E;
+    match e {
+        E::Bind { addr, source } => tr!(
+            "error-remote-port",
+            address = addr.to_string(),
+            error = source.to_string()
+        ),
+        E::TokenFile { path, source } => format!("{}: {source}", path.display()),
+        E::Io(io) => tr!("error-io", error = io.to_string()),
+        E::Random(said) | E::Http(said) => said.clone(),
+        E::AlreadyRunning(_) => e.to_string(),
     }
 }
 
@@ -118,8 +261,33 @@ mod tests {
         assert!(deleted(true).gone() && !deleted(false).gone());
 
         // What it is of goes in front.
-        let refused = OpenError::Transcode("HTTP 500".into()).of("Film (1080p)");
-        assert_eq!(open(&refused), "Film (1080p): HTTP 500");
+        let refused = OpenError::Transcode(not_found()).of("Film (1080p)");
+        assert_eq!(
+            open(&refused),
+            format!("Film (1080p): {}", source(&not_found()))
+        );
         assert!(deleted(true).of("Film").gone() && !refused.gone());
+    }
+
+    #[test]
+    fn a_read_that_fails_says_what_its_source_said() {
+        let refused = || fp_sources::Error::Auth("nas".into());
+        assert_eq!(io(&refused().into()), source(&refused()));
+        let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
+        assert_eq!(io(&full), full.to_string());
+    }
+
+    #[test]
+    fn a_rate_limit_says_when_it_ends_by_the_headsets_clock() {
+        let limited = |until| update(&fp_updater::Error::RateLimited { until });
+        let soon = fp_core::time::unix_now() + 600;
+        let text = limited(Some(soon as u64));
+        assert!(
+            text.contains(&crate::platform::clock::time_at(soon)),
+            "{text}"
+        );
+        let later = tr!("settings-update-rate-limited-later");
+        assert_eq!(limited(None), later);
+        assert_eq!(limited(Some(1)), later, "already over");
     }
 }

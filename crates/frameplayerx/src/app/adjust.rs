@@ -24,9 +24,10 @@ impl App {
                     match p.save_settings(&self.services.library) {
                         Ok(true) => self.ui.toast(tr!("toast-adjustments-saved")),
                         Ok(false) => {}
-                        Err(e) => self
-                            .ui
-                            .toast(tr!("error-save-adjustments", error = e.to_string())),
+                        Err(e) => self.ui.toast(tr!(
+                            "error-save-adjustments",
+                            error = crate::errors::library(&e)
+                        )),
                     }
                 }
             }

@@ -6,6 +6,7 @@ use super::startup::Startup;
 use super::{Decoder, HwDecode};
 use crate::{Error, Result, SessionHolders, check};
 use fp_ffmpeg_sys as ff;
+use std::sync::Arc;
 
 /// What software needs to take over from one of FFmpeg's V4L2 decoders.
 pub(super) struct Wrapper {
@@ -14,7 +15,7 @@ pub(super) struct Wrapper {
     /// Why our own decoder, tried first, isn't the one decoding, and who held
     /// the driver: it says more than this one's failure, which follows from
     /// the same.
-    pub(super) before: Option<(String, SessionHolders)>,
+    pub(super) before: Option<(Arc<Error>, SessionHolders)>,
 }
 
 impl Wrapper {
@@ -43,7 +44,7 @@ impl Wrapper {
 impl Decoder {
     /// Hands over to software, replaying startup packets into it. The driver
     /// can let one of these decoders open and then have no room for it.
-    pub(super) fn leave_wrapper(&mut self, why: &Error) -> Result<()> {
+    pub(super) fn leave_wrapper(&mut self, why: Error) -> Result<()> {
         let Some(wrapper) = self.wrapper.take() else {
             return Ok(());
         };
@@ -61,7 +62,7 @@ impl Decoder {
         let mut next = Self::open_with(par.as_ptr(), self.time_base, HwDecode::Off, false)?;
         std::mem::swap(&mut self.ctx, &mut next.ctx);
         self.name = std::mem::take(&mut next.name);
-        let (why, holders) = before.unwrap_or_else(|| (why.to_string(), Default::default()));
+        let (why, holders) = before.unwrap_or_else(|| (Arc::new(why), Default::default()));
         self.hardware_error = Some(why);
         self.hardware_holders = holders;
         self.replay_startup(startup);
