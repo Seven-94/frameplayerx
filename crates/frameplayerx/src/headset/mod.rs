@@ -14,7 +14,7 @@ use crate::settings::Settings;
 use crate::{Error, playback};
 use fp_core::display::Display;
 use fp_render::{Gpu, Renderer};
-use fp_xr::{Controllers, SessionEvent, XrContext, XrSession};
+use fp_xr::{SessionEvent, XrContext, XrSession};
 use frame_log::FrameLog;
 use layers::QuadLayers;
 use std::sync::Arc;
@@ -262,8 +262,7 @@ pub fn run(args: &Args, mut running: Option<running::Running>) -> Result<(), Err
         let input = session.input(frame.state.predicted_display_time);
         // On the Steam Frame itself they are always its own.
         let controllers = input.controllers.filter(|_| fp_core::on_a_pc());
-        // Only they tell a Steam Frame from another headset.
-        let on_a_frame = controllers.is_none_or(|c| c == Controllers::Frame);
+        let on_a_frame = !fp_core::on_a_pc() || fp_xr::is_a_frame(controllers, &ctx.system_name);
         let dt = last.elapsed().as_secs_f32().min(0.1);
         last = Instant::now();
         let read = input.gaze.map(|(_, q)| q * glam::Vec3::NEG_Z);
