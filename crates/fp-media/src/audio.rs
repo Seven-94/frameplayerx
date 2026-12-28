@@ -9,6 +9,8 @@ pub mod resample;
 pub mod stretch;
 pub mod surround;
 pub(crate) mod timing;
+#[cfg(windows)]
+mod wasapi;
 
 /// Output sample rate for every device.
 pub const RATE: u32 = 48_000;

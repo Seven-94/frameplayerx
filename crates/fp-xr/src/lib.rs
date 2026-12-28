@@ -5,8 +5,8 @@
 //! - [`context`]: instance, system and the Vulkan device the runtime wants
 //!   (`XR_KHR_vulkan_enable2`), exposed as an [`fp_render::Creator`].
 //! - [`session`]: session lifecycle, per-eye swapchains, the frame loop.
-//! - [`input`]: controller actions with bindings for the Steam Frame
-//!   controller and common fallbacks.
+//! - [`input`]: controller actions with bindings for the Steam Frame's
+//!   controllers and other headsets'.
 
 pub mod context;
 mod hand_source;
@@ -14,7 +14,13 @@ pub mod input;
 pub mod session;
 
 pub use context::XrContext;
-pub use input::{BoundProfile, Hand, InputState};
+#[cfg(target_arch = "x86_64")]
+pub use context::start_steamvr;
+#[cfg(windows)]
+pub use context::steamvr_programs;
+#[cfg(all(target_arch = "x86_64", not(windows)))]
+pub use context::{start_steam, start_steamvr_with, steamvr_is_current};
+pub use input::{BoundProfile, Controllers, Hand, InputState, is_a_frame};
 pub use session::{FrameCtx, QuadSubmit, SessionEvent, XrSession};
 
 /// OpenXR errors with the failing call named.

@@ -7,8 +7,9 @@ use base64::Engine;
 use common::{Req, TestServer, pattern, resp, serve_bytes};
 use fp_core::ByteSource;
 use fp_sources::{CacheOptions, Credentials, Error, HttpClient, HttpOptions};
+use std::io::Write;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 const AUTH: &str = "Basic Ym9iOnMzY3JldA=="; // bob:s3cret
@@ -1226,4 +1227,204 @@ fn a_200_reply_mid_file_is_rejected_with_parallel_on() {
     f.net().unwrap().set_playing();
     let e = read_until_error(&f, &data);
     assert!(e.to_string().contains("range"), "{e}");
+}
+
+fn web_client(read_timeout: Duration) -> HttpClient {
+    HttpClient::new(
+        HttpOptions {
+            read_timeout,
+            max_retries: 0,
+            ..Default::default()
+        },
+        None,
+    )
+}
+
+#[test]
+fn a_web_video_of_unknown_length_is_streamed_from_one_request() {
+    let data = Arc::new(pattern(300 * 1024));
+    let bytes = data.clone();
+    let server = TestServer::start(move |_| {
+        // Sent in chunks, so without a length.
+        resp(200, bytes.to_vec(), &[]).with_chunked_threshold(0)
+    });
+    let client = web_client(Duration::from_secs(5));
+    let video = client.open_video(&server.url("/cast")).unwrap();
+    assert_eq!(video.size(), None);
+    let mut read = Vec::new();
+    let mut buf = [0; 7000];
+    loop {
+        match video.read_at(read.len() as u64, &mut buf).unwrap() {
+            0 => break,
+            n => read.extend_from_slice(&buf[..n]),
+        }
+    }
+    assert!(read == *data);
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[test]
+fn a_web_video_with_a_length_is_a_file() {
+    for ranges in [true, false] {
+        let data = Arc::new(pattern(100 * 1024));
+        let bytes = data.clone();
+        let server = TestServer::start(move |req| serve_bytes(req, &bytes, ranges));
+        let client = web_client(Duration::from_secs(5));
+        let video = client.open_video(&server.url("/film.mp4")).unwrap();
+        assert_eq!(video.size(), Some(100 * 1024), "ranges: {ranges}");
+        let mut buf = [0; 100];
+        let n = video.read_at(50_000, &mut buf).unwrap();
+        assert_eq!(buf[..n], data[50_000..50_000 + n], "ranges: {ranges}");
+    }
+}
+
+#[test]
+fn a_web_address_nobody_answers_says_so() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = listener.local_addr().unwrap().to_string();
+    let url = format!("http://{origin}/film.mp4");
+    let client = web_client(Duration::from_secs(1));
+
+    // Connections are taken, but never answered, or not with any video.
+    for answer in ["", "HTTP/1.0 200 OK\r\n\r\n"] {
+        let listener = listener.try_clone().unwrap();
+        let taken = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.write_all(answer.as_bytes()).unwrap();
+            stream
+        });
+        match client.open_video(&url) {
+            Err(Error::Silent { server, seconds: 1 }) => assert!(server.contains(&origin)),
+            other => panic!("{answer:?}: {:?}", other.map(|_| ())),
+        }
+        drop(taken.join());
+    }
+    drop(listener);
+    match client.open_video(&url) {
+        Err(Error::Unreachable(server)) => assert!(server.contains(&origin)),
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+}
+
+/// Answers for `data` as an app does that converts it as it sends it, each
+/// answer ending after `most` bytes.
+fn converting(data: &Arc<Vec<u8>>, most: usize) -> TestServer {
+    let data = data.clone();
+    TestServer::start(move |req| {
+        let range = req.header("range").unwrap_or("bytes=0-");
+        let start = range.trim_start_matches("bytes=").trim_end_matches('-');
+        let start: usize = start.parse().unwrap();
+        let end = data.len().min(start + most);
+        let range = format!("bytes {start}-{}/{}", end - 1, data.len());
+        let headers = [
+            ("Content-Range", range.as_str()),
+            ("contentFeatures.dlna.org", "DLNA.ORG_OP=01;DLNA.ORG_CI=1"),
+        ];
+        resp(206, data[start..end].to_vec(), &headers)
+    })
+}
+
+fn read_part(video: &dyn ByteSource, from: usize, len: usize) -> Vec<u8> {
+    let mut read = Vec::new();
+    let mut buf = [0; 70_000];
+    while read.len() < len {
+        let n = buf.len().min(len - read.len());
+        match video.read_at((from + read.len()) as u64, &mut buf[..n]) {
+            Ok(0) => break,
+            Ok(n) => read.extend_from_slice(&buf[..n]),
+            Err(e) => panic!("{e}"),
+        }
+    }
+    read
+}
+
+#[test]
+fn a_video_converted_as_it_is_sent_is_asked_for_once_per_skip() {
+    let data = Arc::new(pattern(12 << 20));
+    let server = converting(&data, usize::MAX >> 1);
+    let client = web_client(Duration::from_secs(5));
+    let video = client.open_video(&server.url("/cast")).unwrap();
+    assert_eq!(video.size(), Some(12 << 20));
+    assert!(video.one_reader());
+
+    let part = |from: usize, len: usize| {
+        let to = data.len().min(from + len);
+        assert!(
+            read_part(&*video, from, len) == data[from..to],
+            "from {from}"
+        );
+        server.requests().len()
+    };
+    assert_eq!(part(0, 3 << 20), 1);
+    // The end and back, as FFmpeg does for the length.
+    assert_eq!(part((12 << 20) - 5000, 9000), 2);
+    assert_eq!(part(0, 4 << 20), 2);
+    // Close enough to read on, then a skip and what follows it.
+    assert_eq!(part((5 << 20) + 7, 100), 2);
+    assert_eq!(part(9 << 20, 1 << 20), 3);
+    assert_eq!(part(10 << 20, 4 << 20), 3);
+}
+
+#[test]
+fn filler_in_a_converted_video_is_read_through() {
+    let (piece, slot) = (1 << 20, 6 << 20);
+    let mut data = vec![0; 4 * slot];
+    for slot in data.chunks_mut(slot) {
+        slot[..piece].copy_from_slice(&pattern(piece));
+    }
+    let data = Arc::new(data);
+    let server = converting(&data, usize::MAX >> 1);
+    let client = web_client(Duration::from_secs(5));
+    let video = client.open_video(&server.url("/cast")).unwrap();
+    for at in (0..data.len()).step_by(slot) {
+        assert!(
+            read_part(&*video, at, piece) == data[at..at + piece],
+            "at {at}"
+        );
+    }
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[test]
+fn two_conversions_are_not_joined_in_a_matroska_file() {
+    const LEN: usize = 24 << 20;
+    let mut head = vec![0x1a, 0x45, 0xdf, 0xa3];
+    head.extend(pattern(20_000));
+    let base = head.len();
+    head.extend([0x1f, 0x43, 0xb6, 0x75]);
+    let nth = AtomicU8::new(1);
+    let server = TestServer::start(move |req| {
+        let mut film = vec![nth.fetch_add(1, Ordering::Relaxed); LEN];
+        film[..head.len()].copy_from_slice(&head);
+        let range = req.header("range").unwrap_or("bytes=0-");
+        let start = range.trim_start_matches("bytes=").trim_end_matches('-');
+        let start: usize = start.parse().unwrap();
+        let range = format!("bytes {start}-{}/{LEN}", LEN - 1);
+        let headers = [
+            ("Content-Range", range.as_str()),
+            ("contentFeatures.dlna.org", "DLNA.ORG_CI=1"),
+        ];
+        resp(206, film.split_off(start), &headers)
+    });
+    let client = web_client(Duration::from_secs(5));
+    let video = client.open_video(&server.url("/cast")).unwrap();
+    read_part(&*video, 0, 2 << 20);
+    read_part(&*video, 20 << 20, 1000);
+    read_part(&*video, 10 << 20, 1000);
+    // The head is known, and what follows it is of one conversion.
+    read_part(&*video, 0, base);
+    assert_eq!(server.requests().len(), 3);
+    let film = read_part(&*video, base, 2 << 20);
+    assert!(film[4..].iter().all(|b| *b == 4));
+    assert_eq!(server.requests().len(), 4);
+}
+
+#[test]
+fn a_converted_video_that_breaks_off_is_read_on_from_there() {
+    let data = Arc::new(pattern(1 << 20));
+    let server = converting(&data, 300_000);
+    let client = web_client(Duration::from_secs(5));
+    let video = client.open_video(&server.url("/cast")).unwrap();
+    assert!(read_part(&*video, 0, 2 << 20) == *data);
+    assert_eq!(server.requests().len(), 4);
 }

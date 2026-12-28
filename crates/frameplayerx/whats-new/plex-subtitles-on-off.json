@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "While Plex transcodes a video, the button for subtitles on or off now works, and the phone remote lists the video's audio tracks and subtitles.",
+  "de": "Während Plex ein Video transkodiert, funktioniert die Taste für Untertitel ein oder aus jetzt, und die Fernbedienung auf dem Smartphone zeigt die Tonspuren und Untertitel des Videos.",
+  "es": "Mientras Plex transcodifica un vídeo, el botón para activar o desactivar los subtítulos ya funciona, y el mando en el móvil muestra las pistas de audio y los subtítulos del vídeo.",
+  "fr": "Pendant que Plex transcode une vidéo, le bouton pour activer ou désactiver les sous-titres fonctionne désormais, et la télécommande sur téléphone affiche les pistes audio et les sous-titres de la vidéo.",
+  "pl": "Gdy Plex transkoduje film, przycisk włączania i wyłączania napisów już działa, a pilot w telefonie pokazuje ścieżki dźwiękowe i napisy filmu.",
+  "ja": "Plex が映像を変換している間も、字幕のオン／オフのボタンが使えるようになり、スマートフォンのリモコンに映像の音声と字幕が表示されるようになりました。",
+  "zh-CN": "Plex 转码视频时，字幕开关按钮现在可以使用，手机遥控器也会列出视频的音轨和字幕。",
+  "zh-TW": "Plex 轉碼影片時，字幕開關按鈕現在可以使用，手機遙控器也會列出影片的音軌和字幕。"
+}

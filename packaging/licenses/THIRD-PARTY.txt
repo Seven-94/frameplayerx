@@ -1,4 +1,5 @@
-FramePlayerX bundles these libraries as separate shared objects in lib/:
+FramePlayerX bundles these libraries as separate shared objects in lib/, and
+on Windows as DLLs next to frameplayerx.exe:
 
 FFmpeg 7.1.1 (libavformat, libavcodec, libavfilter, libavutil, libswresample,
   libswscale)
@@ -10,7 +11,8 @@ FFmpeg 7.1.1 (libavformat, libavcodec, libavfilter, libavutil, libswresample,
   FramePlayerX repository, https://github.com/remotesojourner/frameplayerx
   You may replace the libraries in lib/ with your own build of the same
   major versions (libavcodec.so.61, libavfilter.so.10, libavformat.so.61,
-  libavutil.so.59, libswresample.so.5, libswscale.so.8).
+  libavutil.so.59, libswresample.so.5, libswscale.so.8; on Windows
+  avcodec-61.dll and so on).
 
 dav1d 1.5.3 (statically linked into libavcodec)
   Licence: BSD 2-Clause, text in dav1d-COPYING.txt.
@@ -40,6 +42,21 @@ GNU FriBidi 1.0.18 (libfribidi.so.0)
   Source: https://github.com/fribidi/fribidi/releases/download/v1.0.18/fribidi-1.0.18.tar.xz
   Build recipe: tools/build-ffmpeg.sh, as for FFmpeg.
 
+For Show in 3D, in depth/, and on Windows next to frameplayerx.exe:
+
+ZipDepth (zipdepth_512x288.ncnn.param and .bin), which works out how far away
+  things in a picture are: Copyright (c) 2026 Fabio Tosi
+  Licence: MIT, text in ZipDepth-MIT.txt. Changed: its zipdepth_base_npu
+  checkpoint converted to ncnn's format for pictures of 512x288.
+  Source: https://github.com/fabiotosi92/ZipDepth
+
+ncnn (statically linked into libfpdepth.so, fpdepth.dll on Windows), which
+  runs it
+  Licence: BSD 3-Clause, with parts under the zlib and BSD 2-Clause licences,
+  texts in ncnn-LICENSE.txt.
+  Source: https://github.com/Tencent/ncnn
+  Build recipe for both: tools/build-depth.sh, as for FFmpeg.
+
 Rust crates compiled into the frameplayerx binary are under MIT, Apache-2.0,
 BSD, ISC, Zlib, Unicode-3.0 and similar licences. rust-crates.txt lists them,
 then gives the licence, copyright and notice files each one ships;
@@ -61,6 +78,15 @@ Ubuntu Light, Hack, Noto Emoji and emoji-icon-font, which egui builds in as
   License 1.1 and MIT; texts in rust-crates-extra.txt.
   Source: https://github.com/emilk/egui (crates/epaint_default_fonts)
 
+Gamepad data embedded in the frameplayerx binary:
+
+SDL_GameControllerDB, which says which button is which on each gamepad:
+  Copyright (C) 1997-2025 Sam Lantinga and contributors
+  Licence: zlib licence, text in SDL_GameControllerDB-LICENSE.txt. Changed:
+  only its entries for Linux are kept
+  (crates/frameplayerx/assets/gamecontrollerdb.txt).
+  Source: https://github.com/mdqinc/SDL_GameControllerDB
+
 Sound data embedded in the frameplayerx binary:
 
 SADIE II database, subject D1 (Neumann KU 100 dummy head): Copyright 2018
@@ -73,7 +99,7 @@ SADIE II database, subject D1 (Neumann KU 100 dummy head): Copyright 2018
 
 Pictures embedded in the frameplayerx binary:
 
-Steam Frame controllers (Settings > Controller): renders of Valve's own
+Steam Frame controllers (Settings > Frame controller): renders of Valve's own
   controller models as SteamVR ships them, made with Blender
   (crates/frameplayerx/assets/controllers/). The controllers' design and
   models are Valve Corporation's; these pictures are not covered by

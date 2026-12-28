@@ -7,10 +7,10 @@
 
 use crate::config::{LibraryConfig, LocalConfig, SourceKind};
 use crate::error::{Error, Result};
-use crate::timeutil::system_time_to_unix;
 use crate::{Source, dir_entry, file_entry, sort_entries};
 use fp_core::source::{ByteSource, Entry, FileSource};
-use fp_core::volume;
+use fp_core::time::unix_seconds;
+use fp_core::{local, volume};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -32,7 +32,7 @@ impl LocalSource {
             id: config.id.clone(),
             name: config.name.clone(),
             kind: SourceKind::Local,
-            root: config.root.to_string_lossy().into_owned(),
+            root: local::normal(&config.root.to_string_lossy()).into_owned(),
         }
     }
 
@@ -115,6 +115,17 @@ impl Source for LocalSource {
         list_in(&volumes_for(folder), folder)
     }
 
+    /// Listings follow symbolic links.
+    fn folder_identity(&self, location: Option<&str>) -> Option<String> {
+        self.file_identity(location.unwrap_or(&self.root))
+    }
+
+    fn file_identity(&self, location: &str) -> Option<String> {
+        let path = volume::resolve(location)?;
+        let real = std::fs::canonicalize(path.as_ref()).ok()?;
+        real.into_os_string().into_string().ok()
+    }
+
     fn sidecars(&self, video: &Entry) -> Result<crate::Sidecars> {
         sidecars_in(&volumes_for(&video.location), video)
     }
@@ -152,7 +163,7 @@ impl Source for LocalSource {
 /// The mounted cards and drives, when `location` can be on one.
 fn volumes_for(location: &str) -> Vec<volume::Volume> {
     let path = location.strip_prefix("file://").unwrap_or(location);
-    if path.starts_with(volume::SCHEME) || path.starts_with(volume::REMOVABLE_ROOT) {
+    if path.starts_with(volume::SCHEME) || volume::may_be_on_card(path) {
         volume::mounted()
     } else {
         Vec::new()
@@ -161,6 +172,16 @@ fn volumes_for(location: &str) -> Vec<volume::Volume> {
 
 /// `list` of `folder` with `volumes` mounted.
 fn list_in(volumes: &[volume::Volume], folder: &str) -> Result<Vec<Entry>> {
+    if cfg!(windows) && folder == volume::REMOVABLE_ROOT {
+        return Ok(volumes
+            .iter()
+            .map(|v| {
+                let mount = v.mount.to_string_lossy();
+                let top = volume::stable_in(volumes, &mount).into_owned();
+                dir_entry(v.name(), top, None)
+            })
+            .collect());
+    }
     let dir = volume::resolve_in(volumes, folder)
         .map(|p| PathBuf::from(p.as_ref()))
         .ok_or(Error::NotInserted)?;
@@ -186,13 +207,12 @@ fn list_in(volumes: &[volume::Volume], folder: &str) -> Result<Vec<Entry>> {
         let Ok(meta) = std::fs::metadata(&path) else {
             continue;
         };
-        let Some(location) = path
-            .to_str()
-            .map(|p| volume::stable_in(volumes, p).into_owned())
+        let Some(location) =
+            local::location(&path).map(|p| volume::stable_in(volumes, &p).into_owned())
         else {
             continue;
         };
-        let modified = meta.modified().ok().map(system_time_to_unix);
+        let modified = meta.modified().ok().map(unix_seconds);
         if meta.is_dir() {
             out.push(dir_entry(name, location, modified));
         } else if meta.is_file() {
@@ -206,17 +226,22 @@ fn list_in(volumes: &[volume::Volume], folder: &str) -> Result<Vec<Entry>> {
 /// `parent` with `volumes` mounted.
 fn parent_in(volumes: &[volume::Volume], location: &str) -> Option<String> {
     match volume::split(location) {
+        // A drive's top: the list of drives.
+        Some((_, "")) if cfg!(windows) => Some(volume::REMOVABLE_ROOT.into()),
         // A card's top: the folder it is mounted in.
         Some((_, "")) => parent_in(volumes, volume::resolve_in(volumes, location)?.as_ref()),
         Some((id, path)) => Some(match path.rsplit_once('/') {
             Some((up, _)) => format!("{}{id}/{up}", volume::SCHEME),
             None => format!("{}{id}", volume::SCHEME),
         }),
-        None => Path::new(location)
-            .parent()
-            .and_then(Path::to_str)
-            .filter(|p| !p.is_empty())
-            .map(str::to_string),
+        None => match Path::new(location).parent() {
+            Some(p) => p.to_str().filter(|p| !p.is_empty()).map(str::to_string),
+            // Also the system drive's, which keeps its letter.
+            None if cfg!(windows) && location.ends_with(":/") => {
+                Some(volume::REMOVABLE_ROOT.into())
+            }
+            None => None,
+        },
     }
 }
 
@@ -305,7 +330,7 @@ mod tests {
 
         let sub = src.list(Some(&list[0].location)).unwrap();
         assert!(sub.is_empty());
-        assert_eq!(src.parent(&video.location).as_deref(), root.to_str());
+        assert_eq!(src.parent(&video.location), local::location(root));
     }
 
     #[test]
@@ -322,7 +347,45 @@ mod tests {
             Err(Error::NotFound(_))
         ));
         assert_eq!(src.kind(), SourceKind::Local);
-        assert!(src.describe().contains(dir.path().to_str().unwrap()));
+        let root = local::location(dir.path()).unwrap();
+        assert!(src.describe().contains(&root));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_drives_are_a_folder_above_their_files() {
+        let drive = |mount: &str, device: &str, id: Option<&str>| volume::Volume {
+            mount: mount.into(),
+            device: device.into(),
+            id: id.map(str::to_string),
+        };
+        let volumes = [
+            drive("C:/", "C:", None),
+            drive("E:/", "Films (E:)", Some("AAAA-0001")),
+        ];
+        let list = list_in(&volumes, volume::REMOVABLE_ROOT).unwrap();
+        let got: Vec<_> = list
+            .iter()
+            .map(|e| (e.name.as_str(), e.location.as_str(), e.kind))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("C:", "C:/", EntryKind::Directory),
+                ("Films (E:)", "volume:AAAA-0001", EntryKind::Directory),
+            ]
+        );
+        for (location, up) in [
+            ("C:/Videos/a.mkv", Some("C:/Videos")),
+            ("C:/Videos", Some("C:/")),
+            ("C:/", Some("drives:")),
+            ("volume:AAAA-0001/Clips", Some("volume:AAAA-0001")),
+            ("volume:AAAA-0001", Some("drives:")),
+            ("drives:", None),
+            ("//nas/films/a.mkv", Some("//nas/films/")),
+        ] {
+            assert_eq!(parent_in(&volumes, location).as_deref(), up, "{location}");
+        }
     }
 
     #[test]
@@ -352,7 +415,8 @@ mod tests {
             src.parent("volume:FFFF-0000/Clips").as_deref(),
             Some("volume:FFFF-0000")
         );
-        assert_eq!(src.parent("volume:FFFF-0000"), None, "not mounted");
+        let above = cfg!(windows).then(|| volume::REMOVABLE_ROOT.to_string());
+        assert_eq!(src.parent("volume:FFFF-0000"), above, "not mounted");
         assert!(src.can_delete());
         assert!(matches!(
             src.delete("volume:FFFF-0000/Clips/a.mp4"),

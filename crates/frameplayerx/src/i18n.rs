@@ -2,11 +2,12 @@
 //! (`i18n/<language>/frameplayerx.ftl`), English the one every other
 //! language translates: a message a language lacks shows in English. `tr!`
 //! looks one up, its id and arguments checked against the English file
-//! when the app is built.
+//! when the app is built. On a PC a message `id-pc`, where there is one,
+//! takes the place of `id`, which speaks of the headset.
 
 use fp_core::sync::lock;
-use i18n_embed::LanguageLoader;
 use i18n_embed::fluent::FluentLanguageLoader;
+use i18n_embed::{I18nAssets, LanguageLoader};
 use rust_embed::RustEmbed;
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -15,6 +16,63 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 #[derive(RustEmbed)]
 #[folder = "i18n/"]
 struct Messages;
+
+/// [`Messages`] as this system shows them.
+struct Shown;
+
+impl I18nAssets for Shown {
+    fn get_files(&self, path: &str) -> Vec<Cow<'_, [u8]>> {
+        let mut files = Messages.get_files(path);
+        if fp_core::on_a_pc() {
+            for file in &mut files {
+                if let Ok(text) = std::str::from_utf8(file) {
+                    *file = Cow::Owned(for_a_pc(text).into_bytes());
+                }
+            }
+        }
+        files
+    }
+
+    fn filenames_iter(&self) -> Box<dyn Iterator<Item = String> + '_> {
+        Messages.filenames_iter()
+    }
+}
+
+/// The messages with each `id-pc` in place of its `id`.
+fn for_a_pc(text: &str) -> String {
+    // A message goes on over the indented lines after it.
+    let mut messages: Vec<(Option<&str>, String)> = Vec::new();
+    for line in text.lines() {
+        let id = line
+            .split_once('=')
+            .map(|(id, _)| id.trim_end())
+            .filter(|id| id.starts_with(|c: char| c.is_ascii_alphabetic()));
+        match messages.last_mut() {
+            Some((_, whole)) if line.starts_with([' ', '\t']) => {
+                whole.push('\n');
+                whole.push_str(line);
+            }
+            _ => messages.push((id, line.to_string())),
+        }
+    }
+    let on_a_pc: HashMap<&str, String> = messages
+        .iter()
+        .filter_map(|(id, whole)| {
+            let id = id.as_ref()?.strip_suffix("-pc")?;
+            Some((id, whole.replacen("-pc", "", 1)))
+        })
+        .collect();
+    let mut out = String::with_capacity(text.len());
+    for (id, whole) in &messages {
+        if id.is_some_and(|id| id.ends_with("-pc")) {
+            continue;
+        }
+        let shown = id.and_then(|id| on_a_pc.get(id)).unwrap_or(whole);
+        out.push_str(shown);
+        out.push('\n');
+    }
+    out
+}
 
 /// The languages the interface comes in, each named in itself.
 pub const LANGUAGES: [(&str, &str); 8] = [
@@ -36,7 +94,7 @@ pub const PSEUDO: &str = "pseudo";
 pub static LOADER: LazyLock<FluentLanguageLoader> = LazyLock::new(|| {
     let loader = FluentLanguageLoader::new("frameplayerx", "en".parse().expect("a language id"));
     loader
-        .load_fallback_language(&Messages)
+        .load_fallback_language(&Shown)
         .expect("the English messages are built in");
     loader.set_use_isolating(false);
     loader
@@ -83,7 +141,7 @@ pub fn set_language(code: &str) {
         .find(|c| *c == code)
         .unwrap_or("en");
     let id = if code == PSEUDO { "en" } else { code };
-    if let Err(e) = LOADER.load_languages(&Messages, &[id.parse().expect("a language id")]) {
+    if let Err(e) = LOADER.load_languages(&Shown, &[id.parse().expect("a language id")]) {
         log::warn!("interface language {code}: {e}");
     }
     // egui draws the marks Fluent puts round arguments for mixed
@@ -126,13 +184,34 @@ fn closest(lang: &str) -> &'static str {
 }
 
 /// The headset's language: the one Steam is set to (SteamOS's own locale
-/// stays en_US whatever it is), else the system's (`LANG`). Read once, as
-/// changing it restarts Steam and so the app.
+/// stays en_US whatever it is), else the system's (`LANG`, or Windows's
+/// own). Read once, as changing it restarts Steam and so the app.
 pub fn system_language() -> Option<&'static str> {
     static LANGUAGE: OnceLock<Option<String>> = OnceLock::new();
     LANGUAGE.get_or_init(read_system_language).as_deref()
 }
 
+#[cfg(windows)]
+fn read_system_language() -> Option<String> {
+    use crate::platform::win::registry;
+    use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
+
+    let steam = registry::text(
+        registry::HKEY_CURRENT_USER,
+        r"Software\Valve\Steam",
+        "Language",
+    );
+    if let Some(code) = steam.as_deref().and_then(steam_language) {
+        return Some(code.into());
+    }
+    let mut name = [0u16; 85];
+    // SAFETY: a buffer with its length.
+    let len = unsafe { GetUserDefaultLocaleName(name.as_mut_ptr(), name.len() as i32) };
+    // The length has the NUL in it.
+    (len > 1).then(|| String::from_utf16_lossy(&name[..len as usize - 1]))
+}
+
+#[cfg(not(windows))]
 fn read_system_language() -> Option<String> {
     let home = std::env::var_os("HOME");
     let vdf = home.and_then(|h| {
@@ -145,6 +224,7 @@ fn read_system_language() -> Option<String> {
 }
 
 /// The language a Steam `registry.vdf` names, as a language tag.
+#[cfg_attr(windows, allow(dead_code))]
 fn steam_code(vdf: &str) -> Option<&'static str> {
     let name = vdf.lines().find_map(|l| {
         let mut parts = l.split('"').filter(|p| !p.trim().is_empty());
@@ -152,7 +232,12 @@ fn steam_code(vdf: &str) -> Option<&'static str> {
             .then(|| parts.next())
             .flatten()
     })?;
-    // Steam's own names for the languages it comes in.
+    steam_language(name)
+}
+
+/// The language tag of one of Steam's own names for the languages it comes
+/// in.
+fn steam_language(name: &str) -> Option<&'static str> {
     Some(match name {
         "arabic" => "ar",
         "brazilian" => "pt-BR",
@@ -326,6 +411,24 @@ mod tests {
             coverage.push(format!("{lang} {done}/{}", english.len()));
         }
         println!("translated: {}", coverage.join(", "));
+    }
+
+    #[test]
+    fn a_pc_has_its_own_words_for_some_messages() {
+        let text = "# One\none = The headset\none-pc = The PC\n\nmany =\n    { $n ->\n        \
+                    [one] headset\n       *[other] headsets\n    }\nmany-pc =\n    { $n ->\n        \
+                    [one] PC\n       *[other] PCs\n    }\nlast = Same\n";
+        assert_eq!(
+            for_a_pc(text),
+            "# One\none = The PC\n\nmany =\n    { $n ->\n        [one] PC\n       *[other] PCs\n    \
+             }\nlast = Same\n"
+        );
+        let english = messages("en");
+        for (id, vars) in &english {
+            if let Some(base) = id.strip_suffix("-pc") {
+                assert_eq!(english.get(base), Some(vars), "{id} and {base}");
+            }
+        }
     }
 
     #[test]

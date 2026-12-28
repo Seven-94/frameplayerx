@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "FramePlayerX now also runs on a PC with Windows or Linux and streams to your headset through Steam Link, for videos too demanding for the headset or stored on the PC. The user guide says how to get it.",
+  "de": "FramePlayerX läuft jetzt auch auf einem PC mit Windows oder Linux und streamt über Steam Link auf Ihr Headset: für Videos, die das Headset überfordern oder auf dem PC liegen. Wie Sie es bekommen, steht im Benutzerhandbuch.",
+  "es": "FramePlayerX ahora también funciona en un PC con Windows o Linux y transmite a tu visor con Steam Link, para vídeos demasiado exigentes para el visor o guardados en el PC. La guía del usuario explica cómo obtenerlo.",
+  "fr": "FramePlayerX fonctionne désormais aussi sur un PC Windows ou Linux et diffuse vers votre casque avec Steam Link, pour les vidéos trop exigeantes pour le casque ou stockées sur le PC. Le guide d’utilisation explique comment l’obtenir.",
+  "pl": "FramePlayerX działa teraz także na komputerze z systemem Windows lub Linux i przesyła obraz do gogli przez Steam Link: dla filmów zbyt wymagających dla gogli lub zapisanych na komputerze. Instrukcja obsługi wyjaśnia, jak go zdobyć.",
+  "ja": "FramePlayerX が Windows や Linux の PC でも動くようになり、Steam Link でヘッドセットに配信できます。ヘッドセットには重すぎる映像や、PCに保存した映像に向いています。入手方法はユーザーガイドをご覧ください。",
+  "zh-CN": "FramePlayerX 现在也能在 Windows 或 Linux 电脑上运行，并通过 Steam Link 串流到头显，适合头显难以流畅播放或存放在电脑上的视频。获取方法请见用户指南。",
+  "zh-TW": "FramePlayerX 現在也能在 Windows 或 Linux 電腦上執行，並透過 Steam Link 串流到頭戴顯示器，適合頭戴顯示器難以順暢播放或存放在電腦上的影片。取得方式請見使用者指南。"
+}

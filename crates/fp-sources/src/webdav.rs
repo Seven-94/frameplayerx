@@ -15,9 +15,9 @@ use crate::timeutil::{parse_http_date, parse_iso8601};
 use crate::urlutil::{
     is_http_url, parent_url, percent_decode, redact, resolve, webdav_to_http, with_trailing_slash,
 };
-use crate::xml;
 use crate::{Source, dir_entry, file_entry, sort_entries};
 use fp_core::source::{ByteSource, Entry};
+use fp_core::xml;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -84,6 +84,11 @@ impl WebDavSource {
                 .ok_or_else(|| Error::invalid("WebDAV source resource", "invalid relative path"));
         }
         Ok(webdav_to_http(value))
+    }
+
+    /// Where a location is in this source, `None` when it isn't in it.
+    fn key_of(&self, value: &str) -> Option<String> {
+        location::relative_url(&self.root, &self.current_url(value).ok()?)
     }
 
     /// Whether the server says `url` is a folder. An answer that doesn't say
@@ -162,8 +167,7 @@ impl Source for WebDavSource {
     }
 
     fn canonical_location(&self, value: &str) -> Option<String> {
-        let url = self.current_url(value).ok()?;
-        location::relative_url(&self.root, &url)
+        self.key_of(value)
             .map(|key| location::encode(&self.id, "webdav", &key))
     }
 
@@ -213,6 +217,20 @@ impl Source for WebDavSource {
         Ok(entries)
     }
 
+    fn retain_children(&self, location: Option<&str>, entries: &mut Vec<Entry>) -> Result<()> {
+        let folder = match location {
+            None => String::new(),
+            Some(folder) => self
+                .key_of(folder)
+                .ok_or_else(|| Error::invalid(folder, "folder is outside the WebDAV source"))?,
+        };
+        entries.retain(|e| {
+            self.key_of(&e.location)
+                .is_some_and(|key| is_child(&folder, &key))
+        });
+        Ok(())
+    }
+
     fn open(&self, location: &str) -> Result<Arc<dyn ByteSource>> {
         Ok(Arc::new(self.client.open(&self.current_url(location)?)?))
     }
@@ -227,6 +245,14 @@ impl Source for WebDavSource {
         };
         self.client
             .open_original(&self.current_url(&location)?, deadline)
+    }
+
+    fn open_to_recognize(
+        &self,
+        video: &Entry,
+        deadline: Instant,
+    ) -> Result<Option<Arc<dyn ByteSource>>> {
+        self.open_original(video, deadline)
     }
 
     fn picture_request(&self, location: &str) -> Option<(HttpClient, String)> {
@@ -276,6 +302,22 @@ impl Source for WebDavSource {
         }
         Ok(())
     }
+}
+
+/// Whether `key` is right in the folder `folder`, both relative to the
+/// source's root. A server may spell the same folder with different escapes.
+fn is_child(folder: &str, key: &str) -> bool {
+    let path = |key: &str| {
+        let path = key.split_once('?').map_or(key, |(path, _)| path);
+        path.trim_end_matches('/').to_string()
+    };
+    let (folder, key) = (path(folder), path(key));
+    let (parent, name) = key.rsplit_once('/').unwrap_or(("", &key));
+    if name.is_empty() {
+        return false;
+    }
+    let decoded = percent_decode(parent);
+    parent == folder || (!decoded.contains('\u{fffd}') && decoded == percent_decode(&folder))
 }
 
 /// Path of a URL, decoded, without trailing slash, for comparing hrefs.
@@ -367,6 +409,7 @@ mod tests {
             credentials: None,
             insecure_tls: false,
             parallel_downloads: false,
+            library: false,
         })
         .unwrap();
         assert_eq!(
@@ -401,6 +444,7 @@ mod tests {
                 credentials: None,
                 insecure_tls: false,
                 parallel_downloads,
+                library: false,
             })
             .unwrap()
         };
@@ -472,6 +516,7 @@ mod tests {
             credentials: None,
             insecure_tls: true,
             parallel_downloads: false,
+            library: false,
         })
         .unwrap();
         assert_eq!(s.root(), "https://nas:5006/vr/");
@@ -517,6 +562,7 @@ mod tests {
             credentials: None,
             insecure_tls: false,
             parallel_downloads: false,
+            library: false,
         })
         .unwrap();
         assert!(source.can_delete());
@@ -592,6 +638,7 @@ mod tests {
             credentials: None,
             insecure_tls: false,
             parallel_downloads: false,
+            library: false,
         })
         .unwrap();
         let listed = source.list(None).unwrap();
@@ -604,5 +651,56 @@ mod tests {
                 e.location
             );
         }
+    }
+
+    #[test]
+    fn a_walk_keeps_to_what_is_right_in_the_folder() {
+        let source = WebDavSource::new(&HttpConfig {
+            id: "w".into(),
+            name: "WebDAV".into(),
+            url: "http://nas/dav/".into(),
+            credentials: None,
+            insecure_tls: false,
+            parallel_downloads: false,
+            library: false,
+        })
+        .unwrap();
+        let kept = |folder: Option<&str>, keys: &[&str]| {
+            let mut entries: Vec<_> = keys
+                .iter()
+                .map(|key| {
+                    let location = location::encode("w", "webdav", key);
+                    Entry::new(*key, location, EntryKind::Video)
+                })
+                .collect();
+            source
+                .retain_children(folder, &mut entries)
+                .map(|()| entries.into_iter().map(|e| e.name).collect::<Vec<_>>())
+        };
+        let films = Some("http://nas/dav/My%20Films/");
+        assert_eq!(
+            kept(None, &["", "a.mp4", "Films/", "Films/b.mp4"]).unwrap(),
+            ["a.mp4", "Films/"]
+        );
+        assert_eq!(
+            kept(
+                films,
+                &[
+                    "My%20Films/",
+                    "My%20Films/a.mp4",
+                    // The same folder, with another escape.
+                    "My%20%46ilms/b.mp4",
+                    "My%20Films/Old/",
+                    "My%20Films/Old/c.mp4",
+                    "d.mp4",
+                ]
+            )
+            .unwrap(),
+            ["My%20Films/a.mp4", "My%20%46ilms/b.mp4", "My%20Films/Old/"]
+        );
+        assert!(matches!(
+            kept(Some("http://nas/elsewhere/"), &[]),
+            Err(Error::InvalidLocation { .. })
+        ));
     }
 }

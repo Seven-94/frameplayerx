@@ -59,10 +59,25 @@ impl std::str::FromStr for Channel {
     }
 }
 
+/// The [`Artifact::arch`] of the build for a PC with Windows. Builds from
+/// before there was one pass over it.
+pub const WINDOWS: &str = "x86_64-windows";
+
+/// The [`Artifact::arch`] of the build for a PC with Linux.
+pub const LINUX_PC: &str = "x86_64";
+
+/// The [`Artifact::arch`] of builds for this system.
+pub const THIS_SYSTEM: &str = if cfg!(windows) {
+    WINDOWS
+} else {
+    std::env::consts::ARCH
+};
+
 /// One downloadable build inside a release.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Artifact {
-    /// CPU architecture as reported by `std::env::consts::ARCH`, e.g. `aarch64`.
+    /// CPU architecture as reported by `std::env::consts::ARCH`, e.g.
+    /// `aarch64` or [`LINUX_PC`], or [`WINDOWS`].
     pub arch: String,
     /// Where to download the zip from (https).
     pub url: String,

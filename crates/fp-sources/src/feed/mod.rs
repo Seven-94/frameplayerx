@@ -181,6 +181,11 @@ pub trait SceneFeed: Send + Sync {
     /// whose details say it takes that ([`SceneInfo::write_favorite`]).
     fn set_favorite(&self, url: &str, favorite: bool) -> Result<()>;
 
+    /// Whether some of its scenes can take a rating.
+    fn takes_ratings(&self) -> bool {
+        false
+    }
+
     /// Gives a scene 1 to 5 stars on the server, or none (0), for scenes
     /// whose details say it takes that ([`SceneInfo::write_rating`]).
     fn set_rating(&self, url: &str, rating: u8) -> Result<()>;
@@ -762,6 +767,10 @@ impl SceneFeed for FeedSource {
         self.change(url, "isFavorite", favorite.into())
     }
 
+    fn takes_ratings(&self) -> bool {
+        self.protocol == Protocol::HereSphere
+    }
+
     fn set_rating(&self, url: &str, rating: u8) -> Result<()> {
         self.change(url, "rating", f64::from(rating).into())
     }
@@ -941,6 +950,14 @@ impl Source for FeedSource {
             Protocol::DeoVr => scenes,
             Protocol::HereSphere => self.fill(scenes),
         })
+    }
+
+    fn learns_locations(&self) -> bool {
+        true
+    }
+
+    fn open_to_recognize(&self, _: &Entry, _: Instant) -> Result<Option<Arc<dyn ByteSource>>> {
+        Ok(None)
     }
 
     fn open(&self, location: &str) -> Result<Arc<dyn ByteSource>> {
@@ -1149,7 +1166,7 @@ impl Source for FeedSource {
                 "event": code,
                 "time": event.position * 1000.0,
                 "speed": event.speed,
-                "utc": crate::watch::now_ms(),
+                "utc": fp_core::time::now_ms(),
                 "connectionKey": "",
             }))?;
             self.with_token(

@@ -1,7 +1,7 @@
 //! Persistent user settings (`~/.config/frameplayerx/settings.json`).
 //! Source credentials live separately in `sources.json` (mode 0600).
 
-use crate::audio_outputs::AudioOutput;
+use crate::platform::audio_outputs::AudioOutput;
 use fp_core::unread::{self, Unread};
 use fp_core::view::{BackgroundEnvironment, Dialogue, Preset, ViewSettings};
 use fp_haptics::HapticsSettings;
@@ -35,7 +35,7 @@ impl HapticDeviceConfig {
     }
 }
 
-/// Which subtitles a video starts with (see [`crate::subtitles::choose`]).
+/// Which subtitles a video starts with (see [`crate::playback::subtitles::choose`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SubtitleMode {
@@ -188,7 +188,7 @@ impl Default for HouseLights {
 pub const HOUSE_LIGHTS_DIM_SECS: std::ops::RangeInclusive<f32> = 0.5..=10.0;
 pub const DEFAULT_HOUSE_LIGHTS_DIM_SECS: f32 = 1.4;
 
-/// Settings › Controller › Hold time, in seconds. Below the least, a glance
+/// Settings › Frame controller › Hold time, in seconds. Below the least, a glance
 /// across the panel would press what it passes.
 pub const HANDS_FREE_HOLD_SECS: std::ops::RangeInclusive<f32> = 0.4..=2.0;
 pub const DEFAULT_HANDS_FREE_HOLD_SECS: f32 = 0.75;
@@ -202,6 +202,10 @@ pub const AUTOMATIC: &str = "automatic";
 pub struct Settings {
     /// Use the V4L2 hardware decoder when available.
     pub hardware_decoding: bool,
+    /// The graphics chip last picked on a PC with several, by its PCI
+    /// numbers (`1002:150e`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub graphics_chip: Option<String>,
     /// Do what Free decoder does when it would show, without a press.
     pub free_decoder: bool,
     /// ALSA device ("default" routes to PipeWire on SteamOS), for a play
@@ -280,6 +284,8 @@ pub struct Settings {
     /// Thumbstick seek step in seconds.
     pub seek_step: f64,
     pub remote: RemoteConfig,
+    /// Devices that may cast to the headset.
+    pub cast_devices: Vec<String>,
     /// Haptic devices and scripts. Off, the app shows nothing about them,
     /// loads no scripts and runs no haptics engine.
     pub haptics_enabled: bool,
@@ -295,7 +301,7 @@ pub struct Settings {
     /// Refresh rate, render resolution and foveated rendering.
     pub display: fp_core::display::Display,
     /// Room for server pictures kept on the headset, in MB
-    /// ([`crate::image_cache`]).
+    /// ([`crate::services::image_cache`]).
     pub image_cache_mb: u32,
     /// The card new downloads go to; `None` for the headset.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -319,9 +325,9 @@ pub struct Settings {
     /// The performance overlay (Settings › General › Diagnostics).
     pub perf_overlay: bool,
     /// What the controller buttons and thumbsticks do.
-    pub controls: crate::bindings::Bindings,
+    pub controls: crate::input::bindings::Bindings,
     /// Mouse preferences and custom keyboard/mouse bindings.
-    pub keyboard_mouse: crate::km_bindings::KeyboardMouseSettings,
+    pub keyboard_mouse: crate::input::km_bindings::KeyboardMouseSettings,
     /// Where the library and adjust panels were moved to: yaw and pitch in
     /// degrees from their usual places (left and up positive).
     pub panel_offsets: PanelOffsets,
@@ -330,6 +336,8 @@ pub struct Settings {
     /// Pages of picture tiles (libraries, Watch history, feeds, playlists)
     /// show a row per title, with its whole name, instead.
     pub list_view: bool,
+    /// Long lists sorted by title show a line of letters to skip to.
+    pub show_letters: bool,
     /// Sources locked with a PIN: source id to the PIN's hash (see
     /// [`crate::pin`]). Left out of the file when empty.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -490,6 +498,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             hardware_decoding: true,
+            graphics_chip: None,
             free_decoder: false,
             audio_device: "default".into(),
             audio_output: None,
@@ -523,6 +532,7 @@ impl Default for Settings {
             hands_free_hold_secs: DEFAULT_HANDS_FREE_HOLD_SECS,
             seek_step: 10.0,
             remote: RemoteConfig::default(),
+            cast_devices: Vec::new(),
             haptics_enabled: false,
             haptics: HapticsSettings::default(),
             haptic_devices: Vec::new(),
@@ -546,11 +556,12 @@ impl Default for Settings {
             loop_playlist: false,
             remaining_time: false,
             perf_overlay: false,
-            controls: crate::bindings::Bindings::default(),
-            keyboard_mouse: crate::km_bindings::KeyboardMouseSettings::default(),
+            controls: crate::input::bindings::Bindings::default(),
+            keyboard_mouse: crate::input::km_bindings::KeyboardMouseSettings::default(),
             panel_offsets: PanelOffsets::default(),
             browse_sort: fp_sources::EntrySort::default(),
             list_view: false,
+            show_letters: false,
             source_pins: Default::default(),
             play_all_limits: Default::default(),
             queue_all_off: Default::default(),
@@ -648,8 +659,8 @@ impl Settings {
     }
 
     /// Adjustments for a video that has none saved: the defaults, following
-    /// the global chroma key, comfort focus, background, cinema seat, screen
-    /// glow, subtitle colour and sound.
+    /// the global chroma key, comfort focus, background, cinema seat, room
+    /// screen size, screen glow, subtitle colour and sound.
     pub fn new_video_view(&self) -> ViewSettings {
         ViewSettings {
             key_own: Some(false),
@@ -657,6 +668,8 @@ impl Settings {
             environment: BackgroundEnvironment::UseGlobal,
             cinema_row: None,
             cinema_curvature: None,
+            screen_size: None,
+            seat_distance: None,
             subtitle_colour: None,
             screen_glow: None,
             glow_brightness: None,
@@ -670,12 +683,132 @@ impl Settings {
         }
     }
 
+    /// `view` with a value of its own wherever it follows Settings, the one
+    /// it has now: how a preset keeps a video's look and sound, whatever is
+    /// changed in Settings later. The chroma key and comfort focus go on
+    /// following, as a video that has its own says so.
+    pub fn settled(&self, view: &ViewSettings) -> ViewSettings {
+        let view = view.with_global_key(&self.default_view);
+        let (environment, background) = match view.environment {
+            BackgroundEnvironment::UseGlobal => (self.environment(), self.default_view.background),
+            own => (own, view.background),
+        };
+        let start = crate::playback::room_for(environment)
+            .filter(|room| room.distances().is_some())
+            .map(|room| room.distance(None));
+        let glow = &self.screen_glow;
+        let sound = self.sound.of(&view);
+        let colour = view.subtitle_colour.or(self.default_view.subtitle_colour);
+        ViewSettings {
+            environment,
+            background,
+            cinema_row: Some(view.cinema_row.unwrap_or(self.cinema_row())),
+            cinema_curvature: Some(view.cinema_curvature.unwrap_or(self.cinema_curvature())),
+            screen_size: Some(view.screen_size.unwrap_or(self.screen_size())),
+            seat_distance: view.seat_distance.or(self.seat_distance()).or(start),
+            subtitle_colour: Some(colour.unwrap_or(fp_core::view::SUBTITLE_COLOUR)),
+            screen_glow: Some(view.screen_glow.unwrap_or(glow.on)),
+            glow_brightness: Some(view.glow_brightness.unwrap_or(glow.brightness)),
+            glow_spread: Some(view.glow_spread.unwrap_or(glow.spread)),
+            clearer_dialogue: Some(sound.clearer_dialogue),
+            softer_loud_scenes: Some(sound.softer_loud_scenes),
+            virtual_surround: Some(sound.virtual_surround),
+            cinema_speakers: Some(sound.cinema_speakers),
+            bass: Some(sound.bass),
+            ..view
+        }
+    }
+
+    /// The preset a video showing `current` has everything of, its picked
+    /// format being `picked`. One given to it comes before one that only
+    /// looks the same, so that going to the next preset gets past both.
+    pub fn matching_preset(
+        &self,
+        current: &ViewSettings,
+        picked: Option<fp_core::format::VideoFormat>,
+        flat: bool,
+    ) -> Option<usize> {
+        let matching = |shown: &dyn Fn(&ViewSettings) -> ViewSettings| {
+            self.presets
+                .iter()
+                .position(|p| p.matches(current, picked, flat, shown))
+        };
+        matching(&|view| *view).or_else(|| matching(&|view| self.settled(view)))
+    }
+
+    /// The open profile's settings.
     pub fn path() -> PathBuf {
+        fp_core::dirs::own_config_dir().join("settings.json")
+    }
+
+    /// The first profile's settings, which hold the headset's
+    /// ([`Settings::take_headset`]).
+    pub fn headset_path() -> PathBuf {
         fp_core::dirs::config_dir().join("settings.json")
     }
 
+    /// The open profile's sources.
     pub fn sources_path() -> PathBuf {
-        fp_core::dirs::config_dir().join("sources.json")
+        fp_core::dirs::own_config_dir().join("sources.json")
+    }
+
+    /// The open profile's settings, with the headset's from the first
+    /// profile's file.
+    pub fn load_open() -> Settings {
+        let mut s = Settings::load(&Settings::path());
+        if fp_core::dirs::profile().is_some() {
+            s.take_headset(&Settings::load(&Settings::headset_path()));
+        }
+        s
+    }
+
+    /// Saves the open profile's settings, and the headset's into the first
+    /// profile's file.
+    pub fn save_open(&self) -> std::io::Result<()> {
+        self.save(&Settings::path())?;
+        if fp_core::dirs::profile().is_some() {
+            self.save_headset(&Settings::headset_path())?;
+        }
+        Ok(())
+    }
+
+    /// Puts the headset's settings in the file at `path`, leaving the rest
+    /// as it is. A file that can't be read is left alone.
+    fn save_headset(&self, path: &Path) -> std::io::Result<()> {
+        let readable = match std::fs::read_to_string(path) {
+            Ok(text) => serde_json::from_str::<serde_json::Value>(&text).is_ok(),
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        };
+        let mut first = Settings::load(path);
+        if !readable || first.headset() == self.headset() {
+            return Ok(());
+        }
+        first.take_headset(self);
+        first.save(path)
+    }
+
+    /// Takes the settings of the headset rather than of a person, the same
+    /// in every profile: updates, decoding, the display, where the sound
+    /// goes, the picture cache, the phone remote and casting.
+    pub fn take_headset(&mut self, from: &Settings) {
+        self.hardware_decoding = from.hardware_decoding;
+        self.graphics_chip = from.graphics_chip.clone();
+        self.free_decoder = from.free_decoder;
+        self.audio_device = from.audio_device.clone();
+        self.audio_output = from.audio_output.clone();
+        self.audio_delay_ms = from.audio_delay_ms;
+        self.remote = from.remote.clone();
+        self.cast_devices = from.cast_devices.clone();
+        self.update_channel = from.update_channel;
+        self.check_updates = from.check_updates;
+        self.display = from.display;
+        self.image_cache_mb = from.image_cache_mb;
+    }
+
+    fn headset(&self) -> Settings {
+        let mut s = Settings::default();
+        s.take_headset(self);
+        s
     }
 
     /// The language the interface is shown in: the one picked, else
@@ -737,6 +870,12 @@ impl Settings {
         }
     }
 
+    /// The head may point, by either setting. Panels that trail it couldn't
+    /// be pointed at.
+    pub fn head_points(&self) -> bool {
+        self.hands_free || self.keyboard_mouse.point_with_head
+    }
+
     /// Loads settings, falling back to defaults (and logging why) when the
     /// file is missing or isn't JSON. A setting this version can't read, as
     /// a newer one may have saved, is alone in falling back, and stays in
@@ -753,8 +892,8 @@ impl Settings {
                         .hands_free_hold_secs
                         .clamp(*HANDS_FREE_HOLD_SECS.start(), *HANDS_FREE_HOLD_SECS.end());
                     s.keyboard_mouse.pointer_speed = s.keyboard_mouse.pointer_speed.clamp(
-                        *crate::km_bindings::POINTER_SPEED_RANGE.start(),
-                        *crate::km_bindings::POINTER_SPEED_RANGE.end(),
+                        *crate::input::km_bindings::POINTER_SPEED_RANGE.start(),
+                        *crate::input::km_bindings::POINTER_SPEED_RANGE.end(),
                     );
                     s.room_dim = s.room_dim.clamp(0.0, 1.0);
                     s.house_lights.playing = s.house_lights.playing.clamp(0.0, 1.0);
@@ -769,12 +908,18 @@ impl Settings {
                         s.default_view.key_own = Some(false);
                     }
                     let saved_without = |at: &str, field: &str| saved[at].get(field).is_none();
+                    // Saved on a PC before Automatic: the start value becomes it,
+                    // and one that was chosen stays.
+                    if fp_core::on_a_pc() && saved_without("display", "auto_resolution") {
+                        let start = fp_core::display::Display::default().eye_resolution;
+                        s.display.auto_resolution = s.display.eye_resolution == start;
+                    }
                     // Saved before height existed: the right grip's up / down
                     // was free then, so it gets the new default.
                     if saved_without("default_view", "height")
-                        && s.controls.right.grip_y == crate::bindings::AxisAction::Nothing
+                        && s.controls.right.grip_y == crate::input::bindings::AxisAction::Nothing
                     {
-                        s.controls.right.grip_y = crate::bindings::AxisAction::Height;
+                        s.controls.right.grip_y = crate::input::bindings::AxisAction::Height;
                     }
                     // Saved before the control bar, the Adjust panel and the
                     // overlay started lower (and panels could be raised): one
@@ -818,7 +963,6 @@ impl Settings {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension("json.tmp");
         let json = if self.unread.is_empty() {
             serde_json::to_string_pretty(self)
         } else {
@@ -828,14 +972,76 @@ impl Settings {
             })
         }
         .map_err(std::io::Error::other)?;
-        std::fs::write(&tmp, json)?;
-        std::fs::rename(&tmp, path)
+        fp_core::files::write_atomic(path, json.as_bytes())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_headset_settings_go_to_the_first_profile() {
+        let dir = std::env::temp_dir().join(format!("fpx-headset-{}", std::process::id()));
+        let first = dir.join("settings.json");
+        let mine = Settings {
+            volume: 0.4,
+            hardware_decoding: false,
+            image_cache_mb: 77,
+            ..Settings::default()
+        };
+        // None yet: one is made, with the headset's settings only.
+        mine.save_headset(&first).unwrap();
+        let saved = Settings::load(&first);
+        assert_eq!((saved.hardware_decoding, saved.image_cache_mb), (false, 77));
+        assert_eq!(
+            saved.volume,
+            Settings::default().volume,
+            "a person's stays theirs"
+        );
+        let theirs = Settings {
+            volume: 0.9,
+            ..saved
+        };
+        theirs.save(&first).unwrap();
+        let mine = Settings {
+            image_cache_mb: 99,
+            ..mine
+        };
+        mine.save_headset(&first).unwrap();
+        let saved = Settings::load(&first);
+        assert_eq!((saved.volume, saved.image_cache_mb), (0.9, 99));
+        // One that can't be read isn't written over.
+        std::fs::write(&first, "{ not json").unwrap();
+        mine.save_headset(&first).unwrap();
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "{ not json");
+        let mut other = Settings::default();
+        other.take_headset(&mine);
+        assert_eq!(other.headset(), mine.headset());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_resolution_saved_on_a_pc_before_automatic_stays_only_if_chosen() {
+        let dir = std::env::temp_dir().join(format!("fpx-resolution-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        let load = |display: &str| {
+            std::fs::write(&file, format!(r#"{{"display": {display}}}"#)).unwrap();
+            Settings::load(&file).display
+        };
+        let on_a_pc = fp_core::on_a_pc();
+        assert_eq!(load(r#"{"eye_resolution": 3744}"#).auto_resolution, on_a_pc);
+        let chosen = load(r#"{"eye_resolution": 3072}"#);
+        assert_eq!(
+            (chosen.eye_resolution, chosen.auto_resolution),
+            (3072, false)
+        );
+        // Picked since, that number stays too.
+        let picked = r#"{"eye_resolution": 3744, "auto_resolution": false}"#;
+        assert!(!load(picked).auto_resolution);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn sound_settings_reach_the_player() {
@@ -903,7 +1109,7 @@ mod tests {
 
     #[test]
     fn a_newer_versions_settings_survive_an_older_one() {
-        use crate::bindings::AxisAction;
+        use crate::input::bindings::AxisAction;
         let dir = std::env::temp_dir().join(format!("fp-newer-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.json");
@@ -943,7 +1149,7 @@ mod tests {
 
     #[test]
     fn stepping_frames_and_a_chosen_nothing_survive_every_start() {
-        use crate::bindings::AxisAction;
+        use crate::input::bindings::AxisAction;
 
         let dir = std::env::temp_dir().join(format!("fp-frames-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1193,7 +1399,7 @@ mod tests {
         assert_eq!(p.volume, 0.25);
         assert_eq!(p.seek_step, 10.0);
         assert!(!p.haptics_enabled, "haptics stay off until turned on");
-        assert!(!p.hands_free, "and hands-free navigation");
+        assert!(!p.head_points(), "and pointing with the head");
         assert_eq!(p.environment(), BackgroundEnvironment::Aurora);
         // One chosen stays chosen.
         std::fs::write(&path, r#"{"default_view": {"environment": "colour"}}"#).unwrap();
@@ -1206,6 +1412,8 @@ mod tests {
         cinema.set_environment(BackgroundEnvironment::Classic);
         cinema.set_cinema_row(5);
         cinema.set_cinema_curvature(0.5);
+        cinema.set_screen_size(3);
+        cinema.set_seat_distance(4.0);
         cinema.save(&path).unwrap();
         let cinema = Settings::load(&path);
         assert_eq!(cinema.environment(), BackgroundEnvironment::Classic);
@@ -1215,6 +1423,8 @@ mod tests {
         assert_eq!(view.environment, BackgroundEnvironment::UseGlobal);
         assert_eq!(view.cinema_row, None, "a new video follows the global row");
         assert_eq!(view.cinema_curvature, None, "and the global curve");
+        assert_eq!(view.screen_size, None, "and the global screen size");
+        assert_eq!(view.seat_distance, None, "and the global seat distance");
         let yellow = Settings {
             default_view: ViewSettings {
                 subtitle_colour: Some([1.0, 1.0, 0.0]),
@@ -1245,15 +1455,67 @@ mod tests {
         let old =
             r#"{"default_view": {"zoom": 1.0}, "controls": {"right": {"grip_y": "nothing"}}}"#;
         std::fs::write(&path, old).unwrap();
-        let height = crate::bindings::AxisAction::Height;
+        let height = crate::input::bindings::AxisAction::Height;
         assert_eq!(Settings::load(&path).controls.right.grip_y, height);
         let mut s = Settings::default();
-        s.controls.right.grip_y = crate::bindings::AxisAction::Nothing;
+        s.controls.right.grip_y = crate::input::bindings::AxisAction::Nothing;
         s.save(&path).unwrap();
         assert_eq!(Settings::load(&path), s);
         std::fs::write(&path, "garbage").unwrap();
         assert_eq!(Settings::load(&path).volume, 1.0);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_preset_keeps_what_its_video_followed_settings_for() {
+        use BackgroundEnvironment::{Aurora, Classic};
+        let mut s = Settings {
+            default_view: ViewSettings {
+                environment: Classic,
+                cinema_row: Some(4),
+                ..Default::default()
+            },
+            ..Settings::default()
+        };
+        s.screen_glow.on = false;
+        // The video follows Settings in everything but its brightness.
+        let video = ViewSettings {
+            brightness: 0.2,
+            ..Default::default()
+        };
+        let name = s.add_preset(s.settled(&video), None);
+        assert!(name.is_some());
+        assert_eq!(
+            s.matching_preset(&video, None, true),
+            Some(0),
+            "the video it was saved from has all of it"
+        );
+
+        s.default_view.environment = Aurora;
+        s.default_view.cinema_row = Some(1);
+        s.screen_glow.on = true;
+        assert_eq!(s.matching_preset(&video, None, true), None);
+        let other = s.presets[0].view_for(&ViewSettings::default(), true);
+        assert_eq!((other.environment, other.cinema_row), (Classic, Some(4)));
+        assert_eq!((other.screen_glow, other.brightness), (Some(false), 0.2));
+        assert_eq!(s.matching_preset(&other, None, true), Some(0));
+        let seen = s.settled(&other);
+        assert_eq!(s.settled(&seen), seen, "nothing left to follow");
+    }
+
+    #[test]
+    fn the_next_preset_gets_past_two_that_look_the_same() {
+        let mut s = Settings::default();
+        let follows = ViewSettings::default();
+        let own = s.settled(&follows);
+        assert_ne!(follows, own);
+        for view in [follows, own] {
+            s.add_preset(view, None);
+        }
+        for i in [0, 1] {
+            let view = s.presets[i].view;
+            assert_eq!(s.matching_preset(&view, None, true), Some(i));
+        }
     }
 
     #[test]

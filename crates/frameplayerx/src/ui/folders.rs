@@ -2,14 +2,116 @@
 //! DLNA, local folders): searched within the folder, sorted by name, date or
 //! size, played one at a time or queued with the folder's playback options.
 
-use super::page;
+use super::sources::Back;
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, Browse, ServerKey, View, fmt_date, fmt_size, fmt_time, icons};
+use super::{Action, View, icons};
+use super::{QueueAction, page};
 use crate::playback::OpenRequest;
+use crate::wording::{display_title, fmt_date, fmt_size, fmt_time, format_short};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 use fp_core::source::{Entry, EntryKind};
 use fp_sources::EntrySort;
+
+/// What a page of folders asks for.
+#[derive(Clone, Debug)]
+pub enum FolderAction {
+    /// Lists a folder of a source.
+    Browse {
+        source: String,
+        location: Option<String>,
+    },
+    /// Lists the current folder and its subfolders before starting playback;
+    /// with `from`, plays that video at once and makes what's found Up next
+    /// around it.
+    PlayAll {
+        source: String,
+        location: Option<String>,
+        sort: EntrySort,
+        filter: String,
+        from: Option<Box<OpenRequest>>,
+    },
+    CancelPlayAll,
+    PlayFound,
+    /// Trusts this key for an SFTP source in place of the one it had.
+    TrustKey {
+        source: String,
+        key: String,
+    },
+}
+
+/// The key an SFTP server showed in place of the one trusted for it.
+pub struct ServerKey {
+    /// In OpenSSH form.
+    pub key: String,
+    pub fingerprint: String,
+}
+
+/// State of a folder listing.
+#[derive(Default)]
+pub struct Browse {
+    pub source: String,
+    pub location: Option<String>,
+    /// Parent locations, for the back button.
+    pub stack: Vec<Option<String>>,
+    /// The names of the folders entered from the top, one for each of
+    /// `stack`: the way here, on the page's header.
+    pub names: Vec<String>,
+    pub entries: Vec<Entry>,
+    pub loading: bool,
+    pub error: Option<String>,
+    /// Asked about in place of the error, when that is what it is.
+    pub new_key: Option<ServerKey>,
+    /// Words the names shown must contain.
+    pub filter: String,
+    /// Play all takes in the videos of every folder below this one.
+    pub include_subfolders: bool,
+    /// How far down each folder on the way here was scrolled, by location.
+    pub scrolled: std::collections::HashMap<Option<String>, f32>,
+    /// How far down this folder's list is scrolled.
+    pub offset: f32,
+    /// This folder's list has been shown since it was opened. Until then
+    /// it opens where it was left, for a folder gone back to, else at its
+    /// top.
+    pub placed: bool,
+}
+
+impl Browse {
+    /// Into folder `name` at `location`; what lists it.
+    pub fn enter(&mut self, name: &str, location: String) -> FolderAction {
+        self.scrolled.insert(self.location.clone(), self.offset);
+        self.placed = false;
+        self.stack.push(self.location.replace(location.clone()));
+        self.names.push(name.to_string());
+        self.loading = true;
+        self.filter.clear();
+        FolderAction::Browse {
+            source: self.source.clone(),
+            location: Some(location),
+        }
+    }
+
+    /// Up to the folder `depth` folders below the top (0, the top).
+    pub(super) fn up_to(&mut self, depth: usize) -> Back {
+        if depth >= self.stack.len() {
+            return Back::Done;
+        }
+        let location = self.stack[depth].clone();
+        self.stack.truncate(depth);
+        self.names.truncate(depth);
+        // Folders below it open at their top when entered again.
+        self.scrolled
+            .retain(|l, _| *l == location || self.stack.contains(l));
+        self.placed = false;
+        self.location = location.clone();
+        self.loading = true;
+        self.filter.clear();
+        Back::Parent(Box::new(FolderAction::Browse {
+            source: self.source.clone(),
+            location,
+        }))
+    }
+}
 
 #[derive(Clone, Copy)]
 pub enum PlayAllStatus {
@@ -22,7 +124,7 @@ pub enum PlayAllStatus {
 
 /// Asks whether to trust the key an SFTP server showed in place of the one
 /// it had.
-fn new_key_card(ui: &mut egui::Ui, v: &mut View, source: &str, new: &ServerKey) {
+pub(super) fn new_key_card(ui: &mut egui::Ui, v: &mut View, source: &str, new: &ServerKey) {
     widgets::card(ui, |ui| {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(16, 14))
@@ -56,7 +158,7 @@ fn new_key_card(ui: &mut egui::Ui, v: &mut View, source: &str, new: &ServerKey) 
                         )
                         .clicked()
                         {
-                            v.actions.push(Action::TrustKey {
+                            v.actions.push(FolderAction::TrustKey {
                                 source: source.to_string(),
                                 key: new.key.clone(),
                             });
@@ -127,7 +229,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
             }
         }
     });
-    ui.horizontal(|ui| {
+    let bar = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         let filter_changed = page::search_field(ui, &mut b.filter, tr!("folders-search"), 200.0);
         ui.add_space(12.0);
@@ -148,10 +250,16 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
             fp_sources::sort_entries_by(&mut b.entries, sort);
         }
         if v.folder_play_all.is_some() && (filter_changed || sort_changed) {
-            v.actions.push(Action::CancelFolderPlayAll);
+            v.actions.push(FolderAction::CancelPlayAll);
         }
-        page::count_label(ui, &counts(&shown));
+        let by_name = v.settings.browse_sort == EntrySort::Name;
+        page::count_label(
+            ui,
+            &counts(&shown),
+            page::letters_for(by_name, shown.len(), &mut v.settings.show_letters),
+        )
     });
+    let letter = bar.inner.then(|| page::letters(ui)).flatten();
     ui.add_space(6.0);
     match &b.new_key {
         Some(k) => new_key_card(ui, v, &b.source, k),
@@ -175,12 +283,12 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
             .collect()
     };
     let sort = v.settings.browse_sort;
-    let below = |from: Option<OpenRequest>| Action::FolderPlayAll {
+    let below = |from: Option<OpenRequest>| FolderAction::PlayAll {
         source: b.source.clone(),
         location: b.location.clone(),
         sort,
         filter: b.filter.clone(),
-        from,
+        from: from.map(Box::new),
     };
     // What opening `e` does, worked out only for the row opened.
     let play = |e: &Entry| -> Option<Action> {
@@ -190,16 +298,16 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
             .position(|x| x.location == e.location)
             .filter(|_| queue_all);
         Some(match at {
-            None => Action::Open(req),
-            Some(_) if b.include_subfolders && has_subfolders => below(Some(req)),
-            Some(at) => Action::PlayAll(queue(&videos), at),
+            None => QueueAction::Play(req).into(),
+            Some(_) if b.include_subfolders && has_subfolders => below(Some(req)).into(),
+            Some(at) => QueueAction::PlayAll(queue(&videos), at).into(),
         })
     };
     if play_all {
         v.actions.push(below(None));
     }
     if refresh {
-        v.actions.push(Action::Browse {
+        v.actions.push(FolderAction::Browse {
             source: b.source.clone(),
             location: b.location.clone(),
         });
@@ -213,6 +321,9 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
     if !b.placed && !b.loading {
         area = area.vertical_scroll_offset(b.scrolled.get(&b.location).copied().unwrap_or(0.0));
         b.placed = true;
+    } else if let Some(letter) = letter {
+        let pitch = ROW + ui.spacing().item_spacing.y;
+        area = area.vertical_scroll_offset(letter_start(&shown, letter) as f32 * pitch);
     }
     let listed = area.show_list(ui, |ui| {
         if shown.is_empty() && !b.loading && b.error.is_none() {
@@ -229,7 +340,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
         for e in &shown {
             let (open, more) = row(ui, v, e);
             if more {
-                v.state.picking = Some(super::Picking {
+                v.state.playlists.picking = Some(super::Picking {
                     reqs: queue(&[e]),
                     title: e.name.clone(),
                     from_row: true,
@@ -267,7 +378,7 @@ fn play_all_status(ui: &mut egui::Ui, v: &mut View, status: PlayAllStatus) {
                     if widgets::button_sized(ui, Some(icons::PLAY), &label, Kind::Secondary, 40.0)
                         .clicked()
                     {
-                        v.actions.push(Action::PlayFoundFolderVideos);
+                        v.actions.push(FolderAction::PlayFound);
                     }
                     tr!("common-cancel")
                 } else {
@@ -277,9 +388,24 @@ fn play_all_status(ui: &mut egui::Ui, v: &mut View, status: PlayAllStatus) {
             }
         };
         if widgets::button_sized(ui, None, dismiss, Kind::Ghost, 40.0).clicked() {
-            v.actions.push(Action::CancelFolderPlayAll);
+            v.actions.push(FolderAction::CancelPlayAll);
         }
     });
+}
+
+/// Where `letter` starts in a listing sorted by name: among its folders or
+/// its videos, whichever it has more of.
+fn letter_start(shown: &[Entry], letter: char) -> usize {
+    let folders = shown
+        .iter()
+        .take_while(|e| e.kind == EntryKind::Directory)
+        .count();
+    let (above, part) = if folders * 2 >= shown.len() {
+        (0, &shown[..folders])
+    } else {
+        (folders, &shown[folders..])
+    };
+    above + fp_core::letters::start(part.iter().map(|e| &e.name), letter, false)
 }
 
 /// "3 folders · 12 videos".
@@ -326,11 +452,13 @@ fn watch_marks(painter: &egui::Painter, pic: egui::Rect, e: &Entry) {
     }
 }
 
+/// Height of a folder's or video's row.
+const ROW: f32 = 88.0;
+
 /// One folder or video: whether it was clicked, and whether a video's "…"
 /// was (Play next, Add to queue, Add to playlist).
 fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
-    let (rect, resp) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 88.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click());
     if !ui.is_rect_visible(rect) {
         return (false, false);
     }
@@ -375,7 +503,7 @@ fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
     let title = if e.kind == EntryKind::Directory {
         e.name.clone()
     } else {
-        widgets::display_title(&e.name)
+        display_title(&e.name)
     };
     painter.text(
         thumb.right_center() + Vec2::new(18.0, -12.0),
@@ -389,7 +517,7 @@ fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
         facts.push(tr!("sources-folder").to_string());
     }
     if let Some(f) = e.format {
-        facts.push(widgets::format_short(&f));
+        facts.push(format_short(&f));
     }
     if let Some(d) = e.duration {
         facts.push(fmt_time(d));
@@ -449,4 +577,29 @@ fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
         more = m.tip(tip).clicked();
     }
     (resp.clicked() && !more, more)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_letter_goes_among_whichever_there_is_more_of() {
+        let listing = |folders: &[&str], videos: &[&str]| -> Vec<Entry> {
+            let folders = folders.iter().map(|n| fp_sources::dir_entry(*n, *n, None));
+            let videos = videos.iter();
+            folders
+                .chain(videos.map(|n| fp_sources::file_entry(*n, *n, None, None)))
+                .collect()
+        };
+        let films = listing(
+            &["Extras", "Zoo"],
+            &["Alps.mkv", "Beach.mkv", "beach 2.mkv"],
+        );
+        assert_eq!(letter_start(&films, 'B'), 3);
+        assert_eq!(letter_start(&films, '#'), 2);
+        let folders = listing(&["Alps", "Beach", "Lake"], &["Trailer.mkv"]);
+        assert_eq!(letter_start(&folders, 'B'), 1);
+        assert_eq!(letter_start(&folders, 'T'), 3);
+    }
 }

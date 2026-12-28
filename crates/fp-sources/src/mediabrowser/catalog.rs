@@ -176,6 +176,17 @@ impl MbQuery {
         q + &self.filter_params()
     }
 
+    /// Path and query string counting this listing's items whose sort names
+    /// are within `bound` of `letter`, as its answer's total.
+    fn count_path(&self, user: &str, bound: &str, letter: char) -> String {
+        let first = MbQuery {
+            start: 0,
+            limit: 1,
+            ..self.clone()
+        };
+        format!("{}&{bound}={letter}", first.path(user))
+    }
+
     /// Path and query string of a playlist's videos in its own order. Listed
     /// by their playlist with no sort, Jellyfin and Emby keep that order and
     /// leave out what isn't a video, which `/Playlists/{id}/Items` doesn't.
@@ -701,6 +712,23 @@ impl MediaBrowserSource {
         Ok(page)
     }
 
+    /// Where `letter` starts in a listing sorted by title: the server counts
+    /// the items before it, by the sort names it orders them by.
+    pub fn letter_start(&self, query: &MbQuery, letter: char) -> Result<usize> {
+        let user = self.user()?;
+        let count = |bound: &str, letter: char| -> Result<usize> {
+            let v = self.api_get_json(&query.count_path(&user, bound, letter))?;
+            Ok(parse_page(&v, &self.base_url).total)
+        };
+        match (letter, query.descending) {
+            ('#', false) => Ok(0),
+            ('#', true) => count("NameStartsWithOrGreater", 'A'),
+            (_, false) => count("NameLessThan", letter),
+            (_, true) => Ok(count("NameStartsWithOrGreater", letter)?
+                .saturating_sub(count("NameStartsWith", letter)?)),
+        }
+    }
+
     /// Every item of a listing in a new random order, by id.
     pub fn shuffled(&self, query: &MbQuery) -> Result<Vec<String>> {
         let user = self.user()?;
@@ -1062,6 +1090,12 @@ impl crate::Catalog for MediaBrowserSource {
     }
     fn facets(&self, query: &MbQuery) -> Result<MbFacets> {
         Self::facets(self, query)
+    }
+    fn has_letters(&self, query: &MbQuery) -> bool {
+        query.by_title()
+    }
+    fn letter_start(&self, query: &MbQuery, letter: char) -> Result<usize> {
+        Self::letter_start(self, query, letter)
     }
     fn item(&self, id: &str) -> Result<MbItem> {
         Self::item(self, id)

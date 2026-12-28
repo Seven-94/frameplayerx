@@ -330,6 +330,31 @@ pub fn downmix(frames: &[f32], gains: &[f32; CHANNELS]) -> Vec<f32> {
         .collect()
 }
 
+/// Gives real speakers interleaved [`CHANNELS`]-channel frames, from a source
+/// with the channels in `source`, for `speakers` of them. In 7.1, a source
+/// with one pair of surrounds has it at the sides, where 5.1's belong. In
+/// 5.1, the only pair is in the place of the back ones and 7.1's two share
+/// it, and the last two channels stay silent.
+pub fn place(frames: &mut [f32], source: u64, speakers: usize) {
+    let (sides, backs) = (source & (SL | SR) != 0, source & (BL | BR | BC) != 0);
+    // As loud as either was.
+    let share = if sides && backs {
+        std::f32::consts::FRAC_1_SQRT_2
+    } else {
+        1.0
+    };
+    for f in frames.as_chunks_mut::<CHANNELS>().0 {
+        let [.., bl, br, sl, sr] = f;
+        if speakers < CHANNELS {
+            (*bl, *br) = ((*bl + *sl) * share, (*br + *sr) * share);
+            (*sl, *sr) = (0.0, 0.0);
+        } else if backs && !sides {
+            (*sl, *sr) = (*bl, *br);
+            (*bl, *br) = (0.0, 0.0);
+        }
+    }
+}
+
 /// Goes from one way of playing some interleaved stereo to another over its
 /// length, as a jump would click.
 pub fn blend(from: &[f32], mut to: Vec<f32>) -> Vec<f32> {
@@ -419,6 +444,28 @@ mod tests {
     const RATE: u32 = 48_000;
     const FIVE_ONE: u64 = FL | FR | FC | LFE | SL | SR;
     const EVEN: [f32; CHANNELS] = [1.0; CHANNELS];
+
+    #[test]
+    fn real_speakers_get_every_channel_where_it_belongs() {
+        let placed = |mut f: [f32; CHANNELS], source, speakers| {
+            place(&mut f, source, speakers);
+            f
+        };
+        const FRONT: u64 = FL | FR | FC | LFE;
+        let all = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+        assert_eq!(placed(all, LAYOUT_MASK, 8), all);
+        // 5.1 with its surrounds named as at the back, or at the sides.
+        let back = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 0.0, 0.0];
+        let side = [1.0, 2.0, 3.0, 4.0, 0.0, 0.0, 5.0, 6.0];
+        for (f, source) in [(back, FRONT | BL | BR), (side, FRONT | SL | SR)] {
+            assert_eq!(placed(f, source, 8), side);
+            assert_eq!(placed(f, source, 6), back);
+        }
+        let shared = placed(all, LAYOUT_MASK, 6);
+        assert_eq!(shared[..4], all[..4]);
+        assert!((shared[4] - 12.0 * std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-4);
+        assert_eq!(shared[6..], [0.0, 0.0]);
+    }
 
     /// The classic room's shape.
     const CLASSIC: Cinema = Cinema {

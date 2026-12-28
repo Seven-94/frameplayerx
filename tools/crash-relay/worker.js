@@ -2,10 +2,12 @@
 // chooses to. It files each as an issue in a private GitHub repository, so
 // the token that can do that stays here instead of in the app, and answers
 // with the issue's number. Set up as docs/DEVELOPMENT.md (Crash reports)
-// describes; the secret GITHUB_TOKEN may only write issues of REPO.
+// describes; the secret GITHUB_TOKEN may only write issues of REPO. Once a day
+// it deletes the reports older than KEPT_DAYS, as the privacy page promises.
 //
 // It also keeps the release list update checks read (/updates/releases) and
-// the README badge's total downloads (/updates/downloads-badge).
+// the README badge's total downloads (/updates/downloads-badge), and leads to
+// the newest setup program for Windows PCs (/download/windows).
 
 const MAX_BODY = 96 * 1024;
 // GitHub takes issue bodies up to 65536 characters.
@@ -14,6 +16,15 @@ const MAX_TEXT = 60000;
 // wrong are, and its end, where the latest of the log is.
 const KEEP_START = 8000;
 const KINDS = ["crash", "diagnostics"];
+// How each kind's issue starts, which is also how old ones are found.
+const OPENINGS = {
+  crash: "Sent from FramePlayerX after a crash.",
+  diagnostics: "Diagnostics sent from FramePlayerX.",
+};
+// How long a report is kept. The website's privacy page says so too.
+const KEPT_DAYS = 90;
+// Cloudflare's free plan allows a run 50 requests; the next day's takes the rest.
+const MAX_DELETED = 40;
 
 export default {
   async fetch(request, env, ctx) {
@@ -23,6 +34,9 @@ export default {
     }
     if (request.method === "GET" && url.pathname === "/updates/downloads-badge") {
       return downloadsBadge(request, env, ctx);
+    }
+    if (request.method === "GET" && url.pathname === "/download/windows") {
+      return windowsSetup(request, env, ctx);
     }
     if (request.method !== "POST" || url.pathname !== "/report") {
       return new Response("Not found", { status: 404 });
@@ -64,7 +78,7 @@ export default {
     const diagnostics = kind === "diagnostics";
     const issue = {
       title: `${version.slice(0, 40)}${diagnostics ? " diagnostics" : ""}: ${summary.slice(0, 200)}`,
-      body: `${diagnostics ? "Diagnostics sent from FramePlayerX." : "Sent from FramePlayerX after a crash."}\n\n${fence}text\n${kept}\n${fence}\n`,
+      body: `${OPENINGS[kind]}\n\n${fence}text\n${kept}\n${fence}\n`,
     };
     const reply = await fetch(`https://api.github.com/repos/${env.REPO}/issues`, {
       method: "POST",
@@ -83,7 +97,53 @@ export default {
     const { number } = await reply.json();
     return Response.json({ number }, { status: 201 });
   },
+
+  async scheduled(event, env) {
+    await deleteOldReports(env, event.scheduledTime);
+  },
 };
+
+// Deletes REPO's reports sent more than KEPT_DAYS before `now`, oldest first,
+// and leaves issues that aren't reports. Only GitHub's GraphQL API can delete.
+async function deleteOldReports(env, now) {
+  const github = async (query, variables) => {
+    const reply = await fetch("https://api.github.com/graphql", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+        "User-Agent": "frameplayerx-crash-relay",
+      },
+      body: JSON.stringify({ query, variables }),
+    });
+    if (!reply.ok) throw new Error(`GitHub answered ${reply.status}`);
+    const { data, errors } = await reply.json();
+    if (errors?.length) throw new Error(errors[0].message);
+    return data;
+  };
+  const [owner, name] = env.REPO.split("/");
+  const { repository } = await github(
+    `query ($owner: String!, $name: String!) {
+      repository(owner: $owner, name: $name) {
+        issues(first: 100, orderBy: { field: CREATED_AT, direction: ASC }) {
+          nodes { id createdAt body }
+        }
+      }
+    }`,
+    { owner, name },
+  );
+  const before = now - KEPT_DAYS * 86400 * 1000;
+  const old = repository.issues.nodes.filter(
+    ({ createdAt, body }) =>
+      Date.parse(createdAt) < before &&
+      Object.values(OPENINGS).some((opening) => body.startsWith(opening)),
+  );
+  for (const { id } of old.slice(0, MAX_DELETED)) {
+    await github(
+      `mutation ($id: ID!) { deleteIssue(input: { issueId: $id }) { clientMutationId } }`,
+      { id },
+    );
+  }
+}
 
 // How long a copy of the release list is kept: each of Cloudflare's data
 // centres asks GitHub for it at most this often, however many players
@@ -94,7 +154,8 @@ const DOWNLOADS_STALE_TTL = 7 * 86400;
 // Well inside Shields.io's 3.5 s endpoint timeout.
 const BADGE_TIMEOUT_MS = 2200;
 const MAX_RELEASE_PAGES = 20;
-const RELEASE_ZIP = /^frameplayerx-.+-aarch64\.zip$/;
+const PACKAGE = /^(frameplayerx-.+-(aarch64|windows|linux)\.zip|FramePlayerX-(PC-)?Setup(-.+)?\.exe)$/;
+const WINDOWS_SETUP = /^FramePlayerX-PC-Setup-.+\.exe$/;
 // Used only when a cold edge has nothing cached yet and GitHub is unreachable
 // or over limit, so the README badge never shows "inaccessible".
 let lastDownloads = 6811;
@@ -201,7 +262,7 @@ async function fetchDownloadTotal(env, signal) {
       for (const r of list) {
         if (r.draft) continue;
         for (const a of r.assets ?? []) {
-          if (RELEASE_ZIP.test(a.name)) {
+          if (PACKAGE.test(a.name)) {
             total += a.download_count ?? 0;
           }
         }
@@ -233,9 +294,42 @@ async function refreshDownloads(key, env) {
   }
 }
 
-// Every installer and in-app update downloads frameplayerx-<version>-aarch64.zip,
-// whereas manifest.json(.sig) is fetched on every update check. Sum only that
-// zip across all pages of published releases for the README's Shields badge.
+// The latest stable release's setup program for Windows PCs, for links that
+// stay the same while its name has the version. Leads to the release's page
+// when it can't be found.
+async function windowsSetup(request, env, ctx) {
+  const key = new Request(new URL("/download/windows", request.url));
+  const kept = await caches.default.match(key);
+  if (kept) {
+    return kept;
+  }
+  let setup;
+  try {
+    const reply = await githubFetch(
+      `https://api.github.com/repos/${env.RELEASES_REPO}/releases/latest`,
+      env,
+      AbortSignal.timeout(5000),
+    );
+    const assets = reply.ok ? (await reply.json()).assets : [];
+    setup = assets.find((a) => WINDOWS_SETUP.test(a.name))?.browser_download_url;
+  } catch (error) {
+    console.error(`Could not look up the setup program: ${error.message}`);
+  }
+  if (!setup) {
+    return Response.redirect(`https://github.com/${env.RELEASES_REPO}/releases/latest`, 302);
+  }
+  const response = new Response(null, {
+    status: 302,
+    headers: { Location: setup, "Cache-Control": `public, max-age=${RELEASES_TTL}` },
+  });
+  ctx.waitUntil(caches.default.put(key, response.clone()));
+  return response;
+}
+
+// Every install and in-app update downloads one zip, the headset's or a PC's,
+// or Windows' setup program, whereas manifest.json(.sig) is fetched on every
+// update check. Sum only those across all pages of published releases for the
+// README's Shields badge.
 async function downloadsBadge(request, env, ctx) {
   const key = new Request(new URL("/updates/downloads-count", request.url));
   const kept = await caches.default.match(key);

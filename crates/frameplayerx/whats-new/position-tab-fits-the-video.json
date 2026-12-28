@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "The Position tab no longer shows Roll for flat videos, where it did nothing, and in a cinema it now tells you how to turn the room and move nearer or farther.",
+  "de": "Der Tab „Position“ zeigt bei flachen Videos kein „Rollen“ mehr, das dort nichts bewirkte, und erklärt im Kino jetzt, wie Sie den Raum drehen und näher heran oder weiter weg kommen.",
+  "es": "La pestaña Posición ya no muestra Alabeo en los vídeos planos, donde no hacía nada, y en un cine ahora explica cómo girar la sala y acercarte o alejarte.",
+  "fr": "L’onglet Position n’affiche plus Roulis pour les vidéos plates, où il ne faisait rien, et dans un cinéma il explique désormais comment tourner la salle et vous rapprocher ou vous éloigner.",
+  "pl": "Karta Położenie nie pokazuje już Przechylenia przy płaskich filmach, gdzie nic nie robiło, a w kinie wyjaśnia teraz, jak obrócić salę i przesunąć się bliżej lub dalej.",
+  "ja": "「位置」タブで、平面の映像では効果のなかった「ロール」を表示しなくなり、映画館では部屋の回し方と、近づいたり離れたりする方法を案内するようになりました。",
+  "zh-CN": "“位置”标签页不再为平面视频显示不起作用的“翻滚”；在影厅中，它现在会说明如何转动影厅以及靠近或远离屏幕。",
+  "zh-TW": "「位置」分頁不再為平面影片顯示沒有作用的「側傾」；在影廳中，它現在會說明如何轉動影廳以及靠近或遠離螢幕。"
+}

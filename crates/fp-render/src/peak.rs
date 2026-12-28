@@ -329,19 +329,33 @@ impl PeakPass {
     /// just written to, into slot `slot`'s command buffer `cmd`. Frames of
     /// other transfers are left alone.
     pub fn record(&mut self, gpu: &Gpu, cmd: vk::CommandBuffer, slot: usize, planes: &VideoPlanes) {
-        let desc = planes.desc;
+        let views: Vec<vk::ImageView> = planes.images.iter().map(|i| i.views[0]).collect();
+        let layout = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
+        self.record_views(gpu, cmd, slot, &planes.desc, &views, layout);
+    }
+
+    /// [`PeakPass::record`] for a frame `desc` whose planes `views` are of,
+    /// images in `layout`.
+    pub fn record_views(
+        &mut self,
+        gpu: &Gpu,
+        cmd: vk::CommandBuffer,
+        slot: usize,
+        desc: &FrameDesc,
+        views: &[vk::ImageView],
+        layout: vk::ImageLayout,
+    ) {
         let Some(s) = self.slots.get_mut(slot) else {
             return;
         };
-        let views: Vec<vk::ImageView> = planes.images.iter().map(|i| i.views[0]).collect();
-        let (three, plane_code) = match (desc.layout, views.as_slice()) {
+        let (three, plane_code) = match (desc.layout, views) {
             (PixelLayout::I420 { .. }, [y, u, v]) => ([*y, *u, *v], 0),
             (PixelLayout::Nv12 | PixelLayout::P010 | PixelLayout::Q10c, [y, uv, ..]) => {
                 ([*y, *uv, *uv], 1)
             }
             _ => return,
         };
-        let Some(measure) = Measure::of(&desc, plane_code) else {
+        let Some(measure) = Measure::of(desc, plane_code) else {
             return;
         };
         let buffer = [vk::DescriptorBufferInfo::default()
@@ -350,7 +364,7 @@ impl PeakPass {
         let images = three.map(|v| {
             [vk::DescriptorImageInfo::default()
                 .image_view(v)
-                .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)]
+                .image_layout(layout)]
         });
         let mut writes = vec![
             vk::WriteDescriptorSet::default()

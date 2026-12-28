@@ -928,10 +928,23 @@ pub struct Rows<'a> {
     ui: &'a mut Ui,
     n: usize,
     compact: bool,
+    /// The share of a row its text takes, where it isn't the usual
+    /// ([`text_column`]).
+    split: Option<f32>,
 }
 
 pub fn rows(ui: &mut Ui, add: impl FnOnce(&mut Rows)) {
     card(ui, |ui| add(&mut Rows::new(ui, false)));
+}
+
+/// [`rows`] whose text takes `share` of each row, the same in all of them,
+/// for controls that need more room than a slider's.
+pub fn rows_split(ui: &mut Ui, share: f32, add: impl FnOnce(&mut Rows)) {
+    card(ui, |ui| {
+        let mut r = Rows::new(ui, false);
+        r.split = Some(share);
+        add(&mut r);
+    });
 }
 
 /// [`rows`] packed tighter, for read-only facts with nothing to point at.
@@ -942,16 +955,26 @@ pub fn rows_compact(ui: &mut Ui, add: impl FnOnce(&mut Rows)) {
 const ROW_MARGIN: egui::Margin = egui::Margin::symmetric(16, 12);
 const COMPACT_ROW_MARGIN: egui::Margin = egui::Margin::symmetric(16, 6);
 const ROW_MIN_HEIGHT: f32 = 48.0;
-const CONTROL_GAP: f32 = 12.0;
+/// Room between a row's text and its control.
+pub const CONTROL_GAP: f32 = 12.0;
 
-/// Width of a row's text column, leaving room for a slider row's control.
-fn text_column(row_width: f32) -> f32 {
-    (row_width - 420.0).max(row_width * 0.4)
+/// Width of a row's text column: `share` of it, else room for a slider row's
+/// control.
+pub fn text_column(row_width: f32, share: Option<f32>) -> f32 {
+    match share {
+        Some(s) => row_width * s,
+        None => (row_width - 420.0).max(row_width * 0.4),
+    }
 }
 
 impl<'a> Rows<'a> {
     fn new(ui: &'a mut Ui, compact: bool) -> Self {
-        Self { ui, n: 0, compact }
+        Self {
+            ui,
+            n: 0,
+            compact,
+            split: None,
+        }
     }
 
     /// The next row's frame, after a separator from the previous one.
@@ -988,11 +1011,12 @@ impl<'a> Rows<'a> {
         beside: Option<&mut dyn FnMut(&mut Ui)>,
         control: impl FnOnce(&mut Ui) -> R,
     ) -> R {
+        let split = self.split;
         self.next_row(|ui| {
             // Text on the left and the control on the right, both
             // centred on the row's height.
             let w = ui.available_width();
-            let text_w = text_column(w);
+            let text_w = text_column(w, split);
             let title_g = ui.painter().layout(
                 title.to_string(),
                 theme::font(Weight::Medium, 18.0),
@@ -1055,9 +1079,10 @@ impl<'a> Rows<'a> {
         below: impl FnOnce(&mut Ui),
         control: impl FnOnce(&mut Ui) -> R,
     ) -> R {
+        let split = self.split;
         self.next_row(|ui| {
             let w = ui.available_width();
-            let text_w = text_column(w);
+            let text_w = text_column(w, split);
             let top = ui.cursor().min;
             let mut left = ui.new_child(
                 egui::UiBuilder::new()
@@ -1104,13 +1129,14 @@ impl<'a> Rows<'a> {
     /// [`Rows::info`] with the value in `color`.
     pub fn info_colored(&mut self, title: &str, value: &str, color: Color32) {
         let min_h = if self.compact { 0.0 } else { ROW_MIN_HEIGHT };
+        let split = self.split;
         self.next_row(|ui| {
             let w = ui.available_width();
             let title_g = ui.painter().layout(
                 title.to_string(),
                 theme::font(Weight::Medium, 18.0),
                 theme::TEXT,
-                text_column(w),
+                text_column(w, split),
             );
             // The value takes what the title leaves, unlike a control's
             // fixed column.
@@ -1470,7 +1496,7 @@ fn show_list_along<R>(
         rect.set_height(out.content_size.y);
     }
     let rect = rect.intersect(ui.clip_rect());
-    if crate::hands_free::enabled(ui.ctx()) {
+    if crate::input::hands_free::enabled(ui.ctx()) {
         hands_free_list(ui, rect, axis, max, &mut out);
     }
     let id = out.id;
@@ -1506,7 +1532,7 @@ fn hands_free_list<R>(
     max: f32,
     out: &mut egui::scroll_area::ScrollAreaOutput<R>,
 ) {
-    if let Some(dir) = crate::hands_free::take_scroll(ui.ctx(), out.id) {
+    if let Some(dir) = crate::input::hands_free::take_scroll(ui.ctx(), out.id) {
         let to = out.state.offset[axis] + dir * rect.size()[axis] * 0.8;
         out.state.offset[axis] = to.clamp(0.0, max);
         out.state.store(ui.ctx(), out.id);
@@ -1514,9 +1540,9 @@ fn hands_free_list<R>(
     }
     if max > 1.0 && rect.width() >= PAGE_KEY && rect.height() >= PAGE_KEY {
         let offset = out.state.offset[axis];
-        crate::hands_free::note_list(
+        crate::input::hands_free::note_list(
             ui.ctx(),
-            crate::hands_free::ScrollList {
+            crate::input::hands_free::ScrollList {
                 id: out.id,
                 axis,
                 rect,
@@ -1535,7 +1561,7 @@ fn hands_free_list<R>(
 /// the list a key asked to scroll, and which way.
 pub fn scroll_strip(
     ctx: &egui::Context,
-    lists: &[crate::hands_free::ScrollList],
+    lists: &[crate::input::hands_free::ScrollList],
 ) -> Option<(egui::Id, f32)> {
     use super::icons;
     let x = |column: f32| PAGE_GAP + PAGE_KEY / 2.0 + column * (PAGE_KEY + PAGE_GAP);
@@ -2032,9 +2058,37 @@ pub fn pause_mark(painter: &egui::Painter, center: Pos2, size: f32, color: Color
     }
 }
 
+/// The right Frame controller, outlined like the icon font's symbols at
+/// `size`, centred on `center`.
+pub fn controller_mark(painter: &egui::Painter, center: Pos2, size: f32, color: Color32) {
+    const HEAD: Vec2 = Vec2::new(0.0, -0.155);
+    const HEAD_R: f32 = 0.275;
+    const HANDLE_X: f32 = 0.095;
+    const HANDLE_R: f32 = 0.118;
+    const HANDLE_BOTTOM: f32 = 0.29;
+    let at = |v: Vec2| center + v * size;
+    let stroke = Stroke::new(size / 16.0, color);
+    painter.circle_stroke(at(HEAD), HEAD_R * size, stroke);
+    // The handle comes out from under the head.
+    let from_head = |x: f32| at(Vec2::new(x, HEAD.y + (HEAD_R * HEAD_R - x * x).sqrt()));
+    let mut handle = vec![from_head(HANDLE_X + HANDLE_R)];
+    handle.extend((0..=12).map(|i| {
+        let turn = std::f32::consts::PI * i as f32 / 12.0;
+        at(Vec2::new(HANDLE_X, HANDLE_BOTTOM) + Vec2::angled(turn) * HANDLE_R)
+    }));
+    handle.push(from_head(HANDLE_X - HANDLE_R));
+    painter.add(egui::Shape::line(handle, stroke));
+    // The thumbstick, and the four buttons.
+    painter.circle_filled(at(Vec2::new(-0.09, -0.095)), 0.07 * size, color);
+    for way in [Vec2::UP, Vec2::DOWN, Vec2::LEFT, Vec2::RIGHT] {
+        let button = Vec2::new(0.105, -0.2) + way * 0.072;
+        painter.circle_filled(at(button), 0.036 * size, color);
+    }
+}
+
 /// The battery's icon for how full it is, a bolt while it charges, and its
 /// colour: the warning colour once it is nearly empty.
-pub fn battery_icon(b: crate::battery::Battery) -> (&'static str, Color32) {
+pub fn battery_icon(b: crate::platform::battery::Battery) -> (&'static str, Color32) {
     use super::icons::*;
     let icon = match (b.charging, b.percent) {
         (true, _) => BATTERY_CHARGING,
@@ -2056,7 +2110,7 @@ pub fn battery_icon(b: crate::battery::Battery) -> (&'static str, Color32) {
 const BATTERY_LOW_PERCENT: u8 = 15;
 
 /// How full the battery is, and whether it charges, in words.
-pub fn battery_text(b: crate::battery::Battery) -> String {
+pub fn battery_text(b: crate::platform::battery::Battery) -> String {
     if b.charging {
         tr!("battery-charging", percent = b.percent)
     } else {
@@ -2074,97 +2128,6 @@ pub fn badge(painter: &egui::Painter, text: &str, anchor: Pos2, align: Align2) {
     let r = align.anchor_size(anchor, g.size() + Vec2::new(14.0, 6.0));
     painter.rect_filled(r, CornerRadius::same(7), Color32::from_black_alpha(170));
     painter.galley(r.min + Vec2::new(7.0, 3.0), g, Color32::WHITE);
-}
-
-/// A video format in a few characters, for badges: "2D", "180° 3D",
-/// "360°", "Fisheye 190° 3D".
-pub fn format_short(f: &fp_core::format::VideoFormat) -> String {
-    use fp_core::format::{Projection, StereoLayout};
-    let stereo = f.stereo != StereoLayout::Mono;
-    let p = match f.projection {
-        Projection::Flat => return if stereo { "3D".into() } else { "2D".into() },
-        Projection::Equirect { h_fov, .. } => format!("{}°", h_fov.round()),
-        Projection::Fisheye { fov } => {
-            let fov = format!("{}", fov.round());
-            tr!("format-short-fisheye", fov = fov)
-        }
-        Projection::Eac { h_fov } if h_fov >= 360.0 => "YouTube 360°".to_string(),
-        Projection::Eac { h_fov } => format!("EAC {}°", h_fov.round()),
-    };
-    if stereo { format!("{p} 3D") } else { p }
-}
-
-/// Words that name a video's format in its file name, dropped from titles
-/// ("Aurora Timelapse_360_TB" → "Aurora Timelapse").
-const FORMAT_WORDS: &[&str] = &[
-    "180",
-    "190",
-    "200",
-    "220",
-    "360",
-    "2d",
-    "3d",
-    "3dh",
-    "3dv",
-    "sbs",
-    "hsbs",
-    "fsbs",
-    "lr",
-    "rl",
-    "tb",
-    "bt",
-    "ou",
-    "ab",
-    "htb",
-    "vr",
-    "vr180",
-    "vr360",
-    "mono",
-    "stereo",
-    "fisheye",
-    "fisheye190",
-    "fisheye200",
-    "mkx200",
-    "mkx220",
-    "rf52",
-    "eac",
-    "4k",
-    "5k",
-    "6k",
-    "7k",
-    "8k",
-    "12k",
-    "60fps",
-    "30fps",
-    "hevc",
-    "h265",
-    "x265",
-    "h264",
-    "x264",
-    "av1",
-];
-
-/// A file-derived title as shown in the UI: separators as spaces, trailing
-/// format tags dropped. Keeps the original when nothing else would remain.
-pub fn display_title(raw: &str) -> String {
-    let spaced: String = raw
-        .chars()
-        .map(|c| if c == '_' || c == '.' { ' ' } else { c })
-        .collect();
-    let is_tag = |w: &&str| {
-        let w = w.trim_matches(['-', '(', ')', '[', ']']);
-        FORMAT_WORDS.iter().any(|f| f.eq_ignore_ascii_case(w))
-    };
-    let mut words: Vec<&str> = spaced.split_whitespace().collect();
-    if words.iter().all(is_tag) {
-        return raw.to_string();
-    }
-    while words.last().is_some_and(is_tag) {
-        words.pop();
-    }
-    let out = words.join(" ");
-    let out = out.trim_end_matches([' ', '-']).to_string();
-    if out.is_empty() { raw.to_string() } else { out }
 }
 
 #[cfg(test)]
@@ -2186,21 +2149,6 @@ mod tests {
         let widths = segment_widths(300.0, &[30.0, 120.0, 95.0, 20.0]);
         assert_eq!(widths, Some(vec![42.5, 120.0, 95.0, 42.5]));
         assert_eq!(segment_widths(300.0, &[150.0, 151.0]), None);
-    }
-
-    #[test]
-    fn titles_drop_format_tags() {
-        assert_eq!(display_title("Aurora Timelapse_360_TB"), "Aurora Timelapse");
-        assert_eq!(
-            display_title("Sunset Beach Walk_180_LR"),
-            "Sunset Beach Walk"
-        );
-        assert_eq!(display_title("my.trip.8K.180.SBS"), "my trip");
-        assert_eq!(display_title("Garden Party"), "Garden Party");
-        // A tag-only name stays as it was.
-        assert_eq!(display_title("180_SBS"), "180_SBS");
-        // Tags mid-title stay: only trailing ones are format.
-        assert_eq!(display_title("Top 360 Moments_LR"), "Top 360 Moments");
     }
 
     #[test]

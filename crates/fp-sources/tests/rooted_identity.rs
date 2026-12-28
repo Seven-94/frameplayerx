@@ -14,6 +14,7 @@ fn config(id: &str, url: &str) -> HttpConfig {
         credentials: None,
         insecure_tls: false,
         parallel_downloads: false,
+        library: false,
     }
 }
 

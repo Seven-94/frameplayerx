@@ -2,6 +2,7 @@
 //! wherever its file goes, and handing what the viewer kept with one to the
 //! row its file has now.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -12,8 +13,8 @@ use fp_core::volume::{self, Mounts};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::library::{
-    NOTHING_KEPT, get_conn, json, json_opt, on_inserted_cards, prune_tags, query_records,
-    remake_pictures,
+    NOTHING_KEPT, ON_THIS_DEVICE, get_conn, json, json_opt, on_inserted_cards, prune_tags,
+    query_records, remake_pictures,
 };
 use crate::record::{TimedTrack, effective_columns, evidence_str, stem_of};
 use crate::{
@@ -63,9 +64,7 @@ impl Library {
     /// Notes what the filesystem `rec`'s file is on was mounted from, if the
     /// file is there. A card has its ID in the location.
     fn note_mount(&self, rec: &MediaRecord, mounts: &Mounts) -> Result<()> {
-        let from = rec
-            .location
-            .starts_with('/')
+        let from = fp_core::local::is_path(&rec.location)
             .then(|| mounts.holding(Path::new(&rec.location)));
         let Some(from) = from.flatten() else {
             return Ok(());
@@ -148,35 +147,49 @@ impl Library {
 
     /// Finds the videos on the headset and its cards whose file was renamed
     /// or moved, and has the row for the file's new place absorb the old
-    /// one. Returns those rows.
-    pub(crate) fn follow_files(&self) -> Result<Vec<MediaId>> {
-        let on_headset = "(m.location LIKE '/%' OR m.location LIKE 'volume:%')";
+    /// one. Looks at those under `prefix`, the folder just scanned, and at
+    /// those elsewhere the size of a file in it, so that other folders,
+    /// such as a network one that stopped answering, aren't touched.
+    /// Returns those rows.
+    pub(crate) fn follow_files(&self, prefix: &str) -> Result<Vec<MediaId>> {
         let hidden = self.hidden();
         let kept = self.with(|c| {
             query_records(
                 c,
                 &format!(
-                    "WHERE m.known_by IS NOT NULL AND {on_headset} AND NOT {NOTHING_KEPT}
+                    "WHERE m.known_by IS NOT NULL AND {ON_THIS_DEVICE} AND NOT {NOTHING_KEPT}
                        AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.media_id = m.id)"
                 ),
                 [],
             )
         })?;
+        let sizes_here = self.with(|c| {
+            let mut stmt = c.prepare(
+                "SELECT DISTINCT size FROM media
+                 WHERE substr(location, 1, length(?1)) = ?1 AND size IS NOT NULL",
+            )?;
+            let sizes = stmt.query_map([prefix], |r| r.get::<_, i64>(0))?;
+            Ok(sizes.collect::<rusqlite::Result<HashSet<_>>>()?)
+        })?;
         let mounts = Mounts::read();
         let mut followed = Vec::new();
         for old in &kept {
-            if !self.file_gone(old)? {
-                self.note_mount(old, &mounts)?;
-                continue;
-            }
             let known_by = self.known_by(old.id)?.unwrap_or_default();
             let Some((key, size)) = known_by.iter().find_map(|k| Some((k, key_size(k)?))) else {
                 continue;
             };
+            let size_here = i64::try_from(size).is_ok_and(|s| sizes_here.contains(&s));
+            if !old.location.starts_with(prefix) && !size_here {
+                continue;
+            }
+            if !self.file_gone(old)? {
+                self.note_mount(old, &mounts)?;
+                continue;
+            }
             let same_size = self.with(|c| {
                 query_records(
                     c,
-                    &format!("WHERE m.size = ?1 AND m.id <> ?2 AND {on_headset} ORDER BY m.id"),
+                    &format!("WHERE m.size = ?1 AND m.id <> ?2 AND {ON_THIS_DEVICE} ORDER BY m.id"),
                     params![i64::try_from(size).unwrap_or(i64::MAX), old.id.0],
                 )
             })?;
@@ -235,6 +248,8 @@ fn absorb(conn: &Connection, old: MediaId, new: MediaId, same_file: bool) -> Res
              SELECT ?2, tag_id FROM media_tags WHERE media_id = ?1",
         "UPDATE media SET played_offline = 1
              WHERE id = ?2 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND played_offline)",
+        "UPDATE media SET keyframes = (SELECT keyframes FROM media WHERE id = ?1)
+             WHERE id = ?2 AND COALESCE(json_array_length(keyframes, '$.frames'), 0) = 0",
     ] {
         conn.execute(sql, [old.0, new.0])?;
     }
@@ -268,7 +283,7 @@ fn absorb(conn: &Connection, old: MediaId, new: MediaId, same_file: bool) -> Res
         "UPDATE media SET rating = ?2, favorite = ?3, play_count = ?4, last_played = ?5,
              resume_position = ?6, added_at = ?7, duration = ?8, detected_format = ?9,
              detected_evidence = ?10, user_format = ?11, projection_kind = ?12, stereo = ?13,
-             view_settings = ?14, keyframes = ?15, tracks = ?16
+             view_settings = ?14, tracks = ?15
          WHERE id = ?1",
         params![
             new.0,
@@ -289,11 +304,6 @@ fn absorb(conn: &Connection, old: MediaId, new: MediaId, same_file: bool) -> Res
             kind,
             stereo,
             json_opt(to.view_settings.or(from.view_settings).as_ref())?,
-            json(if to.keyframes.frames.is_empty() {
-                &from.keyframes
-            } else {
-                &to.keyframes
-            })?,
             json_opt(Some(&tracks).filter(|t| **t != PickedTracks::default()))?,
         ],
     )?;
@@ -365,7 +375,8 @@ mod tests {
     }
 
     fn at(lib: &Library, path: &Path) -> Option<MediaRecord> {
-        lib.get_by_location(&path.to_string_lossy()).unwrap()
+        lib.get_by_location(&fp_core::local::location(path).unwrap())
+            .unwrap()
     }
 
     /// Plays the video up to `seconds`, and notes its file as the app does.
@@ -393,6 +404,8 @@ mod tests {
         scan(&lib, dir.path(), "videos");
         let before = at(&lib, &old).unwrap();
         watch(&lib, &before, 42.0);
+        let last_played = at(&lib, &old).unwrap().last_played;
+        assert!(last_played.is_some());
         lib.set_rating(before.id, 4).unwrap();
         lib.add_marker(before.id, 5.0, "the tram").unwrap();
         let playlist = lib.create_playlist("Trips").unwrap();
@@ -411,10 +424,7 @@ mod tests {
         let after = at(&lib, &new).unwrap();
         assert_eq!(after.title, "Lisbon");
         assert_eq!((after.rating, after.resume_position), (4, 42.0));
-        assert_eq!(
-            after.last_played,
-            lib.history(9).unwrap()[0].started_at.into()
-        );
+        assert_eq!(after.last_played, last_played);
         assert_eq!(lib.history(9).unwrap()[0].media_id, after.id);
         assert_eq!(lib.markers(after.id).unwrap()[0].name, "the tram");
         assert_eq!(lib.playlist_items(playlist).unwrap()[0].record.id, after.id);
@@ -533,6 +543,38 @@ mod tests {
     }
 
     #[test]
+    fn a_scan_leaves_other_folders_files_alone_unless_one_is_the_size_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let (films, clips) = (dir.path().join("films"), dir.path().join("clips"));
+        let film = films.join("a.mp4");
+        video(&film, 1, LEN);
+        video(&clips.join("b.mp4"), 2, LEN + 1);
+        let lib = Library::open_in_memory().unwrap();
+        scan(&lib, &films, "films");
+        scan(&lib, &clips, "clips");
+        let video_a = at(&lib, &film).unwrap();
+        watch(&lib, &video_a, 9.0);
+        let noted = || -> Option<String> {
+            let sql = "SELECT mounted_from FROM media WHERE id = ?1";
+            lib.with(|c| Ok(c.query_row(sql, [video_a.id.0], |r| r.get(0))?))
+                .unwrap()
+        };
+        let note = || {
+            let sql = "UPDATE media SET mounted_from = 'nas:/old' WHERE id = ?1";
+            lib.with(|c| Ok(c.execute(sql, [video_a.id.0])?)).unwrap()
+        };
+        note();
+        scan(&lib, &clips, "clips");
+        assert_eq!(noted().as_deref(), Some("nas:/old"), "not looked at");
+        scan(&lib, &films, "films");
+        assert_eq!(noted(), Mounts::read().holding(&film), "its own folder's");
+        note();
+        video(&clips.join("copy.mp4"), 1, LEN);
+        scan(&lib, &clips, "clips");
+        assert_eq!(noted(), Mounts::read().holding(&film), "one of its size");
+    }
+
+    #[test]
     fn a_file_replaced_in_place_is_looked_at_again() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.mp4");
@@ -613,9 +655,12 @@ mod tests {
         lib.set_rating(old.id, 2).unwrap();
         lib.set_favorite(old.id, true).unwrap();
         lib.add_tag(old.id, "space").unwrap();
-        let mut keyframes = old.keyframes.clone();
-        keyframes.insert(3.0, ViewSettings::default());
-        lib.set_keyframes(old.id, &keyframes).unwrap();
+        let keyframes = r#"{"frames":[[3.0,{"zoom":2.0}]]}"#;
+        lib.with(|c| {
+            let sql = "UPDATE media SET keyframes = ?2 WHERE id = ?1";
+            Ok(c.execute(sql, params![old.id.0, keyframes])?)
+        })
+        .unwrap();
         let session = lib.start_playback(old.id).unwrap();
         lib.update_playback(session, 30.0, true).unwrap();
         lib.set_played_offline(old.id, true).unwrap();
@@ -636,7 +681,13 @@ mod tests {
         assert_eq!((after.favorite, after.play_count), (true, 1));
         assert_eq!(after.resume_position, 12.0, "played later");
         assert_eq!(after.tags, ["ships", "space"]);
-        assert_eq!(after.keyframes, keyframes);
+        let kept: String = lib
+            .with(|c| {
+                let sql = "SELECT keyframes FROM media WHERE id = ?1";
+                Ok(c.query_row(sql, [new.id.0], |row| row.get(0))?)
+            })
+            .unwrap();
+        assert_eq!(kept, keyframes, "an older version still has them");
         assert!(lib.played_offline(new.id).unwrap(), "still to tell");
         assert_eq!(lib.history(9).unwrap().len(), 2);
         for list in [both, one] {

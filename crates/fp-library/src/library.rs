@@ -1,24 +1,24 @@
 //! The [`Library`] handle: opening, reading and changing media rows.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
 use fp_core::format::{DetectedFormat, Evidence, detect_from_name};
 use fp_core::source::{Entry, EntryKind};
-use fp_core::view::Keyframes;
 use fp_core::{VideoFormat, ViewSettings};
 use rusqlite::types::Value;
-use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_iter};
 
 use crate::error::{Error, Result};
 use crate::record::{
     HistoryEntry, MEDIA_COLUMNS, Marker, MarkerId, MediaId, MediaRecord, PickedTracks, SessionId,
-    TagCount, effective_columns, evidence_str, file_name_of, media_from_row, now, stem_of,
+    TagCount, effective_columns, evidence_str, file_name_of, media_from_row, stem_of,
 };
 use crate::schema;
 use crate::worker::ThumbnailCrop;
 use fp_core::sync::{lock, read, write};
+use fp_core::time::unix_now;
 
 /// Fraction of the duration after which a playback counts as a full watch
 /// and the video drops out of "continue watching".
@@ -37,6 +37,18 @@ fn pending_sql(thumbnails: bool) -> String {
     )
 }
 
+/// Holds for media `m` in a file on this device or one of its cards.
+pub(crate) const ON_THIS_DEVICE: &str = "(m.location LIKE '/%' OR m.location LIKE 'volume:%'
+    OR m.location GLOB '[A-Z]:/*')";
+
+/// SQL true for videos whose source isn't in the JSON list `?1`, of a media
+/// table aliased `m`.
+const NOT_SILENT: &str = "m.source_id NOT IN (SELECT value FROM json_each(?1))";
+
+/// SQL true for videos in the JSON list of ids `?2`, of a media table aliased
+/// `m`.
+const UNANSWERED: &str = "m.id IN (SELECT value FROM json_each(?2))";
+
 /// SQL true for videos [`MediaRecord::partly_watched`] is true for, of a
 /// media table aliased `m`.
 fn partly_watched_sql() -> String {
@@ -47,7 +59,8 @@ fn partly_watched_sql() -> String {
 }
 
 /// SQL true for videos never played that carry nothing the user set, of a
-/// media table aliased `m`.
+/// media table aliased `m`. `keyframes` is what versions before 1.0 saved to
+/// change adjustments along a video: unused, but still the user's.
 pub(crate) const NOTHING_KEPT: &str = "(m.last_played IS NULL AND m.favorite = 0 AND m.rating = 0
     AND m.user_format IS NULL AND m.view_settings IS NULL
     AND COALESCE(json_array_length(m.keyframes, '$.frames'), 0) = 0
@@ -127,9 +140,10 @@ impl std::fmt::Debug for Library {
     }
 }
 
-/// Default database file: `$XDG_DATA_HOME/frameplayerx/library-<format>.sqlite3`.
+/// Default database file: `library-<format>.sqlite3` in the open profile's
+/// data folder ([`fp_core::dirs::own_data_dir`]).
 pub fn default_db_path() -> PathBuf {
-    db_path_in(&fp_core::dirs::data_dir())
+    db_path_in(&fp_core::dirs::own_data_dir())
 }
 
 /// The library in `dir`, one file for every version that can use its format
@@ -150,6 +164,31 @@ fn newer_format(dir: &Path) -> Option<i64> {
         })
         .filter(|&format| format > schema::FORMAT)
         .max()
+}
+
+/// The titles and locations ([`Library::names`]) in the library in `dir`,
+/// which stays as it is, in a newer format or an older one too; none
+/// without one.
+pub fn names_in(dir: &Path) -> Result<Vec<(String, String)>> {
+    let newer = newer_format(dir).map(|format| dir.join(format!("library-{format}.sqlite3")));
+    let Some(path) = newer
+        .into_iter()
+        .chain([db_path_in(dir)])
+        .chain(older_db_paths(dir))
+        .find(|p| p.exists())
+    else {
+        return Ok(Vec::new());
+    };
+    names(&Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?)
+}
+
+fn names(conn: &Connection) -> Result<Vec<(String, String)>> {
+    let mut stmt = conn.prepare("SELECT title, location FROM media")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Earlier versions' files in `dir`, newest first. Up to schema 8 each
@@ -200,6 +239,29 @@ fn prune_older(dir: &Path) {
     {
         for suffix in DB_FILES {
             let _ = std::fs::remove_file(with_suffix(&older, suffix));
+        }
+    }
+}
+
+/// A thumbnail the worker made ([`Library::made_thumbnails`]).
+pub(crate) struct MadeThumbnail {
+    pub id: MediaId,
+    pub path: PathBuf,
+    pub location: String,
+    pub size: Option<u64>,
+    pub mtime: Option<i64>,
+    pub kind: String,
+    pub stereo: String,
+}
+
+impl MadeThumbnail {
+    pub(crate) fn key(&self) -> crate::shared_thumbnails::ThumbnailKey<'_> {
+        crate::shared_thumbnails::ThumbnailKey {
+            location: &self.location,
+            size: self.size,
+            mtime: self.mtime,
+            kind: &self.kind,
+            stereo: &self.stereo,
         }
     }
 }
@@ -388,6 +450,10 @@ pub(crate) fn json_opt<T: serde::Serialize>(value: Option<&T>) -> Result<Option<
     value.map(json).transpose()
 }
 
+fn ids<'a>(ids: impl Iterator<Item = &'a MediaId>) -> Vec<i64> {
+    ids.map(|id| id.0).collect()
+}
+
 fn finite(value: f64, what: &str) -> Result<f64> {
     if value.is_finite() {
         Ok(value)
@@ -448,7 +514,7 @@ pub(crate) fn get_by_location_conn(
 
 /// Records for `ids`, in the order given; ids that do not exist are skipped.
 pub(crate) fn get_many(conn: &Connection, ids: &[MediaId]) -> Result<Vec<MediaRecord>> {
-    let mut by_id = std::collections::HashMap::with_capacity(ids.len());
+    let mut by_id = HashMap::with_capacity(ids.len());
     for chunk in ids.chunks(500) {
         let placeholders = vec!["?"; chunk.len()].join(",");
         let sql = format!("SELECT {MEDIA_COLUMNS} FROM media m WHERE m.id IN ({placeholders})");
@@ -586,7 +652,7 @@ pub(crate) fn upsert_conn(conn: &Connection, u: &MediaUpsert) -> Result<UpsertOu
             scripts,
             subtitles,
             u.thumbnail_url,
-            now(),
+            unix_now(),
             u.description,
         ])?;
         let id = MediaId(conn.last_insert_rowid());
@@ -798,7 +864,7 @@ impl Library {
     /// Opens the database at [`default_db_path`], made from an earlier
     /// version's file the first time.
     pub fn open_default() -> Result<Library> {
-        Library::open_in(&fp_core::dirs::data_dir())
+        Library::open_in(&fp_core::dirs::own_data_dir())
     }
 
     /// Opens the library in `dir`, made from an earlier version's file the
@@ -1193,11 +1259,7 @@ impl Library {
     /// Every video's title and location, hidden ones too: the names a
     /// crash report must not show.
     pub fn names(&self) -> Result<Vec<(String, String)>> {
-        self.with(|c| {
-            let mut stmt = c.prepare("SELECT title, location FROM media")?;
-            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            Ok(rows.collect::<rusqlite::Result<_>>()?)
-        })
+        self.with(|c| names(c))
     }
 
     /// Stores per-video picture corrections, or resets them with `None`.
@@ -1218,18 +1280,6 @@ impl Library {
         self.with(|c| {
             let n = c.execute(
                 "UPDATE media SET tracks = ?2 WHERE id = ?1",
-                params![id.0, value],
-            )?;
-            affected(n, id)
-        })
-    }
-
-    /// Stores keyframed settings for the video's timeline.
-    pub fn set_keyframes(&self, id: MediaId, keyframes: &Keyframes) -> Result<()> {
-        let value = json(keyframes)?;
-        self.with(|c| {
-            let n = c.execute(
-                "UPDATE media SET keyframes = ?2 WHERE id = ?1",
                 params![id.0, value],
             )?;
             affected(n, id)
@@ -1280,7 +1330,7 @@ impl Library {
     /// `last_played`. Report progress with [`Library::update_playback`].
     pub fn start_playback(&self, id: MediaId) -> Result<SessionId> {
         self.in_tx(|c| {
-            let t = now();
+            let t = unix_now();
             let n = c.execute(
                 "UPDATE media SET last_played = ?2 WHERE id = ?1",
                 params![id.0, t],
@@ -1324,7 +1374,7 @@ impl Library {
                 finished || duration.is_some_and(|d| d > 0.0 && position >= d * WATCHED_FRACTION);
             let counted_now = watched && !completed;
             let resume = if watched { 0.0 } else { position };
-            let t = now();
+            let t = unix_now();
             c.execute(
                 "UPDATE media SET resume_position = ?2, last_played = ?3,
                      play_count = play_count + ?4 WHERE id = ?1",
@@ -1408,7 +1458,7 @@ impl Library {
 
     /// Deletes the videos of `source_id` that were never played and carry
     /// nothing the user set (favourite, rating, tags, format, adjustments,
-    /// keyframes, bookmarks, playlists, downloaded subtitles, a download), for a library
+    /// bookmarks, playlists, downloaded subtitles, a download), for a library
     /// whose folder moved. Returns how many were deleted.
     pub fn forget_unwatched(&self, source_id: &str) -> Result<usize> {
         self.in_tx(|c| {
@@ -1460,6 +1510,25 @@ impl Library {
         })
     }
 
+    /// Deletes the videos of `source_id` no picture was made of, unless they
+    /// were played or carry something the user set, for a share that is no
+    /// library any more: the worker would go on reading them from it. Returns
+    /// how many were deleted.
+    pub fn forget_waiting(&self, source_id: &str) -> Result<usize> {
+        self.in_tx(|c| {
+            let n = c.execute(
+                &format!(
+                    "DELETE FROM media WHERE id IN (
+                         SELECT m.id FROM media m
+                         WHERE {NOTHING_KEPT} AND m.thumbnail IS NULL AND m.source_id = ?1)"
+                ),
+                [source_id],
+            )?;
+            prune_tags(c)?;
+            Ok(n)
+        })
+    }
+
     /// Leaves the videos of `source_id` without a source, for a library
     /// whose folder changed: its next scan takes back those still in it.
     /// Returns how many there were.
@@ -1476,22 +1545,90 @@ impl Library {
 
     /// Videos the metadata worker still has to probe: not missing, not
     /// failed, not on a card that is out, and not yet probed, or without any
-    /// picture when it makes `thumbnails`. Oldest first.
+    /// picture when it makes `thumbnails`. Those on the headset and its cards
+    /// first, as they are the quickest, then those already played, then the
+    /// oldest.
     pub fn pending_metadata(&self, limit: usize, thumbnails: bool) -> Result<Vec<MediaRecord>> {
-        let sql = format!("WHERE {} ORDER BY m.id LIMIT ?1", pending_sql(thumbnails));
-        self.with(|c| query_records(c, &sql, [limit_i64(limit)]))
+        self.pending_of(limit, thumbnails, &HashSet::new(), &HashMap::new())
+    }
+
+    /// [`Library::pending_metadata`] without the videos of `silent` sources,
+    /// and with those `unanswered` before at the end.
+    pub(crate) fn pending_of(
+        &self,
+        limit: usize,
+        thumbnails: bool,
+        silent: &HashSet<String>,
+        unanswered: &HashMap<MediaId, u32>,
+    ) -> Result<Vec<MediaRecord>> {
+        let sql = format!(
+            "WHERE {} AND {NOT_SILENT}
+             ORDER BY {UNANSWERED}, NOT {ON_THIS_DEVICE}, m.last_played IS NULL, m.id
+             LIMIT ?3",
+            pending_sql(thumbnails)
+        );
+        let params = params![
+            json(silent)?,
+            json(&ids(unanswered.keys()))?,
+            limit_i64(limit)
+        ];
+        self.with(|c| query_records(c, &sql, params))
     }
 
     /// Number of rows [`Library::pending_metadata`] would return without a
     /// limit.
     pub fn pending_metadata_count(&self, thumbnails: bool) -> Result<usize> {
+        self.pending_count_of(thumbnails, &HashSet::new())
+    }
+
+    /// Number of rows [`Library::pending_of`] would return without a limit.
+    pub(crate) fn pending_count_of(
+        &self,
+        thumbnails: bool,
+        silent: &HashSet<String>,
+    ) -> Result<usize> {
         let sql = format!(
-            "SELECT COUNT(*) FROM media m WHERE {}",
+            "SELECT COUNT(*) FROM media m WHERE {} AND {NOT_SILENT}",
             pending_sql(thumbnails)
         );
+        let silent = json(silent)?;
         self.with(|c| {
-            let n: i64 = c.query_row(&sql, [], |r| r.get(0))?;
+            let n: i64 = c.query_row(&sql, [silent], |r| r.get(0))?;
             Ok(n.max(0) as usize)
+        })
+    }
+
+    /// The thumbnails the worker made, with what each shows.
+    pub(crate) fn made_thumbnails(&self) -> Result<Vec<MadeThumbnail>> {
+        self.with(|c| {
+            Ok(c.prepare(
+                "SELECT id, thumbnail, location, size, mtime, projection_kind, stereo
+                 FROM media WHERE thumbnail IS NOT NULL AND thumbnail_url IS NULL",
+            )?
+            .query_map([], |r| {
+                Ok(MadeThumbnail {
+                    id: MediaId(r.get(0)?),
+                    path: PathBuf::from(r.get::<_, String>(1)?),
+                    location: r.get(2)?,
+                    size: r.get::<_, Option<i64>>(3)?.map(|s| s.max(0) as u64),
+                    mtime: r.get(4)?,
+                    kind: r.get(5)?,
+                    stereo: r.get(6)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    /// Video `id`'s thumbnail is now at `path`; with `None`, it is to be
+    /// made again.
+    pub(crate) fn set_thumbnail(&self, id: MediaId, path: Option<&Path>) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE media SET thumbnail = ?2 WHERE id = ?1",
+                params![id.0, path.map(Path::to_string_lossy)],
+            )?;
+            Ok(())
         })
     }
 
@@ -1510,16 +1647,28 @@ impl Library {
     }
 
     /// Partly watched videos whose frame at the resume position is still
-    /// to be made, most recently played first.
-    pub fn pending_resume_thumbnails(&self, limit: usize) -> Result<Vec<MediaRecord>> {
+    /// to be made, most recently played first, without those of `silent`
+    /// sources and with those `unanswered` before at the end.
+    pub(crate) fn pending_resume_thumbnails(
+        &self,
+        limit: usize,
+        silent: &HashSet<String>,
+        unanswered: &HashMap<MediaId, u32>,
+    ) -> Result<Vec<MediaRecord>> {
         let sql = format!(
             "WHERE m.missing = 0 AND {}
                AND (m.resume_thumbnail_at IS NULL OR m.resume_thumbnail_at <> m.resume_position){}
-             ORDER BY m.last_played DESC, m.id DESC LIMIT ?1",
+               AND {NOT_SILENT}
+             ORDER BY {UNANSWERED}, m.last_played DESC, m.id DESC LIMIT ?3",
             partly_watched_sql(),
             on_inserted_cards()
         );
-        self.with(|c| query_records(c, &sql, [limit_i64(limit)]))
+        let params = params![
+            json(silent)?,
+            json(&ids(unanswered.keys()))?,
+            limit_i64(limit)
+        ];
+        self.with(|c| query_records(c, &sql, params))
     }
 
     /// Stores the frame made for `rec` at its resume position; `None` when
@@ -1793,6 +1942,25 @@ mod tests {
     }
 
     #[test]
+    fn a_librarys_names_are_read_without_opening_it() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(names_in(dir.path()).unwrap().is_empty());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        let lib = Library::open(db_path_in(dir.path())).unwrap();
+        add(&lib, "/films/a.mp4");
+        // Both while it is open and after.
+        let open = names_in(dir.path()).unwrap();
+        drop(lib);
+        assert_eq!(open, names_in(dir.path()).unwrap());
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0].1, "/films/a.mp4");
+        // Nor is a newer format any trouble.
+        let newer = format!("library-{}.sqlite3", schema::FORMAT + 1);
+        std::fs::rename(db_path_in(dir.path()), dir.path().join(newer)).unwrap();
+        assert_eq!(open, names_in(dir.path()).unwrap());
+    }
+
+    #[test]
     fn a_library_in_a_newer_format_is_left_alone() {
         let dir = tempfile::tempdir().unwrap();
         let file = |name: &str| dir.path().join(name);
@@ -1917,7 +2085,6 @@ mod tests {
         assert_eq!(r.detected.format.projection, Projection::EQUIRECT_180);
         assert_eq!(r.effective_format(), r.detected);
         assert!(r.tags.is_empty());
-        assert_eq!(r.keyframes, Keyframes::default());
         assert!(!r.probed);
         assert_eq!(lib.get_by_location("/v/Scene_180_LR.mp4").unwrap(), Some(r));
         assert_eq!(lib.get_by_location("/nope").unwrap(), None);
@@ -1957,9 +2124,6 @@ mod tests {
             ..Default::default()
         };
         lib.set_view_settings(id, Some(&vs)).unwrap();
-        let mut kf = Keyframes::default();
-        kf.insert(5.0, vs);
-        lib.set_keyframes(id, &kf).unwrap();
         lib.add_marker(id, 12.0, "good bit").unwrap();
         lib.set_resume_position(id, 33.0).unwrap();
         let tracks = PickedTracks {
@@ -1988,7 +2152,6 @@ mod tests {
         assert_eq!(r.effective_format().evidence, Evidence::User);
         assert_eq!(r.effective_format().format, user);
         assert_eq!(r.view_settings, Some(vs));
-        assert_eq!(r.keyframes, kf);
         assert_eq!(r.resume_position, 33.0);
         assert_eq!(r.tracks, tracks);
         assert_eq!(lib.markers(id).unwrap().len(), 1);
@@ -2666,5 +2829,60 @@ mod tests {
             h.join().unwrap();
         }
         assert_eq!(lib.sources().unwrap(), vec![("local".to_string(), 100)]);
+    }
+
+    #[test]
+    fn a_share_that_is_no_library_any_more_lets_go_of_what_waits_for_a_picture() {
+        let lib = lib();
+        let add =
+            |name: &str, source: &str| lib.upsert(&MediaUpsert::new(name, source)).unwrap().id;
+        let [waiting, pictured, favorite, elsewhere] = [
+            ("nas/waiting.mp4", "nas"),
+            ("nas/pictured.mp4", "nas"),
+            ("nas/favorite.mp4", "nas"),
+            ("pc/waiting.mp4", "pc"),
+        ]
+        .map(|(name, source)| add(name, source));
+        lib.set_favorite(favorite, true).unwrap();
+        let picture = StoredProbe {
+            duration: None,
+            width: None,
+            height: None,
+            video_codec: None,
+            detected: detect_name("pictured.mp4"),
+            thumbnail: Some("/cache/1.jpg".into()),
+            error: None,
+        };
+        let record = lib.get(pictured).unwrap().unwrap();
+        assert!(lib.store_probe(&record, &picture).unwrap());
+        assert_eq!(lib.forget_waiting("nas").unwrap(), 1);
+        let left =
+            [waiting, pictured, favorite, elsewhere].map(|id| lib.get(id).unwrap().is_some());
+        assert_eq!(left, [false, true, true, true]);
+    }
+
+    #[test]
+    fn the_headsets_videos_are_probed_before_a_servers() {
+        let lib = lib();
+        for (location, source) in [
+            ("source://source/nas/smb/a%2Emp4", "nas"),
+            ("source://source/nas/smb/b%2Emp4", "nas"),
+            ("/home/deck/c.mp4", "local"),
+            ("D:/Videos/d.mp4", "local"),
+        ] {
+            lib.upsert(&MediaUpsert::new(location, source)).unwrap();
+        }
+        let played = lib
+            .get_by_location("source://source/nas/smb/b%2Emp4")
+            .unwrap()
+            .unwrap();
+        lib.start_playback(played.id).unwrap();
+        let names: Vec<String> = lib
+            .pending_metadata(10, true)
+            .unwrap()
+            .iter()
+            .map(|r| r.file_name().into_owned())
+            .collect();
+        assert_eq!(names, ["c.mp4", "d.mp4", "b.mp4", "a.mp4"]);
     }
 }

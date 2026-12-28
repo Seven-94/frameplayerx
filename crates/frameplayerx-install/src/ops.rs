@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use fp_updater::install::{BINARY_NAME, LAUNCHER_NAME, STEAM_ASSETS_DIR, VERSION_FILE};
+use fp_updater::install::{HEADSET_BINARY_NAME, LAUNCHER_NAME, STEAM_ASSETS_DIR, VERSION_FILE};
 use fp_updater::{ArchiveInfo, Channel, Updater, Version, hash_file, inspect_zip, select_update};
 
 use crate::device::{DEVKIT_SHORTCUT_TOOL, DeviceInfo, probe, resolve_install_dir};
@@ -209,7 +209,7 @@ echo "installed=$ver"
         dir = sh_quote(&p.dir),
         sha = sh_quote(&p.sha256),
         ver = sh_quote(&p.version),
-        bin = BINARY_NAME,
+        bin = HEADSET_BINARY_NAME,
         launcher = LAUNCHER_NAME,
         version_file = VERSION_FILE,
     )
@@ -229,7 +229,7 @@ pub fn shortcut_spec(dir: &str, app_name: &str, info: &ArchiveInfo) -> ShortcutS
     let program = if info.has_launcher {
         LAUNCHER_NAME
     } else {
-        BINARY_NAME
+        HEADSET_BINARY_NAME
     };
     let icon_rel = format!("{STEAM_ASSETS_DIR}/{ICON_FILE}");
     let icon = if info.steam_assets.contains(&icon_rel) {
@@ -597,7 +597,7 @@ pub fn uninstall(
         launch_options: String::new(),
     };
     let bin_spec = ShortcutSpec {
-        exe: format!("{dir}/{BINARY_NAME}"),
+        exe: format!("{dir}/{HEADSET_BINARY_NAME}"),
         ..spec.clone()
     };
     let tmp = temp_dir()?;
@@ -706,7 +706,7 @@ pub fn status(remote: &mut dyn Remote, device: &DeviceInfo, dir: &str) -> Result
     let mut shortcut_users = Vec::new();
     for user in &device.steam_users_with_shortcuts {
         let doc = read_shortcuts(remote, device, user, tmp.path())?;
-        let found = [LAUNCHER_NAME, BINARY_NAME].iter().any(|program| {
+        let found = [LAUNCHER_NAME, HEADSET_BINARY_NAME].iter().any(|program| {
             let spec = ShortcutSpec {
                 app_name: String::new(),
                 exe: format!("{dir}/{program}"),

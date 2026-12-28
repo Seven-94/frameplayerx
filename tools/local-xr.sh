@@ -139,7 +139,7 @@ run_player() {
   start_monado "$@"
   size_window
   echo "== FramePlayerX"
-  XR_RUNTIME_JSON="$runtime_json" \
+  FRAMEPLAYERX_HEADSET=1 XR_RUNTIME_JSON="$runtime_json" \
   LD_LIBRARY_PATH="$ffmpeg_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
     "$(binary)" "${player_args[@]}"
 }

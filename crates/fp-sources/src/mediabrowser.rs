@@ -20,7 +20,7 @@ use crate::sidecar::Sidecars;
 use crate::sign_in::SignIn;
 use crate::transcode::{self, Streamed, TranscodeTarget};
 use crate::urlutil::{encode_form_value, redact};
-use crate::watch::{PlaybackTrack, WatchEvent, WatchKind, WatchSession};
+use crate::watch::{PlaybackTrack, TrackChoice, WatchEvent, WatchKind, WatchSession};
 use crate::{Source, Trickplay};
 use fp_core::format::{Projection, StereoLayout, VideoFormat, detect_from_name};
 use fp_core::source::{ByteSource, Entry, EntryKind, Segment, SegmentKind};
@@ -48,34 +48,33 @@ const CLIENT_NAME: &str = "FramePlayerX";
 /// Device name reported in the MediaBrowser authorization header.
 const DEVICE_NAME: &str = "SteamFrame";
 
-static DEVICE_ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+static DEVICE_ID: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
 
-/// Sets the id this installation gives servers, before the first request.
-/// Jellyfin and Emby sign a user's sessions on a device out when the same
-/// device id signs in again, so two installations must not share one.
+/// Sets the id this installation, or the profile open in it, gives servers,
+/// before its sources make their first request. Jellyfin and Emby sign a
+/// user's sessions on a device out when the same device id signs in again,
+/// so two installations, or two profiles, must not share one.
 pub fn set_device_id(id: String) {
-    if DEVICE_ID.set(id).is_err() {
-        log::warn!("the device id was set after the first request");
-    }
+    *fp_core::sync::write(&DEVICE_ID) = Some(id);
 }
 
 /// The id from [`set_device_id`]; else one from the host name.
-fn device_id() -> &'static str {
-    DEVICE_ID.get_or_init(|| {
-        use std::collections::hash_map::DefaultHasher;
-        use std::hash::{Hash, Hasher};
-        let host = std::env::var("HOSTNAME")
-            .or_else(|_| std::env::var("COMPUTERNAME"))
-            .unwrap_or_else(|_| "frameplayerx-client".to_string());
-        let mut hasher = DefaultHasher::new();
-        host.hash(&mut hasher);
-        format!("frameplayerx-{:016x}", hasher.finish())
-    })
+fn device_id() -> String {
+    if let Some(id) = fp_core::sync::read(&DEVICE_ID).as_ref() {
+        return id.clone();
+    }
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let host = std::env::var("HOSTNAME")
+        .or_else(|_| std::env::var("COMPUTERNAME"))
+        .unwrap_or_else(|_| "frameplayerx-client".to_string());
+    let mut hasher = DefaultHasher::new();
+    host.hash(&mut hasher);
+    format!("frameplayerx-{:016x}", hasher.finish())
 }
 
 /// Builds the `MediaBrowser` authorization header value.
-pub(crate) fn mediabrowser_header(token: Option<&str>) -> String {
-    let dev_id = device_id();
+pub(crate) fn mediabrowser_header(dev_id: &str, token: Option<&str>) -> String {
     let version = env!("CARGO_PKG_VERSION");
     match token {
         Some(tok) => format!(
@@ -332,6 +331,7 @@ pub(crate) fn transcode_url(
     channels: u32,
     subtitles: Option<Embedded>,
     session: &str,
+    device: &str,
     token: &str,
 ) -> String {
     let container = if subtitles.is_some() { "mkv" } else { "ts" };
@@ -351,7 +351,7 @@ pub(crate) fn transcode_url(
          &AllowVideoStreamCopy=false&AllowAudioStreamCopy=false&StartTimeTicks={}",
         encode_form_value(item),
         encode_form_value(source),
-        encode_form_value(device_id()),
+        encode_form_value(device),
         seconds_to_ticks(start.max(0.0)),
     );
     if let Some(audio) = audio {
@@ -725,6 +725,8 @@ const FOLDERS_LIBRARY: &str = "folders";
 /// A Jellyfin or Emby media server browsed via the MediaBrowser REST API.
 pub struct MediaBrowserSource {
     id: String,
+    /// The device id of the profile it was made for, which it may outlive.
+    device: String,
     name: String,
     base_url: String,
     credentials: Option<Credentials>,
@@ -851,8 +853,9 @@ impl MediaBrowserSource {
                 "expected an http:// or https:// MediaBrowser URL",
             ));
         }
+        let device = device_id();
         let auth = if let (Some(token), Some(uid)) = (&config.access_token, &config.user_id) {
-            let authed_header = mediabrowser_header(Some(token));
+            let authed_header = mediabrowser_header(&device, Some(token));
             let opts = HttpOptions {
                 insecure_tls: config.insecure_tls,
                 cache: crate::cache::CacheOptions::for_downloads(config.parallel_downloads),
@@ -870,6 +873,7 @@ impl MediaBrowserSource {
         };
         Ok(MediaBrowserSource {
             id: config.id.clone(),
+            device,
             name: config.name.clone(),
             base_url,
             credentials: config.credentials.clone(),
@@ -974,7 +978,7 @@ impl MediaBrowserSource {
         let (client, _) = self.client()?;
         let session = crate::watch::session_id();
         if let Some(before) = lock(&self.encoding).replace(session.clone()) {
-            Self::stop_encoding(&client, &self.base_url, &before);
+            Self::stop_encoding(&client, &self.base_url, &self.device, &before);
         }
         let token = self.auth_credentials().map(|(t, _)| t).unwrap_or_default();
         let url = transcode_url(
@@ -989,6 +993,7 @@ impl MediaBrowserSource {
                 .as_ref()
                 .map(|(number, codec)| (*number, codec.as_str())),
             &session,
+            &self.device,
             &token,
         );
         log::info!(
@@ -998,6 +1003,7 @@ impl MediaBrowserSource {
         );
         let body = client.get_stream(&url)?;
         let (base, encoding) = (self.base_url.clone(), self.encoding.clone());
+        let device = self.device.clone();
         let stop = move || {
             {
                 let mut playing = lock(&encoding);
@@ -1005,16 +1011,16 @@ impl MediaBrowserSource {
                     *playing = None;
                 }
             }
-            Self::stop_encoding(&client, &base, &session);
+            Self::stop_encoding(&client, &base, &device, &session);
         };
         Ok(Streamed::wrap(body, redact(&url), Some(Box::new(stop))))
     }
 
     /// Tells the server to stop the encode of play session `session`.
-    fn stop_encoding(client: &HttpClient, base: &str, session: &str) {
+    fn stop_encoding(client: &HttpClient, base: &str, device: &str, session: &str) {
         let url = format!(
             "{base}/Videos/ActiveEncodings?DeviceId={}&PlaySessionId={session}",
-            encode_form_value(device_id())
+            encode_form_value(device)
         );
         match client.request("DELETE", &url, &[], None, 64 << 10) {
             Ok(r) if r.status < 300 || r.status == 404 => {}
@@ -1059,7 +1065,7 @@ impl MediaBrowserSource {
         };
         let unauthed_client = HttpClient::new(opts.clone(), None);
         let auth_url = format!("{}/Users/AuthenticateByName", self.base_url);
-        let auth_header = mediabrowser_header(None);
+        let auth_header = mediabrowser_header(&self.device, None);
         let body = serde_json::to_vec(&serde_json::json!({
             "Username": creds.username,
             "Pw": creds.password,
@@ -1108,7 +1114,7 @@ impl MediaBrowserSource {
             .and_then(|info| text(&info, "ProductName"))
             .unwrap_or_else(|| "MediaBrowser Server".to_string());
 
-        let authed_header = mediabrowser_header(Some(&access_token));
+        let authed_header = mediabrowser_header(&self.device, Some(&access_token));
         let authed_client = HttpClient::new_with_header(opts, &authed_header, &self.base_url);
 
         let mut auth = lock(&self.auth);
@@ -1259,7 +1265,7 @@ impl MediaBrowserSource {
         };
         let client = HttpClient::new(opts, None);
         let url = format!("{}/QuickConnect/Initiate", self.base_url);
-        let auth_header = mediabrowser_header(None);
+        let auth_header = mediabrowser_header(&self.device, None);
         let reply = client.request(
             "POST",
             &url,
@@ -1298,7 +1304,7 @@ impl MediaBrowserSource {
             "{}/QuickConnect/Connect?secret={encoded_secret}",
             self.base_url
         );
-        let auth_header = mediabrowser_header(None);
+        let auth_header = mediabrowser_header(&self.device, None);
         let reply = client.request(
             "GET",
             &url,
@@ -1322,7 +1328,7 @@ impl MediaBrowserSource {
             let uid = if let Some(uid) = user_id_opt {
                 uid
             } else {
-                let authed_header = mediabrowser_header(Some(&token));
+                let authed_header = mediabrowser_header(&self.device, Some(&token));
                 let authed_client =
                     HttpClient::new_with_header(opts.clone(), &authed_header, &self.base_url);
                 let me_url = format!("{}/Users/Me", self.base_url);
@@ -1369,7 +1375,7 @@ impl MediaBrowserSource {
             parse_auth_response(&auth_v, &qc_auth_url)?
         };
 
-        let authed_header = mediabrowser_header(Some(&token));
+        let authed_header = mediabrowser_header(&self.device, Some(&token));
         let authed_client = HttpClient::new_with_header(opts, &authed_header, &self.base_url);
 
         let info_url = format!("{}/System/Info/Public", self.base_url);
@@ -1417,6 +1423,19 @@ impl MediaBrowserSource {
 impl Source for MediaBrowserSource {
     fn id(&self) -> &str {
         &self.id
+    }
+
+    fn account_picture(&self) -> Result<Option<Vec<u8>>> {
+        let (_, user) = self.client()?;
+        let path = format!(
+            "/Users/{}/Images/Primary?maxWidth=320",
+            encode_form_value(&user)
+        );
+        match self.api_request("GET", &path, None) {
+            Ok(reply) => Ok(Some(reply.body)),
+            Err(Error::NotFound(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     fn name(&self) -> &str {
@@ -1683,6 +1702,14 @@ impl Source for MediaBrowserSource {
         Ok(original.filter(|file| size.is_none_or(|size| file.size() == Some(size))))
     }
 
+    fn open_to_recognize(
+        &self,
+        video: &Entry,
+        deadline: Instant,
+    ) -> Result<Option<Arc<dyn ByteSource>>> {
+        self.open_original(video, deadline)
+    }
+
     fn picture_request(&self, location: &str) -> Option<(HttpClient, String)> {
         let reference = crate::location::decode(location)?;
         if reference.source_id != self.id || reference.kind != "mb-asset" {
@@ -1832,8 +1859,8 @@ impl Source for MediaBrowserSource {
         self.transcode(location, id, start, Some(session))
     }
 
-    fn as_media_browser(&self) -> Option<&MediaBrowserSource> {
-        Some(self)
+    fn track_choice(&self) -> TrackChoice {
+        TrackChoice::FileStreams
     }
 
     fn as_catalog(&self) -> Option<&dyn crate::Catalog> {
@@ -2183,7 +2210,7 @@ mod tests {
         };
         let deadline = Instant::now() + Duration::from_secs(2);
         let file = source
-            .open_original(&entry("a"), deadline)
+            .open_to_recognize(&entry("a"), deadline)
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -2195,19 +2222,19 @@ mod tests {
         );
         assert!(
             source
-                .open_original(&entry("b"), deadline)
+                .open_to_recognize(&entry("b"), deadline)
                 .unwrap()
                 .is_none()
         );
         assert!(
             source
-                .open_original(&entry("live"), deadline)
+                .open_to_recognize(&entry("live"), deadline)
                 .unwrap()
                 .is_none()
         );
         assert!(
             source
-                .open_original(&entry("missing"), deadline)
+                .open_to_recognize(&entry("missing"), deadline)
                 .unwrap()
                 .is_none()
         );
@@ -2325,14 +2352,14 @@ mod tests {
 
     #[test]
     fn test_mediabrowser_header() {
-        let unauthed = mediabrowser_header(None);
+        let unauthed = mediabrowser_header("dev", None);
         assert!(unauthed.starts_with(
             "MediaBrowser Client=\"FramePlayerX\", Device=\"SteamFrame\", DeviceId=\""
         ));
         assert!(unauthed.contains(&format!("Version=\"{}\"", env!("CARGO_PKG_VERSION"))));
         assert!(!unauthed.contains("Token="));
 
-        let authed = mediabrowser_header(Some("test_access_token"));
+        let authed = mediabrowser_header("dev", Some("test_access_token"));
         assert!(authed.starts_with(
             "MediaBrowser Client=\"FramePlayerX\", Device=\"SteamFrame\", DeviceId=\""
         ));
@@ -2862,6 +2889,7 @@ mod tests {
             6,
             None,
             "p1",
+            "dev",
             "tok",
         );
         assert!(url.starts_with("http://jf:8096/Videos/item%201/stream.ts?MediaSourceId=ms8k&"));
@@ -2889,6 +2917,7 @@ mod tests {
             8,
             Some(("8", "pgssub")),
             "p1",
+            "dev",
             "",
         );
         assert!(

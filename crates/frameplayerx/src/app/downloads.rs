@@ -2,8 +2,22 @@
 //! them, and saying how they went.
 
 use super::*;
+use crate::ui::DownloadAction;
+use crate::wording::display_title;
 
 impl App {
+    pub(super) fn download_action(&mut self, a: DownloadAction) {
+        match a {
+            DownloadAction::Check {
+                source_id,
+                location,
+            } => self.check_download(source_id, location),
+            DownloadAction::Start { req, title } => self.start_download(*req, title),
+            DownloadAction::Remove(id) => self.remove_download(id),
+            DownloadAction::Retry(id) => self.retry_download(id),
+        }
+    }
+
     pub(super) fn check_download(&mut self, source_id: String, location: String) {
         let opener = self.services.opener.clone();
         self.jobs.spawn("download-check", move || {
@@ -28,7 +42,7 @@ impl App {
         let library = self.services.library.clone();
         let opener = self.services.opener.clone();
         let downloads = self.services.downloads.clone();
-        let root = crate::downloads::root_location(self.settings.download_to.as_ref());
+        let root = crate::services::downloads::root_location(self.settings.download_to.as_ref());
         self.jobs.spawn("download", move || {
             let location = req.location.clone();
             let result = add_download(&library, &opener, &root, req);
@@ -49,8 +63,8 @@ impl App {
         title: String,
         result: Result<(), String>,
     ) {
-        self.ui.download_asked.remove(&location);
-        let title = ui::widgets::display_title(&title);
+        self.ui.downloads.asked.remove(&location);
+        let title = display_title(&title);
         match result {
             Ok(()) => self
                 .ui
@@ -69,9 +83,11 @@ impl App {
         self.jobs
             .spawn("download-remove", move || match downloads.remove(id) {
                 Ok(()) => Job::Done,
-                Err(e) => Job::Toast(tr!("download-remove-failed", error = e)),
+                Err(e) => Job::Toast(tr!(
+                    "download-remove-failed",
+                    error = crate::errors::library(&e)
+                )),
             });
-        self.ui.download_armed = None;
     }
 
     pub(super) fn retry_download(&mut self, id: fp_library::MediaId) {
@@ -89,14 +105,11 @@ impl App {
             .set_streaming(self.playback.as_ref().is_some_and(|p| p.streams));
         for event in self.services.downloads.take_events() {
             let (id, text) = match event {
-                crate::downloads::Event::Finished { media_id, title } => (
+                crate::services::downloads::Event::Finished { media_id, title } => (
                     media_id,
-                    tr!(
-                        "toast-downloaded",
-                        title = ui::widgets::display_title(&title)
-                    ),
+                    tr!("toast-downloaded", title = display_title(&title)),
                 ),
-                crate::downloads::Event::Failed {
+                crate::services::downloads::Event::Failed {
                     media_id,
                     title,
                     error,
@@ -104,7 +117,7 @@ impl App {
                     media_id,
                     tr!(
                         "toast-download-failed",
-                        title = ui::widgets::display_title(&title),
+                        title = display_title(&title),
                         error = error
                     ),
                 ),
@@ -143,7 +156,7 @@ fn add_download(
     let source = opener
         .source(&source_id)
         .ok_or_else(|| tr!("source-not-available").to_string())?;
-    if crate::downloads::path_of(root).is_none() {
+    if crate::services::downloads::path_of(root).is_none() {
         return Err(tr!("open-not-inserted").to_string());
     }
     let entry = req.entry.clone().unwrap_or_else(|| {
@@ -154,35 +167,37 @@ fn add_download(
         )
     });
     // As playing it would: its details name it the way its library row does.
-    let entry = source.details(&entry).map_err(|e| ui::errors::source(&e))?;
+    let entry = source
+        .details(&entry)
+        .map_err(|e| crate::errors::source(&e))?;
     if !source
         .ask_download_allowed(&entry.location)
-        .map_err(|e| ui::errors::source(&e))?
+        .map_err(|e| crate::errors::source(&e))?
     {
         return Err(tr!("download-not-allowed").to_string());
     }
     let record = match library
         .get_by_location(&entry.location)
-        .map_err(|e| e.to_string())?
+        .map_err(|e| crate::errors::library(&e))?
     {
         Some(r) => r,
         None => {
             library
                 .upsert_entry(&source_id, &entry)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| crate::errors::library(&e))?;
             library
                 .get_by_location(&entry.location)
-                .map_err(|e| e.to_string())?
+                .map_err(|e| crate::errors::library(&e))?
                 .ok_or_else(|| tr!("source-not-available").to_string())?
         }
     };
     library
         .add_download(
             record.id,
-            &crate::downloads::new_folder(root),
+            &crate::services::downloads::new_folder(root),
             "",
             entry.size,
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| crate::errors::library(&e))?;
     Ok(())
 }

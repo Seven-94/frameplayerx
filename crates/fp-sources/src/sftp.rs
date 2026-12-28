@@ -147,8 +147,8 @@ impl SftpAddress {
 /// Private key files on the headset, for choosing one: in `~/.ssh` and
 /// `~/Downloads`, by their first line.
 pub fn key_files() -> Vec<PathBuf> {
-    std::env::var_os("HOME")
-        .map(|h| key_files_in(Path::new(&h)))
+    fp_core::dirs::home()
+        .map(|h| key_files_in(&h))
         .unwrap_or_default()
 }
 
@@ -1204,6 +1204,7 @@ mod tests {
             key_passphrase: String::new(),
             host_key: None,
             parallel_downloads: true,
+            library: false,
         })
         .unwrap();
         // All of it, so neither the user nor the password is in it.
@@ -1476,6 +1477,20 @@ mod server_tests {
         }
     }
 
+    /// `path` as a server names it: OpenSSH on Windows has `/C:/Videos` too.
+    fn shown(path: &Path) -> String {
+        let path = fp_core::local::location(path).unwrap();
+        format!("/{}", path.trim_start_matches('/'))
+    }
+
+    /// The file [`shown`] as `path`.
+    fn real(path: &str) -> &str {
+        match path.strip_prefix('/') {
+            Some(drive) if cfg!(windows) => drive,
+            _ => path,
+        }
+    }
+
     impl Fs {
         fn add(&mut self, open: Open) -> String {
             self.next += 1;
@@ -1504,17 +1519,17 @@ mod server_tests {
             let path = if path == "." {
                 self.home.clone()
             } else {
-                std::fs::canonicalize(&path).map_err(status)?
+                std::fs::canonicalize(real(&path)).map_err(status)?
             };
             Ok(Name {
                 id,
-                files: vec![File::dummy(path.to_string_lossy())],
+                files: vec![File::dummy(shown(&path))],
             })
         }
 
         async fn opendir(&mut self, id: u32, path: String) -> Result<Handle, Self::Error> {
             let mut files = Vec::new();
-            for e in std::fs::read_dir(&path).map_err(status)? {
+            for e in std::fs::read_dir(real(&path)).map_err(status)? {
                 let e = e.map_err(status)?;
                 let meta = std::fs::symlink_metadata(e.path()).map_err(status)?;
                 files.push(File::new(e.file_name().to_string_lossy(), (&meta).into()));
@@ -1542,7 +1557,7 @@ mod server_tests {
             _flags: OpenFlags,
             _attrs: FileAttributes,
         ) -> Result<Handle, Self::Error> {
-            let file = std::fs::File::open(&filename).map_err(status)?;
+            let file = std::fs::File::open(real(&filename)).map_err(status)?;
             Ok(Handle {
                 id,
                 handle: self.add(Open::File(file)),
@@ -1582,7 +1597,7 @@ mod server_tests {
         }
 
         async fn stat(&mut self, id: u32, path: String) -> Result<Attrs, Self::Error> {
-            let meta = std::fs::metadata(&path).map_err(status)?;
+            let meta = std::fs::metadata(real(&path)).map_err(status)?;
             Ok(Attrs {
                 id,
                 attrs: (&meta).into(),
@@ -1595,7 +1610,7 @@ mod server_tests {
         }
 
         async fn remove(&mut self, id: u32, filename: String) -> Result<Status, Self::Error> {
-            std::fs::remove_file(&filename).map_err(status)?;
+            std::fs::remove_file(real(&filename)).map_err(status)?;
             Ok(ok(id))
         }
     }
@@ -1660,6 +1675,7 @@ mod server_tests {
             key_passphrase: String::new(),
             host_key: None,
             parallel_downloads: true,
+            library: false,
         }
     }
 
@@ -1671,6 +1687,10 @@ mod server_tests {
             ..config(server, "", "viewer", &new_password())
         }
     }
+
+    /// What a listing of [`home`] has: making links on Windows takes rights a
+    /// test may not have.
+    const LISTED: usize = if cfg!(unix) { 4 } else { 3 };
 
     /// A home folder with a video, its subtitles, a folder, a link to it, a
     /// broken link and a hidden file; the video's bytes.
@@ -1688,8 +1708,12 @@ mod server_tests {
         std::fs::write(dir.path().join(".hidden.mp4"), b"x").unwrap();
         std::fs::create_dir(dir.path().join("Shows")).unwrap();
         std::fs::write(dir.path().join("Shows").join("Episode.mkv"), b"episode").unwrap();
-        std::os::unix::fs::symlink(dir.path().join("Shows"), dir.path().join("Linked")).unwrap();
-        std::os::unix::fs::symlink(dir.path().join("gone"), dir.path().join("Broken")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(dir.path().join("Shows"), dir.path().join("Linked")).unwrap();
+            symlink(dir.path().join("gone"), dir.path().join("Broken")).unwrap();
+        }
         (dir, video)
     }
 
@@ -1756,15 +1780,13 @@ mod server_tests {
         let entries = source.list(None).unwrap();
         let names: Vec<(&str, fp_core::EntryKind)> =
             entries.iter().map(|e| (e.name.as_str(), e.kind)).collect();
-        assert_eq!(
-            names,
-            [
-                ("Linked", fp_core::EntryKind::Directory),
-                ("Shows", fp_core::EntryKind::Directory),
-                ("Clip_180_LR.mp4", fp_core::EntryKind::Video),
-                ("Clip_180_LR.srt", fp_core::EntryKind::Other),
-            ]
-        );
+        let all = [
+            ("Linked", fp_core::EntryKind::Directory),
+            ("Shows", fp_core::EntryKind::Directory),
+            ("Clip_180_LR.mp4", fp_core::EntryKind::Video),
+            ("Clip_180_LR.srt", fp_core::EntryKind::Other),
+        ];
+        assert_eq!(names, all[all.len() - LISTED..]);
         let clip = entries
             .iter()
             .find(|e| e.name == "Clip_180_LR.mp4")
@@ -1780,8 +1802,9 @@ mod server_tests {
             assert_eq!(&buf[..n], &video[at as usize..end], "at {at}");
         }
 
-        let linked = entries.iter().find(|e| e.name == "Linked").unwrap();
         let shows = entries.iter().find(|e| e.name == "Shows").unwrap();
+        let linked = entries.iter().find(|e| e.name == "Linked");
+        let linked = linked.unwrap_or(shows);
         // A walk through subfolders visits the folder once, not again
         // through the link.
         assert_eq!(
@@ -1808,7 +1831,7 @@ mod server_tests {
 
         // Trusted from then on.
         let again = SftpSource::new(&saved).unwrap();
-        assert_eq!(again.list(None).unwrap().len(), 4);
+        assert_eq!(again.list(None).unwrap().len(), LISTED);
     }
 
     #[test]
@@ -1833,7 +1856,7 @@ mod server_tests {
 
         cfg.host_key = Some(key);
         let source = SftpSource::new(&cfg).unwrap();
-        assert_eq!(source.list(None).unwrap().len(), 4);
+        assert_eq!(source.list(None).unwrap().len(), LISTED);
     }
 
     #[test]
@@ -1937,7 +1960,12 @@ mod server_tests {
         for file in [openssh, putty] {
             assert_eq!(key_is_locked(&file), Some(false), "{}", file.display());
             let source = SftpSource::new(&key_config(&server, &file)).unwrap();
-            assert_eq!(source.list(None).unwrap().len(), 4, "{}", file.display());
+            assert_eq!(
+                source.list(None).unwrap().len(),
+                LISTED,
+                "{}",
+                file.display()
+            );
         }
         // A key the server doesn't know, and no password: refused.
         let other = keys.path().join("other");
@@ -1985,7 +2013,7 @@ mod server_tests {
             cfg.key_passphrase = given;
             let listed = SftpSource::new(&cfg).unwrap().list(None);
             if works {
-                assert_eq!(listed.unwrap().len(), 4);
+                assert_eq!(listed.unwrap().len(), LISTED);
             } else {
                 assert!(matches!(listed, Err(Error::KeyPassphrase(_))), "{listed:?}");
             }
@@ -1998,7 +2026,7 @@ mod server_tests {
         let password = new_password();
         let server = serve(dir.path(), accepts(&password, None));
         let real = std::fs::canonicalize(dir.path().join("Shows")).unwrap();
-        for path in ["~/Shows".to_string(), real.to_string_lossy().into_owned()] {
+        for path in ["~/Shows".to_string(), shown(&real)] {
             let source = SftpSource::new(&config(&server, &path, "viewer", &password)).unwrap();
             let entries = source.list(None).unwrap();
             assert_eq!(entries.len(), 1, "{path}");

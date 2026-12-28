@@ -51,7 +51,6 @@ pub fn init(verbose: bool) {
     let path = log_path();
     let _ = std::fs::rename(&path, path.with_extension("log.old"));
     let file = std::fs::File::create(&path).ok();
-    #[cfg(unix)]
     if let Some(f) = &file {
         fatal::watch(f);
     }
@@ -159,5 +158,51 @@ mod fatal {
                 }
             }
         }
+    }
+}
+
+/// Notes a crash in native code in the log before the process dies.
+#[cfg(windows)]
+mod fatal {
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::atomic::{AtomicIsize, Ordering};
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::Storage::FileSystem::WriteFile;
+    use windows_sys::Win32::System::Diagnostics::Debug::{
+        EXCEPTION_CONTINUE_SEARCH, EXCEPTION_POINTERS, SetUnhandledExceptionFilter,
+    };
+
+    static LOG: AtomicIsize = AtomicIsize::new(0);
+
+    pub fn watch(log: &std::fs::File) {
+        LOG.store(log.as_raw_handle() as isize, Ordering::Relaxed);
+        // SAFETY: the filter allocates nothing and locks nothing.
+        unsafe { SetUnhandledExceptionFilter(Some(on_fatal)) };
+    }
+
+    unsafe extern "system" fn on_fatal(info: *const EXCEPTION_POINTERS) -> i32 {
+        // SAFETY: Windows passes the exception, or null.
+        let code = unsafe {
+            info.as_ref()
+                .and_then(|i| i.ExceptionRecord.as_ref())
+                .map_or(0, |r| r.ExceptionCode)
+        } as u32;
+        let mut line = *b"          [FATAL] crashed with exception 00000000\n";
+        let digits = line.len() - 9;
+        for (i, d) in line[digits..digits + 8].iter_mut().enumerate() {
+            *d = b"0123456789abcdef"[(code >> (28 - 4 * i) & 0xf) as usize];
+        }
+        let mut written = 0;
+        // SAFETY: the log stays open for good, and `line` outlives the call.
+        unsafe {
+            WriteFile(
+                LOG.load(Ordering::Relaxed) as HANDLE,
+                line.as_ptr(),
+                line.len() as u32,
+                &mut written,
+                std::ptr::null_mut(),
+            );
+        }
+        EXCEPTION_CONTINUE_SEARCH
     }
 }

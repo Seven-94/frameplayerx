@@ -23,13 +23,15 @@ using the app, see the [user guide](USER-GUIDE.md).
 ### Requirements
 
 - **Linux** (Ubuntu or Debian), or **Windows with Ubuntu under WSL2**. The
-  workspace doesn't build on Windows itself.
+  [PC version](#the-pc-version) is built on Windows itself.
 - **Rust** through rustup, which installs the version in `rust-toolchain.toml`
   with clippy, rustfmt and the ARM64 target.
 - **The tools in `tools/requirements.txt`**, from a virtualenv (the file says
   how): zig and cargo-zigbuild for builds for the Frame, meson for dav1d and
   libass, and git-cliff for releases.
 - **For FFmpeg and libass**: ninja, nasm, pkg-config and a C++ compiler.
+- **For the depth model of Show in 3D**, which only the packages need: ninja and
+  cmake.
 
 On Ubuntu, `tools/local-xr.sh setup` installs what FFmpeg needs with apt,
 builds FFmpeg, and installs Monado to
@@ -47,9 +49,10 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 shellcheck packaging/*.sh tools/*.sh tools/frame-desktop-install/*.sh
 ```
 
-CI runs the same checks. Under WSL, keep the build off the Windows drive with
-`export CARGO_TARGET_DIR=~/.cache/frameplayerx-target`, as `tools/local-xr.sh`
-does.
+CI runs the same checks, and lint and tests on Windows as well for
+[the PC version](#the-pc-version). Under WSL, keep the build off the Windows
+drive with `export CARGO_TARGET_DIR=~/.cache/frameplayerx-target`, as
+`tools/local-xr.sh` does.
 
 Two tests are ignored unless asked for, as they touch things outside the
 checkout:
@@ -58,6 +61,78 @@ checkout:
 cargo test -p frameplayerx ime:: -- --include-ignored         # types with the real input methods; Anthy remembers words in ~/.anthy
 cargo test -p frameplayerx clipboard:: -- --include-ignored   # replaces what was copied; under WSL, on the Windows clipboard
 ```
+
+### The PC version
+
+**For Linux**, any build for `x86_64` is the PC version, unless
+`FRAMEPLAYERX_HEADSET=1` is set. Then it stands in for the Frame's
+(`fp_core::on_a_pc()`), as in `tools/local-xr.sh`, `tools/ui-preview.sh` and CI's
+tests. `tools/package-linux.sh` makes its zip, into `dist/`, with zig as for the
+Frame.
+
+**For Windows** it needs Visual Studio's C++ build tools, Python 3 and Git Bash,
+and for the setup program [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7.
+FFmpeg's DLLs, and the depth model for the packages, are cross-compiled on Linux
+or in WSL, with MinGW-w64 (`apt install mingw-w64`) and the tools above:
+
+```bash
+tools/build-ffmpeg.sh x86_64-windows      # on Linux: into third_party/ffmpeg/x86_64-windows
+tools/build-depth.sh x86_64-windows       # likewise, into third_party/depth/x86_64-windows
+```
+
+Then, in Git Bash:
+
+```bash
+export PATH="$PWD/third_party/ffmpeg/x86_64-windows/lib:$PATH"
+cargo test --workspace --exclude frame-probe --exclude frameplayerx-install
+cargo clippy --workspace --exclude frame-probe --all-targets
+cargo run --release -p frameplayerx       # with SteamVR as the OpenXR runtime
+tools/package-windows.sh                  # the setup program and the zip, into dist/
+```
+
+`frame-probe` only runs on a Frame. What only the PC version does is in
+`crates/frameplayerx/src/platform/pc/`, with each system's part beside it in
+`win/` and `linux/`, `fp-media`'s `gpu.rs`, `vulkan.rs` and, for Windows,
+`d3d11.rs` (hardware decoding) and `audio/wasapi.rs` (sound).
+
+- **Decoding with Vulkan**: H.264, HEVC and AV1 on NVIDIA GPUs, and on Linux on
+  AMD's as well. FFmpeg decodes on the renderer's own device, and the scene
+  shader samples the images it decoded into, with nothing copied. The driver
+  needs `VK_KHR_unified_image_layouts`, so that a picture can be drawn while
+  others are decoded from it. Mesa has it for RX 7000 and newer, from 25.3. The
+  two eyes of 3D films and Dolby Vision without a base are copied once on the
+  GPU, into planes of the renderer's own.
+- **Decoding with Direct3D 11**, on Windows: VP9, MPEG-2, VC-1, other makers'
+  GPUs, and what NVIDIA's drivers get wrong with Vulkan: AV1 in eight tiles or
+  more
+  ([Mozilla bug 2084563](https://bugzilla.mozilla.org/show_bug.cgi?id=2084563))
+  and H.264 on the RTX 50 series
+  ([2105037](https://bugzilla.mozilla.org/show_bug.cgi?id=2105037)). A picture
+  is copied on the GPU into two shared textures, one for its brightness and one
+  for its colours, and Vulkan draws those. One texture for both doesn't work:
+  NVIDIA's Vulkan driver looks for the colours in another place than Direct3D
+  puts them.
+- **FFmpeg's Vulkan decoders** are patched (`tools/ffmpeg-vulkan.patch`, which
+  says what for). After changing the patch or FFmpeg, run `cargo test -p
+  fp-render --test decoding`, which compares every picture with software's.
+- **In software**: on Linux, whatever Vulkan doesn't take. On Windows, WMV 9
+  (WMV3), which Direct3D garbles in some files. On both, interlaced video, which
+  is deinterlaced in memory.
+- **The graphics chip**: SteamVR picks one itself and has no setting for it.
+  - On Linux `linux/chips.rs` starts it with only the picked chip's Vulkan
+    driver (`VK_DRIVER_FILES`). Steam can't pass that on, so SteamVR's
+    `vrstartup.sh` is run directly. It then has Steam start its compositor, over
+    the session bus, and must be told the name Steam goes by there
+    (`SRT_LAUNCHER_SERVICE_ALONGSIDE_STEAM`), which is another each time.
+  - On Windows `vrserver.exe` asks for the fastest one when a headset connects.
+    `win/chips.rs` has Windows overrule that with its own choice for a program,
+    the one under **Settings › System › Display › Graphics**. It is put back when
+    the player ends, or at its next start after a crash
+    (`graphics-choices.json` in the library's folder has what was there).
+    Windows knows only a fast chip and one that saves power, and ignores its
+    newer way of naming a certain one (`SpecificAdapter`) for such requests.
+- **Text**: a message `id-pc` in the `.ftl` files takes the place of `id`, for
+  those that speak of the headset, SteamOS or microSD cards.
 
 ### OpenSubtitles key
 
@@ -85,9 +160,9 @@ cargo run -p frameplayerx
 | `fp-library` | The SQLite database: folder scanning, the metadata and thumbnail worker, search, watch history |
 | `fp-sources` | Sources: local folders, HTTP, WebDAV, DLNA, SMB, SFTP, NFS, DeoVR and HereSphere feeds, Jellyfin, Emby and Plex |
 | `fp-haptics` | Funscripts, the sync engine, and TCode, Buttplug and Handy devices |
-| `fp-remote` | The DeoVR remote API and the phone web remote |
+| `fp-remote` | The DeoVR remote API, the phone web remote, and the DLNA receiver other devices cast to |
 | `fp-updater` | Signed update manifests, download, install and rollback; the `fp-release` maintainer tool |
-| `frameplayerx-install` | The PC installer: pairs with the headset and installs over SSH |
+| `frameplayerx-install` | The headset installer, run on a PC: pairs with the headset and installs over SSH |
 | `frame-probe` | Reports what a Steam Frame offers a native app (see [The platform probe](#the-platform-probe)) |
 
 | Folder | What's in it |
@@ -97,6 +172,7 @@ cargo run -p frameplayerx
 | `packaging/` | What goes in the release zip besides the binary: the launcher, a README and the licences |
 | `site/` | The [website](#the-website) at frameplayerx.org.uk |
 | `tools/` | Build, package, preview and test scripts |
+| `tools/depth3d/` | What `tools/build-depth.sh` builds the depth model of Show in 3D from |
 | `tools/crash-relay/` | The Cloudflare Worker behind the [website](#the-website) and [crash reports](#crash-reports), and the website's build script |
 | `tools/frame-desktop-install/` | The Desktop Mode installer (see its [README](../tools/frame-desktop-install/README.md)) |
 
@@ -131,16 +207,19 @@ which sends their changes as pull requests.
 
 - Text goes through `tr!("message-id")`, or `tr!("message-id", name = value)`
   with arguments. Add the message to the English file only, with a comment
-  saying where it shows, and "Short." for a button, chip or tab.
+  saying where it shows, and "Short." for a button, chip or tab. One that
+  isn't true on a PC gets an `id-pc` beside it (see
+  [The PC version](#the-pc-version)).
 - The build checks each `tr!` against the English file: an unknown id, or
   arguments that don't match, doesn't compile.
 - `tr!` without arguments returns a `&'static str`, kept until the language
   changes. `const` and `static` items can't call it, so lists of labels are
   functions.
-- Errors from `fp-sources` and `fp-media` are put into words in
-  `ui/errors.rs`. Text from servers, decoders and drivers shows as it comes.
+- Errors from `services/` and the other crates are put into words in
+  `errors.rs`, and go to the log in English. Text from servers, decoders and
+  drivers shows as it comes.
 - The phone remote's pages (`crates/fp-remote/src/web/`) are filled in as they
-  are served, by `remote_page_text` in `services.rs`: write
+  are served, by `remote_page_text` in `services/mod.rs`: write
   `{{remote-send:Send}}` in the HTML and `t('remote-sent', 'Sent to headset')`
   in `app.js`, each with the English as a fallback.
 - [What's New](#whats-new) lines aren't on Codeberg Translate.
@@ -207,7 +286,7 @@ tab lists every key.
 `--preview` needs no OpenXR runtime at all. It renders offscreen with a
 simulated head and right controller, driven by a script, and saves
 screenshots. The script commands are listed in
-`crates/frameplayerx/src/preview.rs`.
+`crates/frameplayerx/src/headless/preview.rs`.
 
 ```bash
 cat > /tmp/demo.fps <<'X'
@@ -244,6 +323,7 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
 
 ```bash
 tools/build-frame.sh -p frameplayerx      # cross-compile for the Frame
+tools/build-depth.sh aarch64              # Show in 3D's depth model, into third_party/
 tools/package.sh                          # release zip and manifests in dist/
 frameplayerx-install --zip dist/frameplayerx-<version>-aarch64.zip
 ssh frame tail -f .local/share/frameplayerx/frameplayerx.log
@@ -261,6 +341,8 @@ Steam can't pass environment variables to an app, so the launcher reads
 | Variable | What it does |
 |---|---|
 | `FRAMEPLAYERX_DEBUG_INPUT=1` | Logs each controller's input when it changes |
+| `FRAMEPLAYERX_DEPTH_DIR` | The folder with Show in 3D's depth model and library, instead of `depth/` beside the binary, or the binary's own folder on Windows |
+| `FRAMEPLAYERX_HEADSET=1` | Makes a build for a PC act as the Frame's |
 | `FRAMEPLAYERX_V4L2=0` | Turns off the native V4L2 decoder |
 | `FRAMEPLAYERX_V4L2_DEVICE` | The V4L2 device to decode with, instead of the one found |
 | `FRAMEPLAYERX_ZERO_COPY=0` | Copies decoded frames out of the decoder's buffers instead of reading them there, to compare the two |
@@ -272,9 +354,9 @@ Steam can't pass environment variables to an app, so the launcher reads
 |---|---|
 | `~/frameplayerx` | The app: binary, launcher, `lib/`, artwork, `VERSION` |
 | `~/frameplayerx.old` | The previous version, kept for rollback |
-| `~/.config/frameplayerx` | `settings.json`, `sources.json` (passwords, readable only by the user), the OpenSubtitles account and the optional `env` file |
+| `~/.config/frameplayerx` | `settings.json`, `sources.json` (passwords, readable only by the user), the OpenSubtitles account, `profile.json` and the optional `env` file |
 | `~/.local/share/frameplayerx` | The database, `running.lock`, `frameplayerx.log` (and `.log.old`), `subtitles/`, `downloads/`, `updates/` (deleted once that version or a later one runs) and `Interactive/`, searched for haptic scripts |
-| `~/.cache/frameplayerx` | `thumbnails/`, `images/` (server pictures) and `feeds/` (each feed's last listing, readable only by the user as its URLs can carry the server's API key) |
+| `~/.cache/frameplayerx` | `shared-thumbnails/` (every profile's thumbnails, with `index.sqlite3`), `thumbnails/` (the frames where videos were left off), `images/` (server pictures) and `feeds/` (each feed's last listing, readable only by the user as its URLs can carry the server's API key) |
 
 ### The platform probe
 
@@ -342,14 +424,73 @@ medians.
 
 ## The app
 
+### Where its code is
+
+In `crates/frameplayerx/src`, one folder for each part:
+
+| Folder | What's in it |
+|---|---|
+| `headset/` | The loop in the headset: a frame's input in, its pictures out |
+| `headless/` | What runs without a headset: the preview, and tests of decoding and skipping |
+| `app/` | `App`, which owns everything below and carries out each `Action` |
+| `ui/` | The pages and panels, drawn with egui |
+| `input/` | Controllers, hands, gaze, gamepads, keyboards and mice |
+| `playback/` | The open video: its tracks, subtitles, queue and progress |
+| `services/` | What runs as long as the app does: sources, the library's worker, downloads, picture caches |
+| `platform/` | What each system does its own way, with Windows in `win/`, Linux on a PC in `linux/` and both PCs in `pc/` |
+
+Something new goes in the folder for what it is about, and one a system does its
+own way goes in `platform/`, however few lines it is. What several crates need
+goes in `fp-core`, which already has the clock (`time`), writing a file whole
+(`files`) and names in order (`text`).
+
+`App` is made of parts, each in a file of its own in `app/` that keeps its own
+state: `Panels`, `Placement`, `Opening`, `Subtitles`, `Updates` and so on. What
+only that file needs is private to it. A step that takes several parts is a
+method of `App`, in the file for what it is about. So new state goes in the part
+it belongs to, or in a new part, rather than beside them in `App`.
+
+The interface is the same: each page in `ui/` has its state, and the types that
+go with it, in its own file, with what only that page uses private to it. The
+player's is large enough for a folder, `ui/player/`, with a file for each panel
+or tab.
+`UiState` in `ui/mod.rs` holds one of each, and does only what takes several
+pages, such as switching tabs. Buttons that ask again before they delete are a
+`Confirm` (`ui/confirm.rs`).
+
+What a page asks `App` to do is an enum beside its state, such as
+`PlaylistAction`. `Action` (`ui/actions.rs`) holds one of each, and what is about
+the whole app. The file in `app/` for the same thing carries it out:
+`playlist_action`, in `app/playlists.rs`.
+
+Opening a video is a step for each file in `playback/open/`: the video as its
+source has it and what the library knows of it (`video.rs`), the files beside it
+(`files.rs`), what its server offers (`server.rs`), then the player on the file
+or on a transcode (`start.rs`). A step that fails says so with an `OpenError`,
+and a library row made for the video goes again by itself (`NewRow`).
+
+Beside the folders, `wording.rs` has what the app calls things (times, formats,
+languages) and `errors.rs` what it says went wrong. `services/` and `playback/`
+answer with an error of their own, such as `OpenError`, or of the crate they
+asked, and what shows it puts it in words.
+
+`input/`, `playback/`, `services/`, `platform/` and the files they share, such
+as `settings.rs`, don't use `app/`, `ui/`, `headset/` or `headless/`, which a
+test checks (`layers.rs`). The PC window has the interface's colours and fonts
+(`ui/theme.rs`), and `world.rs`, the panels in the room, is between the two.
+
 ### The loop
 
 One loop owns the OpenXR session and the Vulkan device. Each frame it reads the
 controllers, builds the interface with egui and draws both eyes: the video
 through the projection shader, then the panels as quads in the scene.
+`App::frame` (`app/frame.rs`) has a frame's steps in order.
 
-- Interface code doesn't change the app's state. It returns `Action`s, which
-  `App::apply` carries out.
+- Interface code only reads the open video and what the services hold. To change
+  them it returns `Action`s, which `App::apply` carries out once every panel is
+  drawn, in the same frame. What it changes in place, as egui's controls do, is
+  the settings, which are saved when they differ, and what a page keeps for
+  itself, such as an open tab.
 - Anything slow (opening a video, browsing a server, scanning folders) runs as
   a background job whose result comes back on a channel, so a frame never waits
   on the network.
@@ -358,7 +499,7 @@ through the projection shader, then the panels as quads in the scene.
 
 Every install uses the same data folders, and SteamVR closes the open copy as
 soon as another creates a session. So a copy first takes the lock on
-`running.lock` (`running.rs`). If another holds it, it asks that one through
+`running.lock` (`platform/running.rs`). If another holds it, it asks that one through
 the same file and quits, and the open one says in the headset that it is
 already open. A copy that hasn't answered after 10 seconds is taken to be
 frozen, and the new one starts.
@@ -371,23 +512,84 @@ this version doesn't know, is written back on the next save unless the user has
 changed it since (`fp_core::unread`). `sources.json` keeps unknown entries and
 fields the same way.
 
-### Keyboards and typing
+### Profiles
 
-- `evdev.rs` reads Bluetooth and USB keyboards, mice and media remotes from
-  `/dev/input`, with libxkbcommon for the layout set in Desktop Mode.
-  `mouse.rs` and `km_bindings.rs` turn them into the pointer and shortcuts.
+The first profile's files are where they were before profiles, so older
+versions open it. Every other profile has a `profiles/<id>` folder in each of
+the three data folders, and its card downloads go in
+`.frameplayerx-profiles/<id>`, beside `.frameplayerx-downloads`, as a clean-up
+deletes any folder it doesn't own in there. `fp_core::dirs::own_*` are the open
+profile's folders; the plain ones are the headset's. A profile's name, colour,
+picture and PIN hash are in its own `profile.json`: the profiles are the
+folders that have one (`profiles.rs`). A picture is one of the icon font's
+(`ui::profiles::PICTURES`, saved by name) or a media server account's
+(`Source::account_picture`), kept as a 256-pixel PNG in the profile's folder.
+
+- **Deleting** one takes its `profile.json` away and leaves an empty
+  `profiles/<id>.deleted` in the config folder. `profiles::clear_deleted`
+  deletes what those marked had, in the background, after each deletion and
+  each time a profile opens: their marks stay, for cards that were out. A
+  folder without a mark is never deleted, whether its `profile.json` can't be
+  read or it is another device's on the same card.
+- **The headset's settings** (`Settings::take_headset`) are read from and saved
+  to the first profile's `settings.json` whichever profile is open.
+- **Switching** builds a new `App` in the main loop (`next_app`): the old one
+  frees its panels in the renderer and shuts down, and hands over what is the
+  headset's: the remote hub, the input reader, the update being downloaded, and
+  casts and the video it was started with that wait for "Who's watching?"
+  (`app/profiles.rs`). What the old one has to wait for, a server or a read
+  that doesn't answer, it waits for on a thread (`App::leave`), so nothing it
+  still does may ask `dirs::own_*` for its folders. "Who's watching?" is an
+  `App` with no library or sources, as the update page is.
+- **Each profile has its own Jellyfin and Emby device ID**, which a source
+  takes when it is made.
+- **All profiles write to one log**, so crash reports and diagnostics hide the
+  names in every profile's library and sources (`Private::add_other_profiles`).
+- **Thumbnails are made once for every profile**, in `shared-thumbnails/`
+  (`fp-library/src/shared_thumbnails.rs`). Its index says what each shows (the
+  file's address, size and date, and how it is cropped) and which profiles use
+  it. A profile's clean-up drops the uses its library no longer has, deleting
+  the thumbnail when no one is left, and so does deleting a profile. They are
+  not in `thumbnails/`, which a version before profiles cleans of whatever its
+  own library doesn't list; ones made there before are moved in once, and new
+  ones are made there while the index can't be used. They are numbered at
+  random, so that after the cache is cleared none takes the name another
+  profile's library still has for another video. The
+  frames where a video was left off stay in each profile's `thumbnails/`.
+- In a preview script, `profiles Sam Bea* Kai` makes profiles on disk (`*`
+  gives a PIN), `who`, `profile-form` and `plex-home` show their screens,
+  `add-profile` adds one as Settings does, and `open-profile INDEX` (or `who`)
+  switches as the main loop does.
+
+### Keyboards, gamepads and typing
+
+- `input/evdev.rs` reads Bluetooth and USB keyboards, mice, media remotes and
+  gamepads from `/dev/input`, with libxkbcommon for the layout set in Desktop
+  Mode. `mouse.rs` and `km_bindings.rs` turn them into the pointer and
+  shortcuts.
+- `gamepad.rs` works out which button is which: from the pad's Linux driver if
+  it names them, or else from SDL_GameControllerDB, whose Linux entries
+  `tools/update-gamepads.sh` fetches. Steam can make an Xbox copy of a pad, and
+  then only the copy is read, or each press would count twice.
+- With no gamepad at hand, the preview's `gamepad` and `pad` commands press its
+  buttons, and Linux's `uinput` can make one for `evdev.rs` to read.
+- The buttons of VR controllers other than the Frame's are shortcuts too, listed
+  with the rest in Settings › Input devices, which then takes the place of the
+  Frame controller page. `hand_buttons.rs` names them and says which are pressed,
+  and `controls.rs` keeps what can't be changed. The preview's
+  `controllers touch`, `index` and `vive` show the player with each.
 - The on-screen keyboard (`ui/keyboard.rs`) takes its keys from
   `ui/keyboard_layouts.rs`. A test fails when an interface language has none.
-- Chinese and Japanese go through `app/typing.rs` to `ime.rs`, which runs a
+- Chinese and Japanese go through `app/typing.rs` to `input/ime/`, which runs a
   private IBus around the input methods SteamOS ships: `ibus-pinyin` for Pinyin
   and Zhuyin, `ibus-anthy` for Japanese.
 
 ### Copying and pasting
 
 SteamOS runs two X displays, one for Steam and its browser and one for the apps
-Steam starts, each with a clipboard of its own. `clipboard.rs` takes the newest
-copy of either, and offers what is copied in the app on both. It runs on its
-own thread, as another app may be slow to answer.
+Steam starts, each with a clipboard of its own. `platform/clipboard.rs` takes
+the newest copy of either, and offers what is copied in the app on both. It runs
+on its own thread, as another app may be slow to answer.
 
 ## Video
 
@@ -396,6 +598,34 @@ written in Rust and looks like a file to FFmpeg. H.264, HEVC and AV1 go to the
 Frame's V4L2 decoder, and anything it can't take is decoded in software. The
 projection shader then maps each pixel of each eye onto the video, for the
 video's projection and stereo layout.
+
+- `fp-media/src/decode/` has the `Decoder` the player uses. It picks the best way
+  to decode a stream, and goes on to another when one fails. The Frame's decoder
+  and a PC's GPU have a file each there (`native.rs`, `on_gpu.rs`), with a
+  stand-in for systems without one, so the rest has no platform checks.
+- `fp-media/src/v4l2/` is the Frame's decoder: what its driver allows and needs
+  in a file for each subject, which build and are tested everywhere, and the
+  device itself in `linux/`. Its `mod.rs` explains the driver.
+- `fp-render/src/renderer/` records each frame: the video, the panels, and the
+  two eye passes, which are drawn again only when something changed
+  (`reuse.rs`).
+
+### HLS streams
+
+A cast address may be a playlist of small pieces (HLS). `fp-sources/src/hls.rs`
+fetches the playlists and pieces, decrypts them, and picks the best quality.
+FFmpeg's `hls` demuxer reads playlists rewritten from them, which name the
+pieces for our code to open. It never seeks: `fp-media/src/input/runs.rs` opens
+the stream again at the right piece for every skip, and wherever the timestamps
+start over, as around an advert, and moves all of it onto one clock.
+
+### Videos converted as they are sent
+
+Some casting apps convert a video while they send it, and start a new
+conversion for every request. They say so with `DLNA.ORG_CI=1`. Such a video is
+read with one request until a skip (`fp-sources/src/converted.rs`), through any
+filler between its parts, and nothing but the player reads it, so it has no seek
+previews or 3D detection.
 
 ### Reading frames in place
 
@@ -428,7 +658,8 @@ RPU into curves and matrices, which are applied:
 
 - in the Q10C conversion for the hardware decoder's frames
   (`shaders/q10c.wgsl` with `dovi.wgsl`);
-- after the upload for software frames (`dovi_planes.wgsl`);
+- after the upload for software frames, and after the copy for hardware frames
+  on a PC (`dovi_planes.wgsl`);
 - on the CPU for thumbnails.
 
 ### Drawing only what changed
@@ -586,7 +817,19 @@ token and consumer key. A separate HTTP client fetches the files.
 Every source implements one `Source` trait (`list`, `open`, `details`). Each
 kind has its own browser in `ui/` (`local.rs`, `folders.rs`, `catalog.rs`,
 `feeds.rs`), built from the pieces in `ui/page.rs`. Browsing a network source
-adds no videos to the database: a video gets a row when it's opened.
+adds no videos to the database: a video gets a row when it's opened, or when a
+share that is a library is scanned.
+
+The app asks a source what it can do, and doesn't compare kinds:
+
+- `SourceKind` says what a kind always is: how it's browsed, whether it's on
+  this device, whether it has files that can be moved.
+- The `Source` trait has a method, with a default, for each thing a source does
+  its own way, such as `report_offline` and `track_choice`. It's written in
+  that source's file.
+
+Only what is about the kind itself goes by kind: its icon, its name and the form
+it's added with.
 
 ### Saved locations
 
@@ -618,8 +861,8 @@ A saved reference to a network video looks like this
 
 ### Media servers
 
-Jellyfin, Emby and Plex implement `fp_sources::Catalog`, which `ui/catalog.rs`
-browses. Capability flags hide what a server doesn't have.
+Jellyfin, Emby and Plex implement `fp_sources::Catalog`.
+`services/catalog.rs` asks for its pages and `ui/catalog.rs` shows them. Capability flags hide what a server doesn't have.
 
 - **Markers.** A video's intro, recap and credits
   (`fp_core::source::Segment`) come from Jellyfin's `/MediaSegments`, Emby's
@@ -654,10 +897,11 @@ browses. Capability flags hide what a server doesn't have.
 
 Servers that keep watch state implement `Source::watch_session` and
 `Source::report_watch` (`fp-sources/src/watch.rs`). The open video's `Watch`
-(`frameplayerx/src/watch.rs`) turns playback into events: start, pause, resume,
-seek, speed, a tick every 10 s, and stop. One thread sends them in order, and
-quitting waits up to 3 s for it. A server's resume point (`Entry::resume`) wins
-over the database's.
+(`frameplayerx/src/playback/watch.rs`) turns playback into events: start, pause,
+resume, seek, speed, a tick every 10 s, and stop. One thread sends them in
+order, and quitting waits up to 3 s for it. A server's resume point
+(`Entry::resume`) wins over the database's. A download watched while its server
+was out of reach is told to it later, with `Source::report_offline`.
 
 ### Reading ahead
 
@@ -680,6 +924,18 @@ Files on cards and drives are located as `volume:<filesystem ID>/<path>`
 with the same label and folders never share rows. The ID comes from
 `/dev/disk/by-uuid`.
 
+A share (`SourceConfig::share_library`) keeps its own kind and locations, and
+has the same page. `folder_playback::scan_share` lists its folders, with the
+walk Play all uses, and hands each to `Library::scan_source`.
+
+- A share is scanned only when the viewer opens it or asks: listing it wakes a
+  sleeping server and tries a refused password once more.
+- Nothing is marked missing unless its folder was listed. A server that stops
+  answering ends the scan.
+- The metadata worker reads headset and card videos first. When a video can't
+  be read, `prober.rs` asks its source again: while that doesn't answer, the
+  video stays pending and the rest of the source waits for the next pass.
+
 ### Files that moved
 
 A row is found by its location, so a moved file gets a new row, which then
@@ -690,8 +946,8 @@ absorbs the earlier one (`fp-library/src/follow.rs`).
   server's IMDb and TMDb IDs.
 - The earlier file has to be gone. Only a source answering "not found" counts,
   never one that is offline, a card that is out or a folder that isn't mounted.
-- Scans do this for libraries. Elsewhere it happens when a video opens
-  (`frameplayerx/src/follow.rs`).
+- Scans do this for libraries on the headset and its cards. Elsewhere it
+  happens when a video opens (`frameplayerx/src/services/follow.rs`).
 - Jellyfin and Emby give a replaced or renamed file a new item ID. Plex keeps
   the item.
 
@@ -736,6 +992,9 @@ What the code relies on about the platform.
   `/interaction_profiles/valve/frame_controller_valve`, from
   `XR_VALVE_frame_controller_interaction`. Without it SteamVR presents them as
   Touch controllers.
+- On a PC the headset's name doesn't say which it is, so the player goes by its
+  controllers. Touch, Index and Vive ones have profiles in `fp-xr`. SteamVR maps
+  the others it knows, such as Pico's and PlayStation VR2's, to Touch.
 - SteamVR runs each app at its own refresh rate, and
   `XR_FB_display_refresh_rate` refuses requests. Setting the app's
   `preferredRefreshRate` with `vrcmd` changes it at once, which is how the
@@ -798,11 +1057,16 @@ stable tag.
   draft, which the next run of that version replaces.
 - **An alpha stays a draft**, which only people with push access see, and no
   installer offers it. Install its zip by hand, and delete the draft once done.
-- **A release has** the zip, `manifest.json` and its signature,
-  `frameplayerx.json` for Frame Control, `frameplayerx-install` for each PC,
-  and the Desktop Mode installer with its launchers.
+- **A release has** the headset's zip and the PC's, `manifest.json`, which
+  offers them as updates, and its signature, the PC version's setup program for
+  Windows, `frameplayerx.json` for Frame Control, `frameplayerx-install` for each
+  PC, and the Desktop Mode installer, which is the Linux PC's as well, with its
+  launchers.
+  Its page starts with which file is for what (`tools/release-files.sh`).
 - **`frameplayerx-install` is rebuilt only when it changed**, else taken from
-  CI's cache, so a release doesn't wait for a macOS runner.
+  CI's cache, so a release doesn't wait for a macOS runner. When it did change
+  and GitHub has none free for 15 minutes, nothing is released: re-run the job
+  that didn't finish.
 
 ### Setting up once
 
@@ -833,7 +1097,8 @@ in plain words. Each `feat`, `fix` and `perf` commit adds a file to
 - Fill in every language, machine-translated, in the same commit.
   `cargo test -p frameplayerx whats_new` checks that none is missing.
 - A later commit on the same branch that changes the feature edits its file.
-  Rewording a file that has shipped doesn't show it again.
+  Rewording a file that has shipped doesn't show it again, but changes it on the
+  [website](#the-website).
 
 Packaging runs `tools/whats-new.sh`, which gives each file the first version
 that shipped it, from the release tags. Local builds show no What's New;
@@ -873,6 +1138,7 @@ crash reports.
 |---|---|
 | `https://frameplayerx.org.uk` | Serves the website |
 | `GET /updates/releases` | A copy of GitHub's release list, for update checks, kept for 5 minutes |
+| `GET /download/windows` | Leads to the latest stable release's setup program for Windows PCs, whose name has the version |
 | `GET /updates/downloads-badge` | The total downloads, for the README's badge, refreshed every 30 minutes |
 | `POST /report` | Files a [crash report](#crash-reports) |
 
@@ -884,7 +1150,10 @@ The `workers.dev` address stays active for copies of the app that use it.
 (`/developers`) are made from `docs/USER-GUIDE.md` and `docs/DEVELOPMENT.md`
 when the site is built, with a page for each `## ` section, so edit the
 Markdown. Links to other files in the repository go to GitHub. The credits page
-(`/credits`) is the README's Credits section.
+(`/credits`) is the README's Credits section. The What's new page
+(`/changelog`) lists every stable release's [What's New](#whats-new) lines, in
+English, and the home page links to it with the newest one's number. Both read
+the release tags, so building the site needs the whole history and its tags.
 
 To see it on your computer, with Node.js 24, run this from the repository's
 root:
@@ -897,11 +1166,16 @@ npx --yes wrangler@4.161.0 dev --config tools/crash-relay/wrangler.toml
 
 - The build script writes `dist/website/`: the pages, the logo, the app's font,
   `install.sh` and `sitemap.xml`.
-- The pages in `site/` repeat the same header and footer, so change them in
-  every page. The guides and the credits take theirs from `site/index.html`.
+- The header and footer are in `site/parts/`, and the build script puts them on
+  every page.
+- The privacy page (`site/privacy.html`) lists everything the app connects to,
+  so change it when that changes.
+- The guides' search box (`site/search.js`) runs in the reader's browser. The
+  build script lists each guide's text for it, in `search.json`.
 - `site/_redirects` sends old addresses to where their content went.
 
-`.github/workflows/cloudflare.yml` deploys changes on `main`. It needs the
+`.github/workflows/cloudflare.yml` deploys changes on `main`, and CI runs it
+again after a stable release, whose tag the What's new page needs. It needs the
 `CLOUDFLARE_ACCOUNT_ID` Actions variable and the `CLOUDFLARE_API_TOKEN` secret,
 a token that may edit Workers in the account, read the zone and manage its
 Worker routes. To deploy by hand, sign in with
@@ -930,6 +1204,9 @@ chooses to.
 - **Where it goes:** the Worker files it as an issue in a private repository,
   so the GitHub token never ships in the app. The app shows the issue's number
   as the reference (`D-142`).
+- **How long it's kept:** once a day the Worker permanently deletes reports sent
+  more than 90 days ago (`KEPT_DAYS` in `worker.js`). The privacy page says 90
+  days too, so change both.
 
 To set up a relay, once:
 

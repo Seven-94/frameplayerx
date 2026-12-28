@@ -176,7 +176,6 @@ mod tests {
         Hidden, MediaId, MediaUpsert, PickedSubtitles, PickedTracks, TimedTrack, TrackTiming,
     };
     use fp_core::format::{Projection, StereoLayout, VideoFormat};
-    use fp_core::view::Keyframes;
     use fp_core::{Entry, EntryKind, ViewSettings};
 
     const OLD: &str = "http://old-server/videos/";
@@ -226,9 +225,6 @@ mod tests {
             ..Default::default()
         };
         library.set_view_settings(id, Some(&settings)).unwrap();
-        let mut keyframes = Keyframes::default();
-        keyframes.insert(3.0, settings);
-        library.set_keyframes(id, &keyframes).unwrap();
         library.add_marker(id, 7.0, "Bookmark").unwrap();
         library
             .set_tracks(

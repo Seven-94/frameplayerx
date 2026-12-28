@@ -3,7 +3,7 @@
 //! renderer, HDR measurement and tone mapping included, sees an HDR10
 //! picture: the Q10C conversion ([`crate::q10c`]) does it for the Frame's
 //! hardware decoder, and [`DoviPlanes`] in place for the planes of a
-//! picture the CPU uploaded.
+//! picture the CPU uploaded, or on Windows the GPU copied.
 
 use crate::gpu::Gpu;
 use crate::mem::{self, Buffer, Image};

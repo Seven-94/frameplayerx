@@ -6,8 +6,8 @@ use common::{Req, TestServer, pattern, resp, serve_bytes};
 use fp_core::format::{Projection, StereoLayout};
 use fp_core::source::{Entry, EntryKind};
 use fp_sources::{
-    CatalogKind, CatalogQuery, Credentials, Error, ExtraKind, MediaBrowserConfig, SourceConfig,
-    SourceKind, WatchEvent, WatchKind, build,
+    CatalogFilter, CatalogKind, CatalogQuery, Credentials, Error, ExtraKind, MediaBrowserConfig,
+    SourceConfig, SourceKind, WatchEvent, WatchKind, build,
 };
 use std::sync::Arc;
 
@@ -517,7 +517,7 @@ fn a_version_location_streams_that_version() {
     );
     let config = mediabrowser_config(server.url(""), Some(Credentials::new("a", "b")));
     let src = build(&SourceConfig::MediaBrowser(config)).unwrap();
-    let mb = src.as_media_browser().unwrap();
+    let mb = src.as_catalog().unwrap();
     let plain = format!("mb:{}#item=beach", server.url(""));
 
     // The details name the version that plays: the tallest, else the one chosen.
@@ -584,6 +584,45 @@ fn a_wrong_password_is_tried_once_each_time_the_server_is_opened() {
     assert_eq!(tries(), 3);
     assert!(catalog.front(true).is_err());
     assert_eq!(tries(), 4);
+}
+
+#[test]
+fn a_letter_starts_after_the_items_the_server_counts_before_it() {
+    let server = TestServer::start(|req: &Req| {
+        let count = match req.path() {
+            "/Users/u1/Items" if req.url.contains("&NameLessThan=S") => 867,
+            "/Users/u1/Items" if req.url.contains("&NameStartsWithOrGreater=S") => 332,
+            "/Users/u1/Items" if req.url.contains("&NameStartsWithOrGreater=A") => 1190,
+            "/Users/u1/Items" if req.url.contains("&NameStartsWith=S") => 40,
+            _ => panic!("{}", req.url),
+        };
+        // The listing's own filters, but not its page.
+        assert!(req.url.contains("Filters=IsUnplayed") && req.url.contains("StartIndex=0&"));
+        let body = format!(r#"{{"Items":[],"TotalRecordCount":{count}}}"#);
+        resp(200, body, &[("Content-Type", "application/json")])
+    });
+    let src = build(&SourceConfig::MediaBrowser(MediaBrowserConfig {
+        access_token: Some(std::process::id().to_string()),
+        user_id: Some("u1".into()),
+        ..mediabrowser_config(server.url(""), None)
+    }))
+    .unwrap();
+    let catalog = src.as_catalog().unwrap();
+    let mut query = CatalogQuery {
+        parent: Some("films".into()),
+        filter: CatalogFilter::Unplayed,
+        start: 60,
+        ..CatalogQuery::default()
+    };
+    assert_eq!(catalog.letter_start(&query, '#').unwrap(), 0);
+    assert_eq!(catalog.letter_start(&query, 'S').unwrap(), 867);
+    query.descending = true;
+    assert_eq!(catalog.letter_start(&query, 'S').unwrap(), 292);
+    assert_eq!(catalog.letter_start(&query, '#').unwrap(), 1190);
+    assert!(catalog.has_letters(&query));
+    // The server puts a search's best matches first.
+    query.search = "harbor".into();
+    assert!(!catalog.has_letters(&query));
 }
 
 #[test]

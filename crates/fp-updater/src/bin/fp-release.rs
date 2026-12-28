@@ -5,7 +5,8 @@
 //! fp-release sign MANIFEST.json --key PREFIX.key
 //! fp-release verify MANIFEST.json [--pub PREFIX.pub]
 //! fp-release manifest --version X --zip PATH --url-base URL [--arch aarch64]
-//!                     [--notes FILE] [--channel stable|beta] [--published RFC3339]
+//!                     [--windows-zip PATH] [--linux-zip PATH] [--notes FILE]
+//!                     [--channel stable|beta] [--published RFC3339]
 //!                     [--out manifest.json]
 //! fp-release frame-control --name FramePlayerX --zip PATH --url URL
 //!                          [--out frameplayerx.json] [--manifest-url URL]
@@ -21,7 +22,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use fp_updater::frame_control::{InstallManifest, frame_control_install_link};
-use fp_updater::manifest::{MANIFEST_NAME, public_key_from_bytes};
+use fp_updater::manifest::{LINUX_PC, MANIFEST_NAME, WINDOWS, public_key_from_bytes};
 use fp_updater::{
     Artifact, Channel, ReleaseManifest, SigningKey, Version, hash_file, inspect_zip, sign_manifest,
     verify_manifest,
@@ -44,10 +45,11 @@ USAGE:
       or, without --pub, the release key built into FramePlayerX.
 
   fp-release manifest --version X --zip PATH --url-base URL [--arch aarch64]
-                      [--notes FILE] [--channel stable|beta]
-                      [--published RFC3339] [--out manifest.json]
-      Write the release manifest. The artifact URL is URL-BASE/<zip file name>.
-      The zip is checked (safe paths, binary present, VERSION equals X).
+                      [--windows-zip PATH] [--linux-zip PATH] [--notes FILE]
+                      [--channel stable|beta] [--published RFC3339]
+                      [--out manifest.json]
+      Write the release manifest. An artifact's URL is URL-BASE/<zip file name>.
+      The zips are checked (safe paths, binary present, VERSION equals X).
 
   fp-release frame-control --name NAME --zip PATH --url URL
                            [--out frameplayerx.json] [--manifest-url URL]
@@ -85,6 +87,8 @@ fn run(args: &[String]) -> CliResult {
                 "zip",
                 "url-base",
                 "arch",
+                "windows-zip",
+                "linux-zip",
                 "notes",
                 "channel",
                 "published",
@@ -300,6 +304,32 @@ fn zip_file_name(zip: &Path) -> CliResult<String> {
         .ok_or_else(|| format!("{} has no usable file name", zip.display()))
 }
 
+/// The manifest's entry for `zip`, which has to be `arch`'s build of
+/// `version`.
+fn artifact(zip: &Path, arch: &str, version: &Version, url_base: &str) -> CliResult<Artifact> {
+    let info = inspect_zip(zip).map_err(|e| format!("{}: {e}", zip.display()))?;
+    if info.version != *version {
+        return Err(format!(
+            "{} contains VERSION {}, but --version is {version}",
+            zip.display(),
+            info.version
+        ));
+    }
+    if info.for_windows != (arch == WINDOWS) {
+        return Err(format!("{} isn't a build for {arch}", zip.display()));
+    }
+    if !info.has_launcher && !info.for_windows {
+        eprintln!("warning: the zip has no frameplayerx.sh launcher");
+    }
+    let (size, sha256) = hash_file(zip).map_err(|e| e.to_string())?;
+    Ok(Artifact {
+        arch: arch.to_string(),
+        url: format!("{url_base}/{}", zip_file_name(zip)?),
+        sha256,
+        size,
+    })
+}
+
 fn manifest(args: &Args) -> CliResult {
     let version = Version::parse(args.need("version")?)
         .map_err(|e| format!("--version is not semver: {e}"))?;
@@ -320,30 +350,19 @@ fn manifest(args: &Args) -> CliResult {
         None => rfc3339_utc(SystemTime::now()),
     };
 
-    let info = inspect_zip(&zip).map_err(|e| format!("{}: {e}", zip.display()))?;
-    if info.version != version {
-        return Err(format!(
-            "{} contains VERSION {}, but --version is {version}",
-            zip.display(),
-            info.version
-        ));
+    let mut artifacts = vec![artifact(&zip, arch, &version, url_base)?];
+    for (option, arch) in [("windows-zip", WINDOWS), ("linux-zip", LINUX_PC)] {
+        if let Some(zip) = args.get(option) {
+            artifacts.push(artifact(Path::new(zip), arch, &version, url_base)?);
+        }
     }
-    if !info.has_launcher {
-        eprintln!("warning: the zip has no frameplayerx.sh launcher");
-    }
-    let (size, sha256) = hash_file(&zip).map_err(|e| e.to_string())?;
     let m = ReleaseManifest {
         name: MANIFEST_NAME.into(),
         version,
         channel,
         published,
         notes,
-        artifacts: vec![Artifact {
-            arch: arch.to_string(),
-            url: format!("{url_base}/{}", zip_file_name(&zip)?),
-            sha256,
-            size,
-        }],
+        artifacts,
     };
     m.validate().map_err(|e| e.to_string())?;
     let mut json = serde_json::to_string_pretty(&m).map_err(|e| e.to_string())?;
@@ -470,21 +489,31 @@ mod tests {
         // Refuses to overwrite.
         assert!(run(&s(&["keygen", "--out", &prefix])).is_err());
 
-        let zip = dir.path().join("frameplayerx-1.2.3-aarch64.zip");
-        {
+        let make = |name: &str, programs: &[&str]| {
             use zip::write::SimpleFileOptions;
+            let zip = dir.path().join(name);
             let mut w = zip::ZipWriter::new(fs::File::create(&zip).unwrap());
             let exec = SimpleFileOptions::default().unix_permissions(0o755);
-            w.start_file("frameplayerx/frameplayerx", exec).unwrap();
-            w.write_all(b"bin").unwrap();
-            w.start_file("frameplayerx/frameplayerx.sh", exec).unwrap();
-            w.write_all(b"#!/bin/sh").unwrap();
+            for program in programs {
+                w.start_file(format!("frameplayerx/{program}"), exec)
+                    .unwrap();
+                w.write_all(b"bin").unwrap();
+            }
             w.start_file("frameplayerx/VERSION", SimpleFileOptions::default())
                 .unwrap();
             w.write_all(b"1.2.3\n").unwrap();
             w.finish().unwrap();
-        }
-        let zip_s = zip.display().to_string();
+            zip.display().to_string()
+        };
+        let zip_s = make(
+            "frameplayerx-1.2.3-aarch64.zip",
+            &["frameplayerx", "frameplayerx.sh"],
+        );
+        let windows_zip = make("frameplayerx-1.2.3-windows.zip", &["frameplayerx.exe"]);
+        let linux_zip = make(
+            "frameplayerx-1.2.3-linux.zip",
+            &["frameplayerx", "frameplayerx.sh"],
+        );
         let out = dir.path().join("manifest.json").display().to_string();
         // Version must match the zip.
         assert!(
@@ -501,23 +530,38 @@ mod tests {
             ]))
             .is_err()
         );
-        run(&s(&[
-            "manifest",
-            "--version",
-            "1.2.3",
-            "--zip",
-            &zip_s,
-            "--url-base",
-            "https://example.com/r/",
-            "--out",
-            &out,
-        ]))
-        .unwrap();
+        let all = |zip: &str, windows_zip: &str| {
+            run(&s(&[
+                "manifest",
+                "--version",
+                "1.2.3",
+                "--zip",
+                zip,
+                "--windows-zip",
+                windows_zip,
+                "--linux-zip",
+                &linux_zip,
+                "--url-base",
+                "https://example.com/r/",
+                "--out",
+                &out,
+            ]))
+        };
+        // Neither package may stand in for the other.
+        assert!(all(&windows_zip, &windows_zip).is_err());
+        assert!(all(&zip_s, &zip_s).is_err());
+        all(&zip_s, &windows_zip).unwrap();
         let m: ReleaseManifest = serde_json::from_slice(&fs::read(&out).unwrap()).unwrap();
         assert_eq!(
             m.artifacts[0].url,
             "https://example.com/r/frameplayerx-1.2.3-aarch64.zip"
         );
+        assert_eq!(m.artifacts[1].arch, WINDOWS);
+        assert_eq!(
+            m.artifacts[1].url,
+            "https://example.com/r/frameplayerx-1.2.3-windows.zip"
+        );
+        assert_eq!(m.artifacts[2].arch, LINUX_PC);
         assert_eq!(m.channel, Channel::Stable);
 
         run(&s(&["sign", &out, "--key", &format!("{prefix}.key")])).unwrap();

@@ -25,6 +25,13 @@ pub enum Error {
         url: String,
         message: String,
     },
+    /// No connection to the server could be made: it is off, at another
+    /// address, or behind a firewall.
+    #[error("no connection to {0}")]
+    Unreachable(String),
+    /// The server was reached, but sent none of the video.
+    #[error("{server} sent nothing in {seconds} s")]
+    Silent { server: String, seconds: u64 },
     /// The server rejected the credentials (HTTP 401/403, SMB logon failure).
     #[error("authentication failed for {0}")]
     Auth(String),
@@ -55,9 +62,15 @@ pub enum Error {
         what: String,
         message: String,
     },
+    /// A stream whose pieces only its own apps can decrypt (DRM).
+    #[error("the video is copy-protected")]
+    Protected,
     /// The operation is not possible with this source or server.
     #[error("not supported: {0}")]
     Unsupported(String),
+    /// The server doesn't send this video as it is, only transcoded.
+    #[error("not supported: {0}")]
+    NeedsTranscode(String),
     #[error("SMB error: {0}")]
     Smb(String),
     /// SMB support is not available in this build.
@@ -115,21 +128,24 @@ impl From<serde_json::Error> for Error {
     }
 }
 
+impl From<fp_core::xml::XmlError> for Error {
+    fn from(e: fp_core::xml::XmlError) -> Self {
+        Error::parse("XML", e)
+    }
+}
+
 impl From<Error> for io::Error {
     fn from(e: Error) -> io::Error {
-        match e {
-            Error::Io(e) => e,
-            Error::NotFound(_) => io::Error::new(io::ErrorKind::NotFound, e.to_string()),
-            Error::Auth(_) | Error::SignInRefused(_) => {
-                io::Error::new(io::ErrorKind::PermissionDenied, e.to_string())
-            }
-            Error::Unsupported(_) => io::Error::new(io::ErrorKind::Unsupported, e.to_string()),
-            Error::InvalidLocation { .. } => {
-                io::Error::new(io::ErrorKind::InvalidInput, e.to_string())
-            }
-            Error::Parse { .. } => io::Error::new(io::ErrorKind::InvalidData, e.to_string()),
-            other => io::Error::other(other.to_string()),
-        }
+        let kind = match e {
+            Error::Io(e) => return e,
+            Error::NotFound(_) => io::ErrorKind::NotFound,
+            Error::Auth(_) | Error::SignInRefused(_) => io::ErrorKind::PermissionDenied,
+            Error::Unsupported(_) | Error::NeedsTranscode(_) => io::ErrorKind::Unsupported,
+            Error::InvalidLocation { .. } => io::ErrorKind::InvalidInput,
+            Error::Parse { .. } => io::ErrorKind::InvalidData,
+            _ => io::ErrorKind::Other,
+        };
+        io::Error::new(kind, e)
     }
 }
 

@@ -1,18 +1,21 @@
-//! Incremental scanner for local folders.
+//! Incremental scanner for local folders, and for network folders the app
+//! lists.
 //!
 //! Walks a folder recursively (hidden files and folders skipped), finds
 //! videos with [`fp_core::source::is_video_name`], attaches side files
 //! (haptic scripts, subtitles) and indexes everything in batched
 //! transactions. Unchanged files (same size, mtime and side files) cause no
 //! writes; files that disappeared are marked missing, never deleted, and
-//! one that was renamed or moved takes along what the viewer kept with it.
+//! one on the headset or a card that was renamed or moved takes along what
+//! the viewer kept with it.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use fp_core::source::{is_script_name, is_subtitle_name, is_video_name};
-use rusqlite::params;
+use fp_core::local::location;
+use fp_core::source::{Entry, EntryKind, is_script_name, is_subtitle_name, is_video_name};
+use rusqlite::{Row, params};
 use walkdir::WalkDir;
 
 use crate::error::{Error, Result};
@@ -106,7 +109,7 @@ pub struct ScanError {
 /// Summary of a finished scan.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScanReport {
-    /// Absolute root that was scanned.
+    /// Absolute root that was scanned; empty for a [`SourceScan`].
     pub root: PathBuf,
     /// Videos found on disk.
     pub videos: usize,
@@ -122,12 +125,13 @@ pub struct ScanReport {
     pub errors: Vec<ScanError>,
 }
 
-/// A video found on disk.
+/// A video found by a scan.
 struct FoundVideo {
+    /// Where it is on disk; empty for one on a server.
     path: PathBuf,
     location: String,
     name: String,
-    size: u64,
+    size: Option<u64>,
     mtime: Option<i64>,
 }
 
@@ -136,6 +140,50 @@ struct DirFiles {
     videos: Vec<FoundVideo>,
     /// Script and subtitle file names.
     side: Vec<String>,
+}
+
+/// A video with the locations of its scripts and subtitles.
+type Attached = (FoundVideo, Vec<String>, Vec<String>);
+
+/// The scripts in the fallback folder for videos that have none.
+struct Interactive {
+    dir: PathBuf,
+    names: Vec<String>,
+}
+
+impl Interactive {
+    fn of(options: &ScanOptions) -> Option<Interactive> {
+        let dir = options.interactive_dir.clone()?;
+        let names = list_interactive(&dir);
+        (!names.is_empty()).then_some(Interactive { dir, names })
+    }
+}
+
+/// Attaches a folder's scripts and subtitles, `side` files located by
+/// `locate`, to its videos.
+fn attach(
+    files: DirFiles,
+    interactive: Option<&Interactive>,
+    locate: impl Fn(String) -> String,
+) -> Vec<Attached> {
+    let stems: Vec<&str> = files.videos.iter().map(|v| stem_of(&v.name)).collect();
+    let matched = match_side_files(&stems, &files.side);
+    let fallback = interactive.map(|i| (&i.dir, match_side_files(&stems, &i.names)));
+    let mut out = Vec::with_capacity(files.videos.len());
+    for (i, ((scripts, subs), video)) in matched.into_iter().zip(files.videos).enumerate() {
+        let mut scripts: Vec<String> = scripts.into_iter().map(&locate).collect();
+        if scripts.is_empty()
+            && let Some((dir, found)) = &fallback
+        {
+            scripts = found[i]
+                .0
+                .iter()
+                .map(|s| path_string(&dir.join(s)))
+                .collect();
+        }
+        out.push((video, scripts, subs.into_iter().map(&locate).collect()));
+    }
+    out
 }
 
 /// How a side file relates to a video stem.
@@ -229,7 +277,7 @@ fn mtime_secs(meta: &std::fs::Metadata) -> Option<i64> {
 }
 
 fn path_string(p: &Path) -> String {
-    p.to_string_lossy().into_owned()
+    fp_core::local::normal(&p.to_string_lossy()).into_owned()
 }
 
 /// Script names in the interactive fallback folder.
@@ -253,7 +301,269 @@ struct Known {
     subtitles: String,
 }
 
+const KNOWN_COLUMNS: &str = "location, source_id, size, mtime, missing, scripts, subtitles";
+
+fn known_row(r: &Row<'_>) -> rusqlite::Result<(String, Known)> {
+    Ok((
+        r.get(0)?,
+        Known {
+            source_id: r.get(1)?,
+            size: r.get(2)?,
+            mtime: r.get(3)?,
+            missing: r.get(4)?,
+            scripts: r.get(5)?,
+            subtitles: r.get(6)?,
+        },
+    ))
+}
+
+/// Compares what a scan finds with the rows from before it and writes what
+/// changed.
+struct Indexer<'a> {
+    library: &'a Library,
+    source_id: &'a str,
+    options: &'a ScanOptions,
+    known: HashMap<String, Known>,
+    seen: HashSet<String>,
+    added: HashSet<MediaId>,
+    /// Videos looked at so far.
+    indexed: usize,
+    report: ScanReport,
+}
+
+impl<'a> Indexer<'a> {
+    fn new(
+        library: &'a Library,
+        source_id: &'a str,
+        options: &'a ScanOptions,
+        known: HashMap<String, Known>,
+    ) -> Indexer<'a> {
+        Indexer {
+            library,
+            source_id,
+            options,
+            known,
+            seen: HashSet::new(),
+            added: HashSet::new(),
+            indexed: 0,
+            report: ScanReport::default(),
+        }
+    }
+
+    /// Indexes `found`; `wrote` hears of each video written, with how many
+    /// were looked at.
+    fn index(&mut self, found: Vec<Attached>, mut wrote: impl FnMut(usize, PathBuf)) -> Result<()> {
+        let mut pending: Vec<(PathBuf, MediaUpsert)> = Vec::new();
+        for (video, scripts, subtitles) in found {
+            if !self.seen.insert(video.location.clone()) {
+                continue;
+            }
+            let size = video.size.and_then(|s| i64::try_from(s).ok());
+            let scripts_json = serde_json::to_string(&scripts)?;
+            let subs_json = serde_json::to_string(&subtitles)?;
+            let unchanged = !self.options.force
+                && self.known.get(&video.location).is_some_and(|k| {
+                    k.source_id == self.source_id
+                        && !k.missing
+                        && k.size == size
+                        && k.mtime == video.mtime
+                        && k.scripts == scripts_json
+                        && k.subtitles == subs_json
+                });
+            if unchanged {
+                self.report.unchanged += 1;
+                self.indexed += 1;
+                continue;
+            }
+            let mut u = MediaUpsert::new(video.location, self.source_id);
+            u.title = stem_of(&video.name).to_string();
+            u.detected = detect_name(&video.name);
+            u.size = video.size;
+            u.mtime = video.mtime;
+            u.scripts = scripts;
+            u.subtitles = subtitles;
+            u.reset_metadata = self.options.force;
+            pending.push((video.path, u));
+        }
+        let mut pending = pending.into_iter();
+        loop {
+            let batch: Vec<_> = pending
+                .by_ref()
+                .take(self.options.batch_size.max(1))
+                .collect();
+            if batch.is_empty() {
+                return Ok(());
+            }
+            let outcomes = self.library.in_tx(|c| {
+                batch
+                    .iter()
+                    .map(|(_, u)| upsert_conn(c, u))
+                    .collect::<Result<Vec<_>>>()
+            })?;
+            for ((path, _), out) in batch.into_iter().zip(outcomes) {
+                match out.status {
+                    UpsertStatus::Added => {
+                        self.added.insert(out.id);
+                    }
+                    UpsertStatus::Updated => self.report.updated += 1,
+                    UpsertStatus::Unchanged => self.report.unchanged += 1,
+                }
+                if out.restored {
+                    self.report.restored += 1;
+                }
+                self.indexed += 1;
+                wrote(self.indexed, path);
+            }
+        }
+    }
+
+    /// Marks the videos missing that weren't found, except those
+    /// `protected`, and those downloaded, which still play.
+    fn mark_missing(mut self, protected: impl Fn(&str) -> bool) -> Result<ScanReport> {
+        let gone: Vec<&String> = self
+            .known
+            .iter()
+            .filter(|(loc, k)| {
+                k.source_id == self.source_id
+                    && !k.missing
+                    && !self.seen.contains(*loc)
+                    && !protected(loc)
+            })
+            .map(|(loc, _)| loc)
+            .collect();
+        if !gone.is_empty() {
+            self.report.missing = self.library.in_tx(|c| {
+                let mut stmt = c.prepare_cached(
+                    "UPDATE media SET missing = 1 WHERE location = ?1
+                         AND NOT EXISTS (SELECT 1 FROM downloads d
+                                         WHERE d.media_id = media.id AND d.state = 'done')",
+                )?;
+                let mut n = 0;
+                for loc in &gone {
+                    n += stmt.execute(params![loc])?;
+                }
+                Ok(n)
+            })?;
+        }
+        self.report.added = self.added.len();
+        Ok(self.report)
+    }
+}
+
+/// A scan of a source's folders as the app lists them
+/// ([`Library::scan_source`]). Dropped before [`finish`](Self::finish), it
+/// marks nothing missing.
+pub struct SourceScan<'a> {
+    indexer: Indexer<'a>,
+    /// Folders and files left out, whose videos stay as they are.
+    left_out: Vec<String>,
+}
+
+impl SourceScan<'_> {
+    /// Indexes the videos of one listed folder, with the scripts and
+    /// subtitles beside them. Hidden files are left out.
+    pub fn folder(&mut self, entries: &[Entry]) -> Result<()> {
+        let mut files = DirFiles::default();
+        let mut sides = HashMap::new();
+        for e in entries {
+            let hidden = e.name.starts_with('.');
+            match e.kind {
+                EntryKind::Video if hidden => self.leave_out(&e.location),
+                EntryKind::Video => files.videos.push(FoundVideo {
+                    path: PathBuf::new(),
+                    location: e.location.clone(),
+                    name: e.name.clone(),
+                    size: e.size,
+                    mtime: e.modified,
+                }),
+                EntryKind::Other if is_script_name(&e.name) || is_subtitle_name(&e.name) => {
+                    files.side.push(e.name.clone());
+                    sides.insert(e.name.clone(), e.location.clone());
+                }
+                EntryKind::Directory | EntryKind::Other => {}
+            }
+        }
+        let found = attach(files, None, |name| {
+            sides.get(&name).cloned().unwrap_or(name)
+        });
+        self.indexer.index(found, |_, _| {})?;
+        self.indexer.report.videos = self.indexer.seen.len();
+        Ok(())
+    }
+
+    /// Leaves the videos at and below `location` as they are.
+    pub fn leave_out(&mut self, location: &str) {
+        self.left_out.push(location.to_string());
+    }
+
+    /// Like [`leave_out`](Self::leave_out), for a folder that couldn't be
+    /// listed.
+    pub fn unreadable(&mut self, location: &str, message: String) {
+        self.indexer.report.errors.push(ScanError {
+            path: location.into(),
+            message,
+        });
+        self.leave_out(location);
+    }
+
+    /// Videos found so far.
+    pub fn videos(&self) -> usize {
+        self.indexer.report.videos
+    }
+
+    /// Ends the scan without marking anything missing, for one that didn't
+    /// get to every folder.
+    pub fn stop(mut self) -> ScanReport {
+        self.indexer.report.added = self.indexer.added.len();
+        self.indexer.report
+    }
+
+    /// Marks the source's videos missing that were in no listed folder.
+    pub fn finish(self) -> Result<ScanReport> {
+        let left_out = self.left_out;
+        self.indexer
+            .mark_missing(|loc| left_out.iter().any(|folder| is_in(loc, folder)))
+    }
+}
+
+/// Whether the source location `location` is `folder` or below it. Its key is
+/// one encoded path, a folder's ending in a slash.
+fn is_in(location: &str, folder: &str) -> bool {
+    const SLASH: &str = "%2F";
+    location
+        .strip_prefix(folder)
+        .is_some_and(|rest| rest.is_empty() || folder.ends_with(SLASH) || rest.starts_with(SLASH))
+}
+
+/// Whether a scan leaves out the folder `name` of a server: those it leaves
+/// out on the headset, and what NAS boxes keep for themselves.
+pub fn is_skipped_on_server(name: &str) -> bool {
+    const SKIP: [&str; 4] = ["@eaDir", "@Recycle", "#recycle", "#snapshot"];
+    is_skipped(name.as_ref()) || SKIP.iter().any(|s| name.eq_ignore_ascii_case(s))
+}
+
 impl Library {
+    /// Starts a scan of the folders of source `source_id`, which the app
+    /// lists and hands over one by one: each folder's videos are in the
+    /// library at once. Of `options`, [`force`](ScanOptions::force) and
+    /// [`batch_size`](ScanOptions::batch_size) count.
+    pub fn scan_source<'a>(
+        &'a self,
+        source_id: &'a str,
+        options: &'a ScanOptions,
+    ) -> Result<SourceScan<'a>> {
+        let known = self.with(|c| {
+            let sql = format!("SELECT {KNOWN_COLUMNS} FROM media WHERE source_id = ?1");
+            let mut stmt = c.prepare(&sql)?;
+            let rows = stmt.query_map([source_id], known_row)?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })?;
+        Ok(SourceScan {
+            indexer: Indexer::new(self, source_id, options, known),
+            left_out: Vec::new(),
+        })
+    }
+
     /// Scans `root` recursively and indexes its videos under `source_id`.
     ///
     /// The file system is walked without holding the library lock; rows
@@ -283,17 +593,14 @@ impl Library {
         // Where a file under the folder is located.
         let locate = |path: &Path| -> Option<String> {
             match &options.location_root {
-                Some(base) => match path.strip_prefix(&root).ok()?.to_str()? {
+                Some(base) => match &*location(path.strip_prefix(&root).ok()?)? {
                     "" => Some(base.clone()),
                     rest => Some(format!("{}/{rest}", base.trim_end_matches('/'))),
                 },
-                None => path.to_str().map(str::to_string),
+                None => location(path),
             }
         };
-        let mut report = ScanReport {
-            root: root.clone(),
-            ..ScanReport::default()
-        };
+        let mut errors: Vec<ScanError> = Vec::new();
         let mut status = ScanProgress {
             phase: ScanPhase::Walking,
             files_seen: 0,
@@ -315,7 +622,7 @@ impl Library {
                 Err(err) => {
                     let path = err.path().map(Path::to_path_buf).unwrap_or(root.clone());
                     unreadable.push(locate(&path).unwrap_or_else(|| path_string(&path)));
-                    report.errors.push(ScanError {
+                    errors.push(ScanError {
                         path,
                         message: err.to_string(),
                     });
@@ -327,7 +634,7 @@ impl Library {
             }
             status.files_seen += 1;
             let Some(name) = entry.file_name().to_str() else {
-                report.errors.push(ScanError {
+                errors.push(ScanError {
                     path: entry.path().to_path_buf(),
                     message: "file name is not valid UTF-8".into(),
                 });
@@ -342,7 +649,7 @@ impl Library {
                         unreadable.push(
                             locate(entry.path()).unwrap_or_else(|| path_string(entry.path())),
                         );
-                        report.errors.push(ScanError {
+                        errors.push(ScanError {
                             path: entry.path().to_path_buf(),
                             message: err.to_string(),
                         });
@@ -350,7 +657,7 @@ impl Library {
                     }
                 };
                 let Some(location) = locate(entry.path()) else {
-                    report.errors.push(ScanError {
+                    errors.push(ScanError {
                         path: entry.path().to_path_buf(),
                         message: "path is not valid UTF-8".into(),
                     });
@@ -363,43 +670,22 @@ impl Library {
                     path: entry.path().to_path_buf(),
                     location,
                     name,
-                    size: meta.len(),
+                    size: Some(meta.len()),
                     mtime: mtime_secs(&meta),
                 });
             } else if is_script_name(&name) || is_subtitle_name(&name) {
                 dirs.entry(parent).or_default().side.push(name);
             }
         }
-        report.videos = status.videos_found;
 
         // 2. Attach side files.
-        let interactive: Option<(PathBuf, Vec<String>)> = options
-            .interactive_dir
-            .as_ref()
-            .map(|d| (d.clone(), list_interactive(d)))
-            .filter(|(_, names)| !names.is_empty());
-        let mut found: Vec<(FoundVideo, Vec<String>, Vec<String>)> = Vec::new();
+        let interactive = Interactive::of(options);
+        let mut found: Vec<Attached> = Vec::new();
         for (dir, files) in dirs {
-            let stems: Vec<&str> = files.videos.iter().map(|v| stem_of(&v.name)).collect();
-            let matched = match_side_files(&stems, &files.side);
-            let fallback: Vec<(Vec<String>, Vec<String>)> = match &interactive {
-                Some((_, names)) => match_side_files(&stems, names),
-                None => Vec::new(),
-            };
-            for (i, ((scripts, subs), video)) in matched.into_iter().zip(files.videos).enumerate() {
-                let side = |s: String| {
-                    let p = dir.join(s);
-                    locate(&p).unwrap_or_else(|| path_string(&p))
-                };
-                let mut scripts: Vec<String> = scripts.into_iter().map(side).collect();
-                if scripts.is_empty()
-                    && let (Some((idir, _)), Some((fs, _))) = (&interactive, fallback.get(i))
-                {
-                    scripts = fs.iter().map(|s| path_string(&idir.join(s))).collect();
-                }
-                let subs = subs.into_iter().map(side).collect();
-                found.push((video, scripts, subs));
-            }
+            found.extend(attach(files, interactive.as_ref(), |name| {
+                let p = dir.join(name);
+                locate(&p).unwrap_or_else(|| path_string(&p))
+            }));
         }
 
         // 3. Compare with the database and write changes.
@@ -408,122 +694,45 @@ impl Library {
             .clone()
             .unwrap_or_else(|| path_string(&root));
         let prefix = format!("{}/", base.trim_end_matches('/'));
-        let known: HashMap<String, Known> = self.with(|c| {
-            let mut stmt = c.prepare(
-                "SELECT location, source_id, size, mtime, missing, scripts, subtitles FROM media
-                 WHERE substr(location, 1, length(?1)) = ?1",
-            )?;
-            let rows = stmt.query_map([&prefix], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    Known {
-                        source_id: r.get(1)?,
-                        size: r.get(2)?,
-                        mtime: r.get(3)?,
-                        missing: r.get(4)?,
-                        scripts: r.get(5)?,
-                        subtitles: r.get(6)?,
-                    },
-                ))
-            })?;
+        let known = self.with(|c| {
+            let mut stmt = c.prepare(&format!(
+                "SELECT {KNOWN_COLUMNS} FROM media WHERE substr(location, 1, length(?1)) = ?1"
+            ))?;
+            let rows = stmt.query_map([&prefix], known_row)?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })?;
-
         status.phase = ScanPhase::Indexing;
-        let mut seen: HashSet<String> = HashSet::with_capacity(found.len());
-        let mut pending: Vec<(PathBuf, MediaUpsert)> = Vec::new();
-        for (video, scripts, subtitles) in found {
-            seen.insert(video.location.clone());
-            let size = i64::try_from(video.size).ok();
-            let scripts_json = serde_json::to_string(&scripts)?;
-            let subs_json = serde_json::to_string(&subtitles)?;
-            let unchanged = !options.force
-                && known.get(&video.location).is_some_and(|k| {
-                    k.source_id == source_id
-                        && !k.missing
-                        && k.size == size
-                        && k.mtime == video.mtime
-                        && k.scripts == scripts_json
-                        && k.subtitles == subs_json
-                });
-            if unchanged {
-                report.unchanged += 1;
-                status.indexed += 1;
-                continue;
-            }
-            let mut u = MediaUpsert::new(video.location, source_id);
-            u.title = stem_of(&video.name).to_string();
-            u.detected = detect_name(&video.name);
-            u.size = Some(video.size);
-            u.mtime = video.mtime;
-            u.scripts = scripts;
-            u.subtitles = subtitles;
-            u.reset_metadata = options.force;
-            pending.push((video.path, u));
-        }
-        let mut added: HashSet<MediaId> = HashSet::new();
-        for batch in pending.chunks(options.batch_size.max(1)) {
-            let outcomes = self.in_tx(|c| {
-                batch
-                    .iter()
-                    .map(|(_, u)| upsert_conn(c, u))
-                    .collect::<Result<Vec<_>>>()
-            })?;
-            for ((path, _), out) in batch.iter().zip(outcomes) {
-                match out.status {
-                    UpsertStatus::Added => {
-                        added.insert(out.id);
-                    }
-                    UpsertStatus::Updated => report.updated += 1,
-                    UpsertStatus::Unchanged => report.unchanged += 1,
-                }
-                if out.restored {
-                    report.restored += 1;
-                }
-                status.indexed += 1;
-                status.current = Some(path.clone());
-                progress(&status);
-            }
-        }
+        let mut indexer = Indexer::new(self, source_id, options, known);
+        indexer.report = ScanReport {
+            root,
+            videos: status.videos_found,
+            errors,
+            ..ScanReport::default()
+        };
+        indexer.index(found, |indexed, path| {
+            status.indexed = indexed;
+            status.current = Some(path);
+            progress(&status);
+        })?;
 
         // Before marking what disappeared, so what moved counts as neither
         // new nor missing.
-        for id in self.follow_files()? {
-            added.remove(&id);
+        for id in self.follow_files(&prefix)? {
+            indexer.added.remove(&id);
         }
-        report.added = added.len();
 
         // 4. Mark what disappeared.
         status.phase = ScanPhase::MarkingMissing;
         status.current = None;
         progress(&status);
-        let protected = |loc: &str| {
+        indexer.mark_missing(|loc| {
             unreadable.iter().any(|u| {
                 loc == u
                     || loc
                         .strip_prefix(u.as_str())
                         .is_some_and(|r| r.starts_with('/'))
             })
-        };
-        let gone: Vec<&String> = known
-            .iter()
-            .filter(|(loc, k)| {
-                k.source_id == source_id && !k.missing && !seen.contains(*loc) && !protected(loc)
-            })
-            .map(|(loc, _)| loc)
-            .collect();
-        if !gone.is_empty() {
-            report.missing = self.in_tx(|c| {
-                let mut stmt =
-                    c.prepare_cached("UPDATE media SET missing = 1 WHERE location = ?1")?;
-                let mut n = 0;
-                for loc in &gone {
-                    n += stmt.execute(params![loc])?;
-                }
-                Ok(n)
-            })?;
-        }
-        Ok(report)
+        })
     }
 }
 
@@ -653,7 +862,7 @@ mod tests {
         );
         assert_eq!(calls.last().unwrap().phase, ScanPhase::MarkingMissing);
 
-        let loc = |p: &Path| p.to_str().unwrap().to_string();
+        let loc = |p: &Path| location(p).unwrap();
         let scene = lib
             .get_by_location(&loc(&root.join("Scene_180_LR.mp4")))
             .unwrap()
@@ -706,7 +915,7 @@ mod tests {
         let r1 = lib.scan_folder(&root, "local", &o, |_| {}).unwrap();
         assert_eq!(r1.added, 3);
 
-        let loc = |n: &str| root.join(n).to_str().unwrap().to_string();
+        let loc = |n: &str| location(&root.join(n)).unwrap();
         let b = lib.get_by_location(&loc("b.mp4")).unwrap().unwrap();
         lib.set_rating(b.id, 4).unwrap();
         lib.set_tags(b.id, &["keep"]).unwrap();
@@ -886,5 +1095,131 @@ mod tests {
             assert_eq!(r.errors.len(), 1);
             assert_eq!(r.missing, 0);
         }
+    }
+
+    /// A location in the share `nas`; a folder's ends in a slash.
+    fn on_nas(path: &str) -> String {
+        let key = percent_encoding::utf8_percent_encode(path, percent_encoding::NON_ALPHANUMERIC);
+        format!("source://source/nas/smb/{key}")
+    }
+
+    fn entry(path: &str, size: u64) -> Entry {
+        let name = path.rsplit('/').next().unwrap();
+        let kind = if is_video_name(name) {
+            EntryKind::Video
+        } else {
+            EntryKind::Other
+        };
+        Entry {
+            size: Some(size),
+            modified: Some(1_700_000_000),
+            ..Entry::new(name, on_nas(path), kind)
+        }
+    }
+
+    fn titles(lib: &Library) -> Vec<String> {
+        let mut titles: Vec<String> = lib
+            .search(&crate::Query::default())
+            .unwrap()
+            .into_iter()
+            .map(|r| r.title)
+            .collect();
+        titles.sort();
+        titles
+    }
+
+    #[test]
+    fn a_shares_folders_are_indexed_as_they_are_listed() {
+        let lib = Library::open_in_memory().unwrap();
+        let options = opts(None);
+        let top = [
+            entry("Scene_180_LR.mp4", 10),
+            entry("Scene_180_LR.funscript", 1),
+            entry("Scene_180_LR.en.srt", 1),
+            entry("notes.txt", 1),
+            entry(".hidden.mp4", 1),
+        ];
+        let mut scan = lib.scan_source("nas", &options).unwrap();
+        scan.folder(&top).unwrap();
+        assert_eq!(titles(&lib), ["Scene_180_LR"], "there before the scan ends");
+        scan.folder(&[entry("Films/Film.mkv", 20)]).unwrap();
+        assert_eq!(scan.videos(), 2);
+        let report = scan.finish().unwrap();
+        assert_eq!((report.videos, report.added, report.missing), (2, 2, 0));
+        let scene = lib
+            .get_by_location(&on_nas("Scene_180_LR.mp4"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(scene.detected.format.projection, Projection::EQUIRECT_180);
+        assert_eq!(scene.scripts, [on_nas("Scene_180_LR.funscript")]);
+        assert_eq!(scene.subtitles, [on_nas("Scene_180_LR.en.srt")]);
+
+        // The same again writes nothing; a replaced file is read anew.
+        let mut scan = lib.scan_source("nas", &options).unwrap();
+        scan.folder(&top).unwrap();
+        scan.folder(&[entry("Films/Film.mkv", 21)]).unwrap();
+        let report = scan.finish().unwrap();
+        assert_eq!((report.unchanged, report.updated, report.added), (1, 1, 0));
+    }
+
+    #[test]
+    fn only_videos_gone_from_a_listed_folder_go_missing() {
+        let lib = Library::open_in_memory().unwrap();
+        let options = opts(None);
+        let paths = [
+            "stays.mp4",
+            "gone.mp4",
+            "downloaded.mp4",
+            "Closed/film.mp4",
+            "Closed too/film.mp4",
+            "#recycle/old.mp4",
+        ];
+        let mut scan = lib.scan_source("nas", &options).unwrap();
+        scan.folder(&paths.map(|p| entry(p, 1))).unwrap();
+        scan.finish().unwrap();
+        let other = lib
+            .upsert(&MediaUpsert::new("/home/deck/x.mp4", "local"))
+            .unwrap()
+            .id;
+        let id = |path: &str| lib.get_by_location(&on_nas(path)).unwrap().unwrap().id;
+        let downloaded = id("downloaded.mp4");
+        lib.add_download(downloaded, "/d", "downloaded.mp4", None)
+            .unwrap();
+        lib.finish_download(downloaded, 1).unwrap();
+
+        // Given up on, it says nothing about what it didn't get to.
+        let mut scan = lib.scan_source("nas", &options).unwrap();
+        scan.folder(&[entry("stays.mp4", 1)]).unwrap();
+        assert_eq!(scan.stop().missing, 0);
+
+        let mut scan = lib.scan_source("nas", &options).unwrap();
+        scan.folder(&[entry("stays.mp4", 1)]).unwrap();
+        scan.unreadable(&on_nas("Closed/"), "denied".into());
+        scan.leave_out(&on_nas("#recycle/"));
+        let report = scan.finish().unwrap();
+        assert_eq!((report.missing, report.errors.len()), (2, 1));
+        let missing = |id| lib.get(id).unwrap().unwrap().missing;
+        assert!(missing(id("gone.mp4")) && missing(id("Closed too/film.mp4")));
+        for path in [
+            "stays.mp4",
+            "downloaded.mp4",
+            "Closed/film.mp4",
+            "#recycle/old.mp4",
+        ] {
+            assert!(!missing(id(path)), "{path}");
+        }
+        assert!(!missing(other), "another source's");
+
+        let mut scan = lib.scan_source("nas", &options).unwrap();
+        scan.folder(&[entry("gone.mp4", 1)]).unwrap();
+        assert_eq!(scan.finish().unwrap().restored, 1);
+    }
+
+    #[test]
+    fn a_nas_keeps_its_own_folders_out_of_a_scan() {
+        for name in [".Trash", "@eaDir", "#Recycle", "$RECYCLE.BIN", "steamapps"] {
+            assert!(is_skipped_on_server(name), "{name}");
+        }
+        assert!(!is_skipped_on_server("Videos"));
     }
 }

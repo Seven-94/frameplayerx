@@ -118,8 +118,9 @@ fn fs_sky(in: VsOut) -> @location(0) vec4<f32> {
         * smoothstep(0.12, 0.32, d.y);
     let c = ((sky + star) * far.r + vec3<f32>(1.0, 0.72, 0.42) * far.g) * in.shade.x;
     // So dark a gradient has only a few steps in 8 bits: grain as fine as a
-    // step keeps them from showing as bands.
+    // step keeps them from showing as bands. Black is left alone: some GPUs
+    // round up to the first step early.
     let grain = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715)))) - 0.5;
     let one = max(vec3<f32>(0.0003035), 0.0089 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(0.583)));
-    return vec4<f32>(max(c + grain * one, vec3<f32>(0.0)), 1.0);
+    return vec4<f32>(select(max(c + grain * one, vec3<f32>(0.0)), vec3<f32>(0.0), c <= vec3<f32>(0.0)), 1.0);
 }

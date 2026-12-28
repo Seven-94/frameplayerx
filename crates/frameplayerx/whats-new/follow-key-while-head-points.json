@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "The F key no longer changes Screen follows you while you point with your head. It tells you why instead.",
+  "de": "Die Taste F ändert „Bildschirm folgt Ihnen“ nicht mehr, während Sie mit dem Kopf zeigen. Stattdessen sagt sie Ihnen, warum.",
+  "es": "La tecla F ya no cambia «La pantalla te sigue» mientras apuntas con la cabeza. En su lugar te dice por qué.",
+  "fr": "La touche F ne change plus « L’écran vous suit » pendant que vous pointez avec la tête. Elle vous dit plutôt pourquoi.",
+  "pl": "Klawisz F nie zmienia już opcji „Ekran podąża za tobą”, gdy wskazujesz głową. Zamiast tego mówi dlaczego.",
+  "ja": "頭で指している間は、F キーで「画面が追従」が切り替わらなくなり、代わりにその理由を表示します。",
+  "zh-CN": "用头部指向时，F 键不再更改“屏幕跟随你”，而是告诉你原因。",
+  "zh-TW": "用頭部指向時，F 鍵不再變更「螢幕跟隨您」，而是告訴您原因。"
+}

@@ -1,7 +1,7 @@
 //! Where the on-screen keyboard's keys are in each language the interface
 //! comes in.
 
-use crate::ime::Method;
+use crate::input::ime::Method;
 
 /// The keys of one language's keyboard.
 #[derive(Debug)]

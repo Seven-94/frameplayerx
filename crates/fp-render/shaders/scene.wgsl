@@ -112,6 +112,9 @@ struct Params {
     // Edge trim: x, y how far in the edge of what the key and the mask keep
     // is pulled, and z, w a pixel's size, all shares of each eye's picture
     trim: vec4<f32>,
+    // 3D from a 2D picture (src/depth3d.rs): x how much of `shifts` applies,
+    // 0 none; y which shifts they are, to tell them apart
+    depth3d: vec4<f32>,
 };
 
 struct PushConstants {
@@ -126,6 +129,9 @@ struct PushConstants {
 @group(0) @binding(14) var subtitles: texture_2d<f32>;
 // The aurora's panorama (src/sky.rs), past the subtitles.
 @group(0) @binding(15) var sky: texture_2d<f32>;
+// How far along the row each eye reads a flat 2D picture shown in 3D, a share
+// of its width: the left eye's in red, the right one's in green.
+@group(0) @binding(16) var shifts: texture_2d<f32>;
 var<immediate> pc: PushConstants;
 
 struct VsOut {
@@ -597,7 +603,11 @@ fn shade(in: VsOut, anti_shimmer: bool, comfort: bool, glow: bool) -> vec4<f32> 
     if (uv.x < 0.0) {
         return surround(origin, world_dir, one_pixel, pixel);
     }
-    let tuv = stored_uv(to_eye_rect(uv, eye));
+    var at = uv;
+    if (flat && params.depth3d.x > 0.0) {
+        at.x = in_depth(uv, eye);
+    }
+    let tuv = stored_uv(to_eye_rect(at, eye));
     // The most of the video's pixels this one averages either way.
     var span = 1.0;
     var rgb: vec3<f32>;
@@ -657,6 +667,13 @@ fn shade(in: VsOut, anti_shimmer: bool, comfort: bool, glow: bool) -> vec4<f32> 
         around = glow_round(flat_surface(origin, world_dir).xy, around);
     }
     return mix(around, out, cover);
+}
+
+// Where across a 2D picture `eye` reads the point `uv` of it in 3D.
+fn in_depth(uv: vec2<f32>, eye: u32) -> f32 {
+    let by = textureSampleLevel(shifts, samp, uv, 0.0).rg;
+    let x = uv.x + select(by.x, by.y, eye == 1u) * params.depth3d.x;
+    return clamp(x, params.crop.x, 1.0 - params.crop.x);
 }
 
 fn yuv_to_rgb(y: f32, c: vec2<f32>) -> vec3<f32> {
@@ -739,7 +756,8 @@ fn dithered(c: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
     // How much light a step is there: sRGB's slope, near enough in the dark,
     // where bands show, and less than it in bright parts.
     let level = max(vec3<f32>(1.0 / 12.92), 1.38 * sqrt(c)) / 255.0;
-    return max(c + (n - 0.5) * level, vec3<f32>(0.0));
+    // Black is left alone: some GPUs round up to the first step early.
+    return select(max(c + (n - 0.5) * level, vec3<f32>(0.0)), c, c <= vec3<f32>(0.0));
 }
 
 // What is round a flat screen (and the menus) where nothing else is drawn:
@@ -1039,6 +1057,23 @@ fn fs_glow_colours(in: VsOut) -> @location(0) vec4<f32> {
         }
     }
     return vec4<f32>(sum / f32(24u * eyes), 1.0);
+}
+
+// What the depth model sees (src/depth3d.rs): the whole picture as the eye
+// passes show it, gamma coded, each pixel the mean of the 4 x 4 samples over it.
+@fragment
+fn fs_depth_input(in: VsOut) -> @location(0) vec4<f32> {
+    let pixel = vec2<f32>(dpdx(in.ndc.x), dpdy(in.ndc.y)) * 0.5;
+    let middle = in.ndc * 0.5 + 0.5;
+    var sum = vec3<f32>(0.0);
+    for (var j = 0u; j < 4u; j++) {
+        for (var i = 0u; i < 4u; i++) {
+            let off = (vec2<f32>(f32(i), f32(j)) - 1.5) * 0.25 * pixel;
+            sum += sample_yuv(stored_uv(middle + off));
+        }
+    }
+    let c = shown(sum / 16.0);
+    return vec4<f32>(pow(c, vec3<f32>(1.0 / 2.2)), 1.0);
 }
 
 // Comfort focus's samples (src/focus.rs, matched by focus.wgsl), drawn into a

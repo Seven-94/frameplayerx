@@ -1,11 +1,11 @@
 {
   "kind": "fix",
-  "en": "In Settings › Controller and Settings › Bluetooth and USB, long descriptions now wrap instead of running over the text beside them. Settings › Haptics no longer runs past the panel's edge.",
-  "de": "Unter Einstellungen › Controller und Einstellungen › Bluetooth und USB brechen lange Beschreibungen jetzt um, statt über den Text daneben zu laufen. Einstellungen › Haptik ragt nicht mehr über den Rand des Panels hinaus.",
-  "es": "En Ajustes › Mando y en Ajustes › Bluetooth y USB, las descripciones largas ahora pasan a otra línea en lugar de montarse sobre el texto de al lado. Ajustes › Hápticos ya no se sale del borde del panel.",
-  "fr": "Dans Paramètres › Manette et Paramètres › Bluetooth et USB, les longues descriptions passent maintenant à la ligne au lieu de chevaucher le texte d’à côté. Paramètres › Haptique ne dépasse plus du bord du panneau.",
-  "pl": "W Ustawienia › Kontroler i Ustawienia › Bluetooth i USB długie opisy zawijają się teraz do następnej linii, zamiast nachodzić na tekst obok. Strona Ustawienia › Haptyka nie wychodzi już poza krawędź panelu.",
-  "ja": "「設定」›「コントローラー」と「設定」›「Bluetooth と USB」で、長い説明が隣の文字に重ならず、折り返して表示されるようになりました。「設定」›「ハプティクス」がパネルの端からはみ出すこともなくなりました。",
-  "zh-CN": "在“设置”›“控制器”和“设置”›“蓝牙和 USB”中，较长的说明现在会自动换行，不再与旁边的文字重叠。“设置”›“触觉”页面也不再超出面板边缘。",
-  "zh-TW": "在「設定 › 控制器」和「設定 › 藍牙與 USB」中，較長的說明現在會自動換行，不再與旁邊的文字重疊。「設定 › 觸覺回饋」頁面也不再超出面板邊緣。"
+  "en": "In Settings › Frame controller and Settings › Input devices, long descriptions now wrap instead of running over the text beside them. Settings › Haptics no longer runs past the panel's edge.",
+  "de": "Unter Einstellungen › Frame-Controller und Einstellungen › Eingabegeräte brechen lange Beschreibungen jetzt um, statt über den Text daneben zu laufen. Einstellungen › Haptik ragt nicht mehr über den Rand des Panels hinaus.",
+  "es": "En Ajustes › Mando de Frame y en Ajustes › Dispositivos de entrada, las descripciones largas ahora pasan a otra línea en lugar de montarse sobre el texto de al lado. Ajustes › Hápticos ya no se sale del borde del panel.",
+  "fr": "Dans Paramètres › Manette du Frame et Paramètres › Périphériques d’entrée, les longues descriptions passent maintenant à la ligne au lieu de chevaucher le texte d’à côté. Paramètres › Haptique ne dépasse plus du bord du panneau.",
+  "pl": "W Ustawienia › Kontroler Frame i Ustawienia › Urządzenia wejściowe długie opisy zawijają się teraz do następnej linii, zamiast nachodzić na tekst obok. Strona Ustawienia › Haptyka nie wychodzi już poza krawędź panelu.",
+  "ja": "「設定」›「Frame コントローラー」と「設定」›「入力デバイス」で、長い説明が隣の文字に重ならず、折り返して表示されるようになりました。「設定」›「ハプティクス」がパネルの端からはみ出すこともなくなりました。",
+  "zh-CN": "在“设置”›“Frame 控制器”和“设置”›“输入设备”中，较长的说明现在会自动换行，不再与旁边的文字重叠。“设置”›“触觉”页面也不再超出面板边缘。",
+  "zh-TW": "在「設定 › Frame 控制器」和「設定 › 輸入裝置」中，較長的說明現在會自動換行，不再與旁邊的文字重疊。「設定 › 觸覺回饋」頁面也不再超出面板邊緣。"
 }

@@ -22,6 +22,9 @@ pub struct BenchOptions {
     pub frames_after_seek: usize,
     /// Checksum these frame numbers (0-based, counted from the start).
     pub checksum: Vec<usize>,
+    /// Hand the pictures over as the player does while
+    /// [`crate::shared_frames`] is on, which leaves nothing to checksum.
+    pub share: bool,
 }
 
 impl Default for BenchOptions {
@@ -32,6 +35,7 @@ impl Default for BenchOptions {
             seek: None,
             frames_after_seek: 60,
             checksum: Vec::new(),
+            share: false,
         }
     }
 }
@@ -61,7 +65,7 @@ pub struct BenchReport {
 }
 
 /// FNV-1a over Y, then U, then V samples, so NV12 and I420 decodes of the
-/// same picture hash alike. Q10C frames hash their compressed buffer, which
+/// same picture hash alike, as do P010 and 10-bit I420. Q10C frames hash their compressed buffer, which
 /// only matches other Q10C decodes.
 pub fn yuv_checksum(f: &VideoFrame) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -71,13 +75,27 @@ pub fn yuv_checksum(f: &VideoFrame) -> u64 {
     };
     let planes = f.packed_planes();
     match f.layout {
-        PixelLayout::Nv12 | PixelLayout::P010 => {
-            let bps = f.layout.bytes_per_sample() as usize;
+        PixelLayout::Nv12 => {
             planes[0].iter().for_each(|&b| eat(b));
-            for offset in [0, bps] {
-                for pair in planes[1].chunks(2 * bps) {
-                    pair[offset..offset + bps].iter().for_each(|&b| eat(b));
-                }
+            for offset in [0, 1] {
+                planes[1]
+                    .iter()
+                    .skip(offset)
+                    .step_by(2)
+                    .for_each(|&b| eat(b));
+            }
+        }
+        PixelLayout::P010 => {
+            // The 10 bits are the high ones.
+            let mut sample = |s: [u8; 2]| {
+                let v = u16::from_le_bytes(s) >> 6;
+                v.to_le_bytes().into_iter().for_each(&mut eat);
+            };
+            let [luma, chroma] = [0, 1].map(|p| planes[p].as_chunks::<2>().0);
+            luma.iter().for_each(|&s| sample(s));
+            for offset in [0, 1] {
+                let samples = chroma.iter().skip(offset).step_by(2);
+                samples.for_each(|&s| sample(s));
             }
         }
         PixelLayout::Q10c => {
@@ -182,7 +200,10 @@ pub fn decode_bench(
     let vi = input
         .best_stream(ff::AVMEDIA_TYPE_VIDEO)
         .ok_or(Error::NoStream("video"))?;
-    let dec = Decoder::open(&input, vi, opts.hw)?;
+    let mut dec = Decoder::open(&input, vi, opts.hw)?;
+    if opts.share {
+        dec.share_frames();
+    }
     let mut report = BenchReport {
         decoder: dec.name.clone(),
         hardware: dec.hardware,

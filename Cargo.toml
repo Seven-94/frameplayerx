@@ -48,8 +48,10 @@ libc = "0.2.190"
 libloading = "0.8"
 log = "0.4"
 openxr = { version = "0.22.0", default-features = false }
+quick-xml = "0.42"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
+socket2 = "0.6"
 tempfile = "3"
 thiserror = "2.0.18"
 tiny_http = "0.12"
@@ -58,6 +60,9 @@ tiny_http = "0.12"
 # anywhere in the tree.
 ureq = { version = "3.5", default-features = false }
 # Pure-Rust inflate (zlib-rs backend); no C zlib, bzip2, zstd or lzma.
+# The PC version: COM (Direct3D 11, WASAPI), and plain Win32 calls.
+windows = "0.62.2"
+windows-sys = "0.61.2"
 zip = { version = "9.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [profile.release]

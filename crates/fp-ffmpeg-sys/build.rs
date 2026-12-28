@@ -2,13 +2,18 @@
 //! libass beside them.
 //!
 //! Library directory: `$FP_FFMPEG_LIB_DIR`, else
-//! `<workspace>/third_party/ffmpeg/<target arch>/lib`.
+//! `<workspace>/third_party/ffmpeg/<target arch>/lib`, or
+//! `<target arch>-windows` there.
 
 use std::path::PathBuf;
 
 fn main() {
     println!("cargo:rerun-if-env-changed=FP_FFMPEG_LIB_DIR");
-    let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    let mut arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    let windows = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
+    if windows {
+        arch += "-windows";
+    }
     let dir = match std::env::var_os("FP_FFMPEG_LIB_DIR") {
         Some(d) => PathBuf::from(d),
         None => {
@@ -19,7 +24,12 @@ fn main() {
                 .join("lib")
         }
     };
-    if !dir.join("libavcodec.so").exists() {
+    let library = if windows {
+        "avcodec.lib"
+    } else {
+        "libavcodec.so"
+    };
+    if !dir.join(library).exists() {
         println!(
             "cargo:warning=FFmpeg libraries not found in {}; run tools/build-ffmpeg.sh {}",
             dir.display(),

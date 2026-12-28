@@ -2,6 +2,7 @@
 //! one tile. Its panel is hidden between hovers, so pointing at the seek bar
 //! again doesn't build it anew, and released when the video closes.
 
+use super::panels::panel;
 use super::*;
 use crate::ui::player::SeekHover;
 use crate::ui::{theme, widgets};
@@ -33,8 +34,8 @@ impl App {
     pub(super) fn seek_preview_shown(&self) -> bool {
         self.seek_preview
             .as_ref()
-            .is_some_and(|p| p.open == self.open_seq && p.panel.visible)
-            && !self.ui.tracks_open
+            .is_some_and(|p| p.open == self.opening.seq() && p.panel.visible)
+            && !self.ui.tracks.open
     }
 
     pub(super) fn paint_seek_preview(
@@ -48,12 +49,12 @@ impl App {
                 && self.panels[BAR].visible
                 && self.ui_visible
                 && !self.show_browser
-                && !self.ui.tracks_open
+                && !self.ui.tracks.open
         });
         if self
             .seek_preview
             .as_ref()
-            .is_some_and(|p| p.open != self.open_seq)
+            .is_some_and(|p| p.open != self.opening.seq())
         {
             self.release_seek_preview(renderer);
         }
@@ -62,17 +63,22 @@ impl App {
         if let Some(playback) = self.playback.as_mut() {
             // Without the server's previews, the file's own keyframes; a
             // transcode can't be read for them.
-            if hover.is_some() && playback.trickplay.is_none() && playback.transcoding.is_none() {
-                playback.trickplay = Some(crate::trickplay::Preview::live(
+            if hover.is_some()
+                && playback.trickplay.is_none()
+                && playback.transcoding.is_none()
+                && !playback.one_reader
+            {
+                playback.trickplay = Some(playback::trickplay::Preview::live(
                     self.services.opener.clone(),
-                    playback.request.source_id.clone(),
+                    playback.request.opened_through(),
                     playback.request.location.clone(),
                     playback.player.info().video,
                 ));
             }
             if let Some(preview) = playback.trickplay.as_mut() {
-                let crop =
-                    crate::prober::crop(fp_library::ThumbnailCrop::for_format(&playback.format));
+                let crop = crate::services::prober::crop(fp_library::ThumbnailCrop::for_format(
+                    &playback.format,
+                ));
                 ready = preview.update(
                     hover.as_ref().map(|hover| hover.time),
                     playback.player.duration(),
@@ -105,7 +111,7 @@ impl App {
                     .settings
                     .ui_scale
                     .clamp(*UI_SCALES.start(), *UI_SCALES.end());
-                self.seek_preview = Some(SeekPreview::new(self.open_seq, scale, image));
+                self.seek_preview = Some(SeekPreview::new(self.opening.seq(), scale, image));
             }
         }
         let Some(preview) = self.seek_preview.as_mut() else {
@@ -134,7 +140,7 @@ impl App {
         }
     }
 
-    fn release_seek_preview(&mut self, renderer: &mut Renderer) {
+    pub(super) fn release_seek_preview(&mut self, renderer: &mut Renderer) {
         if let Some(preview) = self.seek_preview.take() {
             if let Some(panel) = preview.panel.id {
                 renderer.destroy_panel(panel);

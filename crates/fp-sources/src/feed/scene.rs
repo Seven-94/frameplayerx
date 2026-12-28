@@ -441,7 +441,7 @@ impl FeedLibrary {
                 _ => '_',
             })
             .collect();
-        fp_core::dirs::cache_dir()
+        fp_core::dirs::own_cache_dir()
             .join("feeds")
             .join(format!("{name}.json"))
     }
@@ -472,7 +472,7 @@ impl FeedLibrary {
     pub fn save(&self, path: &Path) -> Result<()> {
         let json = serde_json::to_vec(self)
             .map_err(|e| Error::Config(format!("cannot serialize the feed listing: {e}")))?;
-        crate::config::write_private(path, &json)?;
+        fp_core::files::write_private(path, &json)?;
         Ok(())
     }
 

@@ -1,16 +1,78 @@
 //! Playlists: the tab listing them, a playlist's own page, and the picker
 //! that adds videos to one.
 
+use super::confirm::Confirm;
 use super::page::{self, Card};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind};
-use super::{Action, View, icons};
+use super::{Action, DeleteAction, QueueAction, View, icons};
+use crate::playback::OpenRequest;
+use crate::wording::display_title;
 use egui::RichText;
-use fp_library::{MediaRecord, Playlist, PlaylistId};
+use fp_library::{MediaRecord, Playlist, PlaylistEntry, PlaylistId};
+
+/// Changes to playlists.
+#[derive(Clone, Debug)]
+pub enum PlaylistAction {
+    /// Adds videos to a playlist, or to a new one named `name`.
+    AddVideos {
+        playlist: Option<PlaylistId>,
+        name: String,
+        reqs: Vec<OpenRequest>,
+    },
+    Rename(PlaylistId, String),
+    Delete(PlaylistId),
+    /// Takes out the entry at this position.
+    RemoveVideo(PlaylistId, usize),
+    MoveVideo(PlaylistId, usize, usize),
+}
+
+/// The Playlists page, and the picker that adds videos to one.
+#[derive(Default)]
+pub struct State {
+    /// The playlist open on the page.
+    pub open: Option<PlaylistId>,
+    /// The playlists, and the open one's videos, as last read.
+    list: Option<Vec<Playlist>>,
+    entries: Option<(PlaylistId, Vec<PlaylistEntry>)>,
+    /// A new playlist's name, or the open one's while it is renamed.
+    pub name: String,
+    renaming: bool,
+    deleting: Confirm<PlaylistId>,
+    /// Videos being added to a playlist (the picker shows instead of the
+    /// screen).
+    pub picking: Option<Picking>,
+}
+
+impl State {
+    /// Back to the list of them.
+    pub fn leave(&mut self) {
+        self.open = None;
+        self.renaming = false;
+    }
+
+    /// They are read afresh when next drawn.
+    pub fn refresh(&mut self) {
+        self.list = None;
+        self.entries = None;
+    }
+}
+
+/// Videos being added to a playlist, and what the picker calls them.
+pub struct Picking {
+    pub reqs: Vec<OpenRequest>,
+    pub title: String,
+    /// Opened from a folder row's ⋯: the page is the video's, and offers
+    /// Download and Delete file too.
+    pub from_row: bool,
+    /// What Play does in place of playing the video alone: a folder row's
+    /// Play follows the folder's Queue all, as opening the row does.
+    pub play: Option<Action>,
+}
 
 /// The Playlists tab: your playlists, or the one open.
 pub fn page(ui: &mut egui::Ui, v: &mut View) {
-    if let Some(id) = v.state.playlist {
+    if let Some(id) = v.state.playlists.open {
         playlist(ui, v, id);
         return;
     }
@@ -42,8 +104,8 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
         return;
     }
     if let Some(id) = cards(ui, v, "playlists", &lists) {
-        v.state.playlist = Some(id);
-        v.state.renaming = false;
+        v.state.playlists.open = Some(id);
+        v.state.playlists.renaming = false;
     }
 }
 
@@ -51,6 +113,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
 fn playlists(v: &mut View) -> Vec<Playlist> {
     v.state
         .playlists
+        .list
         .get_or_insert_with(|| v.services.library.playlists().unwrap_or_default())
         .clone()
 }
@@ -87,16 +150,16 @@ fn cards(ui: &mut egui::Ui, v: &mut View, place: &str, lists: &[Playlist]) -> Op
 }
 
 /// A name field and the button making a playlist of `reqs` (none: empty).
-fn new_playlist(ui: &mut egui::Ui, v: &mut View, reqs: &[crate::playback::OpenRequest]) {
+fn new_playlist(ui: &mut egui::Ui, v: &mut View, reqs: &[OpenRequest]) {
     ui.horizontal(|ui| {
         ui.add(
-            egui::TextEdit::singleline(&mut v.state.playlist_name)
+            egui::TextEdit::singleline(&mut v.state.playlists.name)
                 .margin(egui::Margin::symmetric(12, 9))
                 .hint_text(tr!("playlists-new"))
                 .font(theme::font(Weight::Regular, 17.0))
                 .desired_width(360.0),
         );
-        let name = v.state.playlist_name.trim().to_string();
+        let name = v.state.playlists.name.trim().to_string();
         let label = if reqs.is_empty() {
             tr!("playlists-make")
         } else {
@@ -109,7 +172,7 @@ fn new_playlist(ui: &mut egui::Ui, v: &mut View, reqs: &[crate::playback::OpenRe
             .inner
             .clicked()
         {
-            v.actions.push(Action::AddToPlaylist {
+            v.actions.push(PlaylistAction::AddVideos {
                 playlist: None,
                 name,
                 reqs: reqs.to_vec(),
@@ -122,49 +185,39 @@ fn new_playlist(ui: &mut egui::Ui, v: &mut View, reqs: &[crate::playback::OpenRe
 /// clicked, with moving, taking out, renaming and deleting.
 fn playlist(ui: &mut egui::Ui, v: &mut View, id: PlaylistId) {
     let Some(p) = playlists(v).into_iter().find(|p| p.id == id) else {
-        v.state.playlist = None;
+        v.state.playlists.open = None;
         return;
     };
     if v.state
-        .playlist_items
+        .playlists
+        .entries
         .as_ref()
         .is_none_or(|(i, _)| *i != id)
     {
         let items = v.services.library.playlist_items(id).unwrap_or_default();
-        v.state.playlist_items = Some((id, items));
+        v.state.playlists.entries = Some((id, items));
     }
     let entries = v
         .state
-        .playlist_items
+        .playlists
+        .entries
         .as_ref()
         .map(|(_, e)| e.clone())
         .unwrap_or_default();
     let reqs: Vec<_> = entries
         .iter()
-        .map(|e| super::library::request(&e.record))
+        .map(|e| OpenRequest::of_record(&e.record))
         .collect();
-    let armed = v
-        .state
-        .delete_armed
-        .is_some_and(|t| t.elapsed().as_secs_f32() < 4.0);
     let facts = tr!("count-videos", count = entries.len());
     let back = page::header(ui, &p.name, Some(&facts), |ui| {
-        let (label, kind) = if armed {
-            (tr!("playlists-delete-confirm"), Kind::Danger)
-        } else {
-            (tr!("playlists-delete"), Kind::Secondary)
-        };
-        if widgets::button_sized(ui, Some(icons::TRASH), label, kind, 44.0).clicked() {
-            if armed {
-                v.actions.push(Action::DeletePlaylist(id));
-                v.state.delete_armed = None;
-            } else {
-                v.state.delete_armed = Some(std::time::Instant::now());
-            }
-        }
-        if armed {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(500));
+        if v.state.playlists.deleting.button(
+            ui,
+            id,
+            tr!("playlists-delete"),
+            tr!("playlists-delete-confirm"),
+            |ui, label, kind| widgets::button_sized(ui, Some(icons::TRASH), label, kind, 44.0),
+        ) {
+            v.actions.push(PlaylistAction::Delete(id));
         }
         if widgets::button_sized(
             ui,
@@ -175,8 +228,8 @@ fn playlist(ui: &mut egui::Ui, v: &mut View, id: PlaylistId) {
         )
         .clicked()
         {
-            v.state.renaming = true;
-            v.state.playlist_name = p.name.clone();
+            v.state.playlists.renaming = true;
+            v.state.playlists.name = p.name.clone();
         }
         if !reqs.is_empty()
             && widgets::button_sized(
@@ -188,23 +241,23 @@ fn playlist(ui: &mut egui::Ui, v: &mut View, id: PlaylistId) {
             )
             .clicked()
         {
-            v.actions.push(Action::PlayAll(reqs.clone(), 0));
+            v.actions.push(QueueAction::PlayAll(reqs.clone(), 0));
         }
     });
     if back {
-        v.state.playlist = None;
-        v.state.renaming = false;
+        v.state.playlists.open = None;
+        v.state.playlists.renaming = false;
         return;
     }
-    if v.state.renaming {
+    if v.state.playlists.renaming {
         ui.horizontal(|ui| {
             ui.add(
-                egui::TextEdit::singleline(&mut v.state.playlist_name)
+                egui::TextEdit::singleline(&mut v.state.playlists.name)
                     .margin(egui::Margin::symmetric(12, 9))
                     .font(theme::font(Weight::Regular, 17.0))
                     .desired_width(360.0),
             );
-            let name = v.state.playlist_name.trim().to_string();
+            let name = v.state.playlists.name.trim().to_string();
             if ui
                 .add_enabled_ui(!name.is_empty(), |ui| {
                     widgets::button_sized(
@@ -218,13 +271,13 @@ fn playlist(ui: &mut egui::Ui, v: &mut View, id: PlaylistId) {
                 .inner
                 .clicked()
             {
-                v.actions.push(Action::RenamePlaylist(id, name));
-                v.state.renaming = false;
-                v.state.playlist_name.clear();
+                v.actions.push(PlaylistAction::Rename(id, name));
+                v.state.playlists.renaming = false;
+                v.state.playlists.name.clear();
             }
             if widgets::button_sized(ui, None, tr!("common-cancel"), Kind::Ghost, 44.0).clicked() {
-                v.state.renaming = false;
-                v.state.playlist_name.clear();
+                v.state.playlists.renaming = false;
+                v.state.playlists.name.clear();
             }
         });
         ui.add_space(8.0);
@@ -249,7 +302,7 @@ fn playlist(ui: &mut egui::Ui, v: &mut View, id: PlaylistId) {
                 ui,
                 v.thumbs,
                 thumb.as_deref(),
-                &widgets::display_title(&e.record.title),
+                &display_title(&e.record.title),
                 &facts,
                 false,
                 (i == 0, i + 1 == n),
@@ -257,21 +310,21 @@ fn playlist(ui: &mut egui::Ui, v: &mut View, id: PlaylistId) {
             // Positions count entries hidden by a lock, so a move lands
             // beside the neighbour shown.
             if resp.open {
-                v.actions.push(Action::PlayAll(reqs.clone(), i));
+                v.actions.push(QueueAction::PlayAll(reqs.clone(), i));
             } else if resp.up {
-                v.actions.push(Action::PlaylistMove(
+                v.actions.push(PlaylistAction::MoveVideo(
                     id,
                     e.position,
                     entries[i - 1].position,
                 ));
             } else if resp.down {
-                v.actions.push(Action::PlaylistMove(
+                v.actions.push(PlaylistAction::MoveVideo(
                     id,
                     e.position,
                     entries[i + 1].position,
                 ));
             } else if resp.remove {
-                v.actions.push(Action::PlaylistRemove(id, e.position));
+                v.actions.push(PlaylistAction::RemoveVideo(id, e.position));
             }
             ui.add_space(4.0);
         }
@@ -282,7 +335,7 @@ fn playlist(ui: &mut egui::Ui, v: &mut View, id: PlaylistId) {
 /// playlists to add it to. Otherwise adding videos to a playlist: a new one,
 /// or one of yours, a single video with Play, Play next and Add to queue too.
 pub fn picker(ui: &mut egui::Ui, v: &mut View) {
-    let Some(picking) = v.state.picking.take() else {
+    let Some(picking) = v.state.playlists.picking.take() else {
         return;
     };
     let one_video = picking.from_row && picking.reqs.len() == 1;
@@ -297,10 +350,10 @@ pub fn picker(ui: &mut egui::Ui, v: &mut View) {
             .as_deref()
             .and_then(|id| v.services.opener.source(id))
             .map(|s| s.name().to_string());
-        page::header(ui, &widgets::display_title(stem), source.as_deref(), |_| {})
+        page::header(ui, &display_title(stem), source.as_deref(), |_| {})
     } else {
         let subtitle = match picking.reqs.len() {
-            1 => widgets::display_title(&picking.title),
+            1 => display_title(&picking.title),
             n => format!("{}: {}", picking.title, tr!("count-videos", count = n)),
         };
         page::header(ui, tr!("playlists-picker-title"), Some(&subtitle), |_| {})
@@ -309,9 +362,10 @@ pub fn picker(ui: &mut egui::Ui, v: &mut View) {
         return;
     }
     let (from_row, title) = (picking.from_row, picking.title.clone());
-    v.state.picking = Some(picking);
+    v.state.playlists.picking = Some(picking);
     let reqs = v
         .state
+        .playlists
         .picking
         .as_ref()
         .map(|p| p.reqs.clone())
@@ -320,9 +374,9 @@ pub fn picker(ui: &mut egui::Ui, v: &mut View) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             if widgets::button(ui, Some(icons::PLAY), tr!("player-play"), Kind::Primary).clicked() {
-                let play = v.state.picking.take().and_then(|p| p.play);
+                let play = v.state.playlists.picking.take().and_then(|p| p.play);
                 v.actions
-                    .push(play.unwrap_or_else(|| Action::Open(req.clone())));
+                    .push(play.unwrap_or_else(|| QueueAction::Play(req.clone()).into()));
             }
             if widgets::button(
                 ui,
@@ -332,11 +386,11 @@ pub fn picker(ui: &mut egui::Ui, v: &mut View) {
             )
             .clicked()
             {
-                v.actions.push(Action::Queue {
+                v.actions.push(QueueAction::Add {
                     req: req.clone(),
                     next: true,
                 });
-                v.state.picking = None;
+                v.state.playlists.picking = None;
             }
             if widgets::button(
                 ui,
@@ -346,11 +400,11 @@ pub fn picker(ui: &mut egui::Ui, v: &mut View) {
             )
             .clicked()
             {
-                v.actions.push(Action::Queue {
+                v.actions.push(QueueAction::Add {
                     req: req.clone(),
                     next: false,
                 });
-                v.state.picking = None;
+                v.state.playlists.picking = None;
             }
             // A folder row's video: its file can be downloaded, or deleted.
             if from_row {
@@ -362,10 +416,10 @@ pub fn picker(ui: &mut egui::Ui, v: &mut View) {
                 super::downloads::button(ui, parts, req, &title);
             }
             if from_row
-                && super::can_delete_entry(v, req.source_id.as_deref(), &req.location)
-                && super::delete_button(ui, v.state, &req.location)
+                && super::delete_file::can_delete_entry(v, req.source_id.as_deref(), &req.location)
+                && super::delete_file::delete_button(ui, v.state, &req.location)
             {
-                v.actions.push(Action::DeleteFile(super::DeleteTarget {
+                v.actions.push(DeleteAction::Delete(super::DeleteTarget {
                     title: title.clone(),
                     location: req.location.clone(),
                     source_id: req.source_id.clone(),
@@ -386,7 +440,7 @@ pub fn picker(ui: &mut egui::Ui, v: &mut View) {
         widgets::section_label(ui, tr!("playlists-or-add-to"));
         ui.add_space(6.0);
         if let Some(id) = cards(ui, v, "playlist-picker", &lists) {
-            v.actions.push(Action::AddToPlaylist {
+            v.actions.push(PlaylistAction::AddVideos {
                 playlist: Some(id),
                 name: String::new(),
                 reqs,

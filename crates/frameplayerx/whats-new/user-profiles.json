@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Profiles: everyone in the house can have their own sources, watch history, downloads and settings, with their own picture and a PIN if they like. Add them in Settings › Profiles, and pick who's watching when FramePlayerX starts. A Plex account with Plex Home members can now sign in as any of them.",
+  "de": "Profile: Jede Person im Haushalt kann eigene Quellen, einen eigenen Verlauf, eigene Downloads und Einstellungen haben, mit eigenem Bild und auf Wunsch mit PIN. Fügen Sie sie unter Einstellungen › Profile hinzu und wählen Sie beim Start von FramePlayerX, wer gerade schaut. Ein Plex-Konto mit Plex-Home-Mitgliedern kann sich jetzt als jedes von ihnen anmelden.",
+  "es": "Perfiles: cada persona de la casa puede tener sus propias fuentes, historial, descargas y ajustes, con su propia imagen y un PIN si quiere. Añádelos en Ajustes › Perfiles y elige quién está viendo al abrir FramePlayerX. Una cuenta de Plex con miembros de Plex Home ahora puede iniciar sesión como cualquiera de ellos.",
+  "fr": "Profils : chaque personne du foyer peut avoir ses propres sources, son historique, ses téléchargements et ses réglages, avec sa propre image et un code PIN si elle le souhaite. Ajoutez-les dans Paramètres › Profils, puis choisissez qui regarde au démarrage de FramePlayerX. Un compte Plex avec des membres Plex Home peut désormais se connecter au nom de n’importe lequel d’entre eux.",
+  "pl": "Profile: każdy domownik może mieć własne źródła, historię oglądania, pobrane i ustawienia, własny obrazek, a jeśli chce, także kod PIN. Dodaj je w Ustawienia › Profile i wybieraj, kto ogląda, gdy FramePlayerX się uruchamia. Konto Plex z członkami Plex Home może się teraz zalogować jako każdy z nich.",
+  "ja": "プロフィール：家族一人ひとりが自分のソース、視聴履歴、ダウンロード、設定、そして自分の画像を持てるようになりました。PIN をかけることもできます。設定 › プロフィールで追加し、FramePlayerX の起動時に視聴する人を選びます。Plex Home のメンバーがいる Plex アカウントでは、その誰としてもサインインできるようになりました。",
+  "zh-CN": "个人资料：家里的每个人都可以拥有自己的来源、观看记录、下载、设置和头像，还可以设置 PIN 码。在“设置 › 个人资料”中添加，启动 FramePlayerX 时选择谁在观看。带有 Plex Home 成员的 Plex 账户现在可以以其中任何一人的身份登录。",
+  "zh-TW": "個人檔案：家裡的每個人都可以擁有自己的來源、觀看記錄、下載項目、設定和頭像，還可以設定 PIN 碼。在「設定 › 個人檔案」中新增，啟動 FramePlayerX 時選擇誰在觀看。有 Plex Home 成員的 Plex 帳戶現在可以用其中任何一人的身分登入。"
+}

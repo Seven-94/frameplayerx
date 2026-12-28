@@ -14,8 +14,7 @@ body = """
 ### {{ group | striptags | trim | upper_first }}
 {% for commit in commits %}
 - {{ commit.message | split(pat="\n") | first | trim }}\
-  {% if commit.scope %} *({{ commit.scope }})*{% endif %}\
-  {% if commit.breaking %} **BREAKING**{% endif %} \
+  {% if commit.scope %} *({{ commit.scope }})*{% endif %} \
   ([`{{ commit.id | truncate(length=7, end="") }}`](https://github.com/remotesojourner/frameplayerx/commit/{{ commit.id }}))\
 {% endfor %}
 {% endfor %}

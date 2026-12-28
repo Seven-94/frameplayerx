@@ -1,8 +1,8 @@
 //! OpenSubtitles jobs and their connection to the current video.
 
 use super::{App, Job as AppJob, OpenRequest, playback};
-use crate::subtitles::{self, Pick};
-use crate::ui::subtitle_search::{Action, ResultFile, Search, is_download};
+use crate::playback::subtitles::{self, Pick};
+use crate::ui::subtitle_search::{ResultFile, Search, SubtitleSearchAction, is_download};
 use fp_core::source::{Entry, EntryKind, FileSource, SubtitleFlags};
 use fp_library::{
     MediaAttachmentTarget, MediaId, NewUserSubtitle, OriginalSubtitleSignature, SubtitleStore,
@@ -32,7 +32,7 @@ impl Service {
         Self {
             client: Arc::new(Client::configured(
                 concat!("FramePlayerX v", env!("CARGO_PKG_VERSION")),
-                fp_core::dirs::config_dir().join("opensubtitles-account.json"),
+                fp_core::dirs::own_config_dir().join("opensubtitles-account.json"),
             )),
             store: SubtitleStore::default(),
             generation: 0,
@@ -94,28 +94,28 @@ impl App {
         });
     }
 
-    pub(super) fn subtitle_search_action(&mut self, action: Action) {
+    pub(super) fn subtitle_search_action(&mut self, action: SubtitleSearchAction) {
         match action {
-            Action::Open => self.open_subtitle_search(),
-            Action::Close => self.back_from_subtitle_search(),
-            Action::Submit => self.search_subtitles(),
-            Action::TitleOnly => {
+            SubtitleSearchAction::Open => self.open_subtitle_search(),
+            SubtitleSearchAction::Close => self.back_from_subtitle_search(),
+            SubtitleSearchAction::Submit => self.search_subtitles(),
+            SubtitleSearchAction::TitleOnly => {
                 if let Some(search) = &mut self.ui.subtitle_search {
                     search.manual = true;
                 }
                 self.search_subtitles();
             }
-            Action::RestoreIdentification => {
+            SubtitleSearchAction::RestoreIdentification => {
                 if let Some(search) = &mut self.ui.subtitle_search {
                     search.manual = false;
                     search.submitted = None;
                 }
                 self.search_subtitles();
             }
-            Action::Use(file) => self.download_subtitle(file),
-            Action::SignIn => self.subtitle_account_job(false),
-            Action::SignOut => self.subtitle_account_job(true),
-            Action::Remove => self.remove_subtitle_download(),
+            SubtitleSearchAction::Use(file) => self.download_subtitle(file),
+            SubtitleSearchAction::SignIn => self.subtitle_account_job(false),
+            SubtitleSearchAction::SignOut => self.subtitle_account_job(true),
+            SubtitleSearchAction::Remove => self.remove_subtitle_download(),
         }
         self.repaint_all();
     }
@@ -194,7 +194,7 @@ impl App {
         self.subtitle_search.generation += 1;
         search.downloading = None;
         let generation = self.subtitle_search.generation;
-        let open = self.open_seq;
+        let open = self.opening.seq();
         let cached = self
             .subtitle_search
             .identification
@@ -278,7 +278,7 @@ impl App {
         // Only this explicit action can index a previously unindexed video.
         let Some(media) = p
             .record_id
-            .or_else(|| super::actions::media_of(&library, &p.request))
+            .or_else(|| super::library::media_of(&library, &p.request))
         else {
             search.error = Some(Error::Storage);
             return;
@@ -292,7 +292,7 @@ impl App {
         }
         self.subtitle_search.selection += 1;
         let request = DownloadRequest {
-            open: self.open_seq,
+            open: self.opening.seq(),
             search: self.subtitle_search.generation,
             selection: self.subtitle_search.selection,
         };
@@ -310,7 +310,7 @@ impl App {
             .subtitle_search
             .identification
             .as_ref()
-            .filter(|(seq, _)| *seq == self.open_seq)
+            .filter(|(seq, _)| *seq == self.opening.seq())
             .map(|(_, info)| info.signature.clone());
         let client = self.subtitle_search.client.clone();
         let store = self.subtitle_search.store.clone();
@@ -358,7 +358,7 @@ impl App {
                 languages,
                 result,
             } => {
-                if open != self.open_seq
+                if open != self.opening.seq()
                     || generation != self.subtitle_search.generation
                     || !self.subtitle_panel_current()
                 {
@@ -390,7 +390,7 @@ impl App {
                 };
                 let panel_current = self.subtitle_panel_current()
                     && self.subtitle_search.generation == request.search
-                    && self.open_seq == request.open;
+                    && self.opening.seq() == request.open;
                 if panel_current
                     && let Some(search) = &mut self.ui.subtitle_search
                     && search.downloading == Some(file)
@@ -455,7 +455,7 @@ impl App {
 
     fn subtitle_panel_current(&self) -> bool {
         self.ui.subtitle_search.is_some()
-            && self.ui.tracks_open
+            && self.ui.tracks.open
             && self.ui_visible
             && !self.show_browser
             && self
@@ -468,6 +468,15 @@ impl App {
         self.subtitle_search.selection += 1;
         if let Some(search) = &mut self.ui.subtitle_search {
             search.downloading = None;
+        }
+        // The server's own go in the stream it sends.
+        if let Some(p) = self.playback.as_ref().filter(|p| p.server_tracks())
+            && let Some(id) = p.server_track(pick).map(|t| t.id.clone())
+        {
+            if p.subtitles_showing() != pick {
+                self.play_source_track(None, Some(Some(id)));
+            }
+            return;
         }
         if let Pick::File(i) = pick {
             self.load_subtitle_file(i, None);
@@ -512,19 +521,17 @@ impl App {
             return;
         };
         let opener = self.services.opener.clone();
-        let seq = self.open_seq;
+        let seq = self.opening.seq();
         let selection = self.subtitle_search.selection;
         self.jobs.spawn("subtitles", move || AppJob::Subtitles {
             seq,
             selection,
             search,
-            result: playback::read_subtitle_file(&opener, &file).and_then(|subs| {
-                if subs.cues.is_empty() {
-                    Err(tr!("subtitle-error-invalid").into())
-                } else {
-                    Ok(subs)
-                }
-            }),
+            result: match playback::read_subtitle_file(&opener, &file) {
+                Ok(subs) if subs.cues.is_empty() => Err(tr!("subtitle-error-invalid").into()),
+                Ok(subs) => Ok(subs),
+                Err(e) => Err(crate::errors::open(&e)),
+            },
             location: file.location,
         });
     }
@@ -538,7 +545,7 @@ impl App {
         result: Result<Subtitles, String>,
     ) {
         let Some(p) = &self.playback else { return };
-        if seq != self.open_seq
+        if seq != self.opening.seq()
             || selection != self.subtitle_search.selection
             || search.is_some_and(|generation| {
                 generation != self.subtitle_search.generation
@@ -585,13 +592,8 @@ impl App {
         p.player.set_external_subtitles(subs);
         save_pick(p, &self.services.library, Pick::File(index));
         if restart && p.request.source_subtitle.as_deref() == Some("0") {
-            let request = OpenRequest {
-                start_at: Some(p.player.position()),
-                paused: p.player.is_paused(),
-                ..p.request.clone()
-            };
-            self.open_request(request);
-            self.reopen_tracks = true;
+            let request = p.request_from_here();
+            self.reopen_with_tracks(request);
         }
     }
 
@@ -630,18 +632,8 @@ impl App {
 fn save_pick(p: &mut playback::Playback, library: &fp_library::Library, pick: Pick) {
     p.picked.subtitles = subtitles::saved(pick, &p.subtitle_files);
     if !p.source_tracks.is_empty() {
-        let track = p.source_tracks.iter().find(|t| {
-            t.subtitle
-                && match pick {
-                    Pick::Stream(i) => t.index == Some(i),
-                    Pick::File(i) => p
-                        .subtitle_files
-                        .get(i)
-                        .is_some_and(|s| Some(&s.location) == t.location.as_ref()),
-                    Pick::Off => false,
-                }
-        });
-        p.request.source_subtitle = track.map(|t| t.id.clone()).or_else(|| Some("0".into()));
+        let track = p.server_track(pick).map(|t| t.id.clone());
+        p.request.source_subtitle = track.or_else(|| Some("0".into()));
     }
     p.save_tracks(library);
     p.apply_timing();

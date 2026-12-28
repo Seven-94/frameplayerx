@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "SMB servers and shares that require encryption now open. They were turned away with \"authentication failed\", even with the right password.",
+  "de": "SMB-Server und -Freigaben, die eine Verschlüsselung verlangen, lassen sich jetzt öffnen. Bisher schlug die Anmeldung auch mit dem richtigen Passwort fehl.",
+  "es": "Los servidores y recursos compartidos SMB que exigen cifrado ahora se abren. Antes fallaban con un error de autenticación, incluso con la contraseña correcta.",
+  "fr": "Les serveurs et partages SMB qui exigent le chiffrement s’ouvrent désormais. Ils échouaient avec une erreur d’authentification, même avec le bon mot de passe.",
+  "pl": "Serwery i udziały SMB wymagające szyfrowania można teraz otworzyć. Wcześniej kończyło się to błędem uwierzytelniania, nawet przy poprawnym haśle.",
+  "ja": "暗号化が必須の SMB サーバーと共有を開けるようになりました。これまでは正しいパスワードでも認証エラーになっていました。",
+  "zh-CN": "现在可以打开要求加密的 SMB 服务器和共享。以前即使密码正确，也会提示身份验证失败。",
+  "zh-TW": "現在可以開啟要求加密的 SMB 伺服器與共用。以前即使密碼正確，也會顯示驗證失敗。"
+}

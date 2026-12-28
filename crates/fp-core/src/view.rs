@@ -81,6 +81,9 @@ pub struct ViewSettings {
     /// Shows both eyes the left one's picture (the right one's while they are
     /// swapped), so a 3D video plays in 2D.
     pub in_2d: bool,
+    /// Shows a flat 2D video in 3D, and how deep, 1 being gentle.
+    pub in_3d: bool,
+    pub in_3d_depth: f32,
     /// Comfort focus for stereo 180° and fisheye videos: softens close-up
     /// stereo depth when something in the scene is very near.
     pub comfort_focus: bool,
@@ -190,6 +193,8 @@ impl Default for ViewSettings {
             lens_centre: [[0.0; 2]; 2],
             swap_eyes: false,
             in_2d: false,
+            in_3d: false,
+            in_3d_depth: 1.0,
             comfort_focus: false,
             focus_own: Some(false),
             exposure: 0.0,
@@ -235,149 +240,6 @@ impl Default for ViewSettings {
 }
 
 impl ViewSettings {
-    /// Linear blend, used for keyframed settings.
-    pub fn lerp(&self, other: &ViewSettings, t: f32) -> ViewSettings {
-        let t = t.clamp(0.0, 1.0);
-        let l = |a: f32, b: f32| a + (b - a) * t;
-        // A value one side follows a global setting for steps over halfway.
-        let blend = |a: Option<f32>, b: Option<f32>| match (a, b) {
-            (Some(a), Some(b)) => Some(l(a, b)),
-            (a, b) => {
-                if t < 0.5 {
-                    a
-                } else {
-                    b
-                }
-            }
-        };
-        ViewSettings {
-            yaw: l(self.yaw, other.yaw),
-            pitch: l(self.pitch, other.pitch),
-            roll: l(self.roll, other.roll),
-            zoom: l(self.zoom, other.zoom),
-            height: l(self.height, other.height),
-            forward: l(self.forward, other.forward),
-            ipd_offset: l(self.ipd_offset, other.ipd_offset),
-            vertical_align: l(self.vertical_align, other.vertical_align),
-            rotation_align: l(self.rotation_align, other.rotation_align),
-            lens_k1: l(self.lens_k1, other.lens_k1),
-            lens_k2: l(self.lens_k2, other.lens_k2),
-            lens_centre: [0, 1]
-                .map(|i| [0, 1].map(|j| l(self.lens_centre[i][j], other.lens_centre[i][j]))),
-            swap_eyes: if t < 0.5 {
-                self.swap_eyes
-            } else {
-                other.swap_eyes
-            },
-            in_2d: if t < 0.5 { self.in_2d } else { other.in_2d },
-            comfort_focus: if t < 0.5 {
-                self.comfort_focus
-            } else {
-                other.comfort_focus
-            },
-            focus_own: if t < 0.5 {
-                self.focus_own
-            } else {
-                other.focus_own
-            },
-            exposure: l(self.exposure, other.exposure),
-            brightness: l(self.brightness, other.brightness),
-            contrast: l(self.contrast, other.contrast),
-            saturation: l(self.saturation, other.saturation),
-            warmth: l(self.warmth, other.warmth),
-            tint: l(self.tint, other.tint),
-            gamma: l(self.gamma, other.gamma),
-            sharpen: l(self.sharpen, other.sharpen),
-            screen_distance: l(self.screen_distance, other.screen_distance),
-            screen_width: l(self.screen_width, other.screen_width),
-            screen_curvature: l(self.screen_curvature, other.screen_curvature),
-            screen_height: l(self.screen_height, other.screen_height),
-            background: [0, 1, 2].map(|i| l(self.background[i], other.background[i])),
-            environment: if t < 0.5 {
-                self.environment
-            } else {
-                other.environment
-            },
-            cinema_row: if t < 0.5 {
-                self.cinema_row
-            } else {
-                other.cinema_row
-            },
-            cinema_curvature: blend(self.cinema_curvature, other.cinema_curvature),
-            screen_size: if t < 0.5 {
-                self.screen_size
-            } else {
-                other.screen_size
-            },
-            seat_distance: if t < 0.5 {
-                self.seat_distance
-            } else {
-                other.seat_distance
-            },
-            subtitle_distance: l(self.subtitle_distance, other.subtitle_distance),
-            subtitle_size: l(self.subtitle_size, other.subtitle_size),
-            subtitle_height: l(self.subtitle_height, other.subtitle_height),
-            subtitle_colour: match (self.subtitle_colour, other.subtitle_colour) {
-                (Some(a), Some(b)) => Some([0, 1, 2].map(|i| l(a[i], b[i]))),
-                (a, b) => {
-                    if t < 0.5 {
-                        a
-                    } else {
-                        b
-                    }
-                }
-            },
-            screen_glow: if t < 0.5 {
-                self.screen_glow
-            } else {
-                other.screen_glow
-            },
-            glow_brightness: blend(self.glow_brightness, other.glow_brightness),
-            glow_spread: blend(self.glow_spread, other.glow_spread),
-            chroma_key: if t < 0.5 {
-                self.chroma_key
-            } else {
-                other.chroma_key
-            },
-            key_color: [
-                l(self.key_color[0], other.key_color[0]),
-                l(self.key_color[1], other.key_color[1]),
-                l(self.key_color[2], other.key_color[2]),
-            ],
-            key_similarity: l(self.key_similarity, other.key_similarity),
-            key_smoothness: l(self.key_smoothness, other.key_smoothness),
-            key_spill: l(self.key_spill, other.key_spill),
-            key_trim: l(self.key_trim, other.key_trim),
-            key_own: if t < 0.5 { self.key_own } else { other.key_own },
-            mask_second: if t < 0.5 {
-                self.mask_second
-            } else {
-                other.mask_second
-            },
-            clearer_dialogue: if t < 0.5 {
-                self.clearer_dialogue
-            } else {
-                other.clearer_dialogue
-            },
-            softer_loud_scenes: if t < 0.5 {
-                self.softer_loud_scenes
-            } else {
-                other.softer_loud_scenes
-            },
-            virtual_surround: if t < 0.5 {
-                self.virtual_surround
-            } else {
-                other.virtual_surround
-            },
-            cinema_speakers: if t < 0.5 {
-                self.cinema_speakers
-            } else {
-                other.cinema_speakers
-            },
-            bass: blend(self.bass, other.bass),
-        }
-    }
-
     /// Whether the chroma key is this video's own (see [`Self::key_own`]).
     pub fn own_key(&self) -> bool {
         self.key_own.unwrap_or(self.chroma_key)
@@ -426,8 +288,7 @@ impl ViewSettings {
     }
 }
 
-/// A named set of adjustments any video can take on: everything saved for a
-/// video but its keyframes, which belong to its timeline.
+/// A named set of adjustments any video can take on.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preset {
@@ -453,75 +314,17 @@ impl Preset {
     }
 
     /// Whether a video showing `current`, with `picked` its picked format
-    /// (none on Automatic), has everything this preset gives it.
-    pub fn matches(&self, current: &ViewSettings, picked: Option<VideoFormat>, flat: bool) -> bool {
-        self.view_for(current, flat) == *current && self.format.is_none_or(|f| picked == Some(f))
-    }
-}
-
-/// Settings that change over the video's timeline.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Keyframes {
-    /// (time in seconds, settings), sorted by time.
-    pub frames: Vec<(f64, ViewSettings)>,
-}
-
-impl Keyframes {
-    pub fn insert(&mut self, time: f64, settings: ViewSettings) {
-        match self
-            .frames
-            .iter()
-            .position(|(t, _)| (*t - time).abs() < 1e-3)
-        {
-            Some(i) => self.frames[i].1 = settings,
-            None => {
-                self.frames.push((time, settings));
-                self.frames.sort_by(|a, b| a.0.total_cmp(&b.0));
-            }
-        }
-    }
-
-    /// Settings at `time`, interpolated; `base` when there are no keyframes.
-    pub fn at(&self, time: f64, base: &ViewSettings) -> ViewSettings {
-        match self.frames.len() {
-            0 => *base,
-            _ => {
-                let i = self.frames.partition_point(|(t, _)| *t <= time);
-                if i == 0 {
-                    self.frames[0].1
-                } else if i == self.frames.len() {
-                    self.frames[i - 1].1
-                } else {
-                    let (t0, a) = &self.frames[i - 1];
-                    let (t1, b) = &self.frames[i];
-                    a.lerp(b, ((time - t0) / (t1 - t0)) as f32)
-                }
-            }
-        }
-    }
-
-    /// `value` of the settings at `time`, blended as [`Self::at`] blends
-    /// numbers: for a value worked out from settings that `at` can only
-    /// step between, such as one that follows a global setting at one
-    /// keyframe and not at the next.
-    pub fn value_at(
+    /// (none on Automatic), has everything this preset gives it, both seen
+    /// through `shown`.
+    pub fn matches(
         &self,
-        time: f64,
-        base: &ViewSettings,
-        value: impl Fn(&ViewSettings) -> f32,
-    ) -> f32 {
-        let i = self.frames.partition_point(|(t, _)| *t <= time);
-        match (
-            i.checked_sub(1).map(|i| &self.frames[i]),
-            self.frames.get(i),
-        ) {
-            (None, None) => value(base),
-            (Some((_, s)), None) | (None, Some((_, s))) => value(s),
-            (Some((t0, a)), Some((t1, b))) => {
-                let (a, b) = (value(a), value(b));
-                a + (b - a) * ((time - t0) / (t1 - t0)) as f32
-            }
-        }
+        current: &ViewSettings,
+        picked: Option<VideoFormat>,
+        flat: bool,
+        shown: impl Fn(&ViewSettings) -> ViewSettings,
+    ) -> bool {
+        shown(&self.view_for(current, flat)) == shown(current)
+            && self.format.is_none_or(|f| picked == Some(f))
     }
 }
 
@@ -556,9 +359,10 @@ mod tests {
         // A 180° video takes all of it, turn included.
         let vr = preset.view_for(&moved, false);
         assert_eq!(vr, saved);
-        assert!(preset.matches(&vr, Some(sbs), false));
+        let as_is = |v: &ViewSettings| *v;
+        assert!(preset.matches(&vr, Some(sbs), false, as_is));
         assert!(
-            !preset.matches(&vr, None, false),
+            !preset.matches(&vr, None, false, as_is),
             "its format is part of it"
         );
         // A flat screen keeps where it was moved to.
@@ -570,48 +374,13 @@ mod tests {
             format: None,
             ..preset.clone()
         };
-        assert!(automatic.matches(&vr, None, false));
+        assert!(automatic.matches(&vr, None, false, as_is));
         // A preset saved before a field existed reads back with its default.
         let old: Preset = serde_json::from_str(r#"{"name":"Old","view":{"zoom":2.0}}"#).unwrap();
         assert_eq!(
             (old.view.zoom, old.view.contrast, old.format),
             (2.0, 1.0, None)
         );
-    }
-
-    #[test]
-    fn keyframes_interpolate_and_clamp() {
-        let base = ViewSettings::default();
-        let mut k = Keyframes::default();
-        assert_eq!(k.at(5.0, &base), base);
-        k.insert(10.0, ViewSettings { zoom: 2.0, ..base });
-        k.insert(0.0, ViewSettings { zoom: 1.0, ..base });
-        assert_eq!(k.frames[0].0, 0.0);
-        assert!((k.at(5.0, &base).zoom - 1.5).abs() < 1e-6);
-        assert_eq!(k.at(-1.0, &base).zoom, 1.0);
-        assert_eq!(k.at(99.0, &base).zoom, 2.0);
-        k.insert(10.0, ViewSettings { zoom: 3.0, ..base });
-        assert_eq!(k.frames.len(), 2);
-        assert_eq!(k.at(10.0, &base).zoom, 3.0);
-    }
-
-    #[test]
-    fn a_value_following_a_global_one_blends_into_its_own() {
-        let base = ViewSettings::default();
-        let curve = |s: &ViewSettings| s.cinema_curvature.unwrap_or(0.2);
-        let mut k = Keyframes::default();
-        assert_eq!(k.value_at(5.0, &base, curve), 0.2);
-        k.insert(0.0, base);
-        k.insert(
-            10.0,
-            ViewSettings {
-                cinema_curvature: Some(0.6),
-                ..base
-            },
-        );
-        assert!((k.value_at(5.0, &base, curve) - 0.4).abs() < 1e-6);
-        assert_eq!(k.value_at(-1.0, &base, curve), 0.2);
-        assert_eq!(k.value_at(20.0, &base, curve), 0.6);
     }
 
     #[test]

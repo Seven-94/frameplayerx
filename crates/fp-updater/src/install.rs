@@ -1,4 +1,4 @@
-//! Safe extraction, validation, atomic swap and rollback of an installation
+//! Safe extraction, validation, swap and rollback of an installation
 //! directory.
 //!
 //! Layout on disk, for `install_dir = ~/frameplayerx`:
@@ -18,7 +18,15 @@ use semver::Version;
 use crate::error::{Error, IoContext, Result};
 
 /// Name of the main binary inside the install directory.
-pub const BINARY_NAME: &str = "frameplayerx";
+pub const BINARY_NAME: &str = if cfg!(windows) {
+    WINDOWS_BINARY_NAME
+} else {
+    HEADSET_BINARY_NAME
+};
+/// The same in the package for the headset.
+pub const HEADSET_BINARY_NAME: &str = "frameplayerx";
+/// The same in the package for Windows.
+pub const WINDOWS_BINARY_NAME: &str = "frameplayerx.exe";
 /// Name of the launcher script inside the install directory.
 pub const LAUNCHER_NAME: &str = "frameplayerx.sh";
 /// Name of the version file inside the install directory.
@@ -43,6 +51,8 @@ pub struct ArchiveInfo {
     pub uncompressed_size: u64,
     /// Whether `frameplayerx.sh` is present.
     pub has_launcher: bool,
+    /// Whether it is the package for Windows.
+    pub for_windows: bool,
     /// Files under `assets/steam/` (paths relative to the install root).
     pub steam_assets: Vec<String>,
 }
@@ -158,7 +168,7 @@ pub fn inspect_zip(zip_path: &Path) -> Result<ArchiveInfo> {
     let strip = usize::from(root.is_some());
     let rel = |e: &Entry| e.comps[strip..].join("/");
     let mut version_idx = None;
-    let mut has_binary = false;
+    let (mut has_binary, mut for_windows) = (false, false);
     let mut has_launcher = false;
     let mut steam_assets = Vec::new();
     for (i, e) in entries.iter().enumerate() {
@@ -168,7 +178,8 @@ pub fn inspect_zip(zip_path: &Path) -> Result<ArchiveInfo> {
         let r = rel(e);
         match r.as_str() {
             VERSION_FILE => version_idx = Some(i),
-            BINARY_NAME => has_binary = true,
+            HEADSET_BINARY_NAME => has_binary = true,
+            WINDOWS_BINARY_NAME => (has_binary, for_windows) = (true, true),
             LAUNCHER_NAME => has_launcher = true,
             _ => {
                 if r.starts_with(&format!("{STEAM_ASSETS_DIR}/")) {
@@ -178,9 +189,9 @@ pub fn inspect_zip(zip_path: &Path) -> Result<ArchiveInfo> {
         }
     }
     if !has_binary {
-        return Err(Error::InvalidInstall(format!(
-            "archive has no {BINARY_NAME} binary"
-        )));
+        return Err(Error::InvalidInstall(
+            "archive has no frameplayerx binary".into(),
+        ));
     }
     let idx = version_idx
         .ok_or_else(|| Error::InvalidInstall(format!("archive has no {VERSION_FILE} file")))?;
@@ -197,6 +208,7 @@ pub fn inspect_zip(zip_path: &Path) -> Result<ArchiveInfo> {
         entries: entries.len(),
         uncompressed_size: total,
         has_launcher,
+        for_windows,
         steam_assets,
     })
 }
@@ -376,7 +388,9 @@ fn check_install_dir(install_dir: &Path) -> Result<()> {
 /// `install_dir → install_dir.old`, `.new → install_dir`. Any older `.old`
 /// is deleted first, so exactly one previous version is kept. If the second
 /// rename fails, the first is undone. Nothing in `install_dir` is touched
-/// until the new tree has been fully extracted and validated.
+/// until the new tree has been fully extracted and validated. On Windows
+/// the files in the folders are renamed instead, as a running program's
+/// folder can't be.
 pub fn install(zip_path: &Path, install_dir: &Path) -> Result<Version> {
     install_impl(zip_path, install_dir, None)
 }
@@ -419,15 +433,71 @@ fn swap_in(staging: &Path, install_dir: &Path) -> Result<()> {
     let old = sibling(install_dir, ".old");
     if exists(install_dir) {
         remove_any(&old)?;
-        fs::rename(install_dir, &old).ctx("cannot move aside", install_dir)?;
-        if let Err(e) = fs::rename(staging, install_dir) {
-            let _ = fs::rename(&old, install_dir);
-            return Err(Error::io("cannot move into place", staging, e));
+    }
+    exchange(staging, install_dir, &old)
+}
+
+/// Puts `new` in the place of `dir`, which becomes `old` if it exists.
+/// Undone if it can't be finished.
+#[cfg(not(windows))]
+fn exchange(new: &Path, dir: &Path, old: &Path) -> Result<()> {
+    let had_current = exists(dir);
+    if had_current {
+        fs::rename(dir, old).ctx("cannot move aside", dir)?;
+    }
+    if let Err(e) = fs::rename(new, dir) {
+        if had_current {
+            let _ = fs::rename(old, dir);
         }
-    } else {
-        fs::rename(staging, install_dir).ctx("cannot move into place", staging)?;
+        return Err(Error::io("cannot move into place", new, e));
     }
     Ok(())
+}
+
+/// Moves what is in `new` into `dir`, and what that replaces into `old`.
+/// Undone if it can't be finished.
+///
+/// Windows moves the files of a running program, but not the folder they
+/// are in. What `new` hasn't got stays, as people unpack the app among
+/// files of their own.
+#[cfg(windows)]
+fn exchange(new: &Path, dir: &Path, old: &Path) -> Result<()> {
+    fn move_all(
+        new: &Path,
+        dir: &Path,
+        old: &Path,
+        moved: &mut Vec<(PathBuf, PathBuf)>,
+    ) -> Result<()> {
+        let mut step = |from: PathBuf, to: PathBuf| -> Result<()> {
+            fs::rename(&from, &to).ctx("cannot move", &from)?;
+            moved.push((from, to));
+            Ok(())
+        };
+        for entry in fs::read_dir(new).ctx("cannot read", new)? {
+            let name = entry.ctx("cannot read", new)?.file_name();
+            let place = dir.join(&name);
+            if exists(&place) {
+                step(place.clone(), old.join(&name))?;
+            }
+            step(new.join(&name), place)?;
+        }
+        Ok(())
+    }
+    for folder in [dir, old] {
+        fs::create_dir_all(folder).ctx("cannot create", folder)?;
+    }
+    let mut moved = Vec::new();
+    let done = move_all(new, dir, old, &mut moved);
+    if done.is_err() {
+        for (from, to) in moved.iter().rev() {
+            let _ = fs::rename(to, from);
+        }
+    } else {
+        let _ = fs::remove_dir(new);
+    }
+    // Nothing was replaced: only an empty folder goes.
+    let _ = fs::remove_dir(old);
+    done
 }
 
 /// Swaps the current installation with the kept previous version
@@ -443,17 +513,8 @@ pub fn rollback(install_dir: &Path) -> Result<Version> {
     let version = validate_install_dir(&old, None)?;
     let tmp = sibling(install_dir, ".rollback");
     remove_any(&tmp)?;
-    let had_current = exists(install_dir);
-    if had_current {
-        fs::rename(install_dir, &tmp).ctx("cannot move aside", install_dir)?;
-    }
-    if let Err(e) = fs::rename(&old, install_dir) {
-        if had_current {
-            let _ = fs::rename(&tmp, install_dir);
-        }
-        return Err(Error::io("cannot restore", &old, e));
-    }
-    if had_current {
+    exchange(&old, install_dir, &tmp)?;
+    if exists(&tmp) {
         fs::rename(&tmp, &old).ctx("cannot keep previous version", &tmp)?;
     }
     Ok(version)
@@ -463,6 +524,13 @@ pub fn rollback(install_dir: &Path) -> Result<Version> {
 pub(crate) mod tests {
     use super::*;
     use zip::write::SimpleFileOptions;
+
+    /// The program in a release's archive.
+    pub(crate) const BIN: &str = if cfg!(windows) {
+        "frameplayerx/frameplayerx.exe"
+    } else {
+        "frameplayerx/frameplayerx"
+    };
 
     /// One entry for [`make_zip`].
     pub(crate) enum Item<'a> {
@@ -501,7 +569,7 @@ pub(crate) mod tests {
             path,
             &[
                 Item::Dir("frameplayerx/"),
-                Item::File("frameplayerx/frameplayerx", b"\x7fELF fake", 0o755),
+                Item::File(BIN, b"\x7fELF fake", 0o755),
                 Item::File("frameplayerx/frameplayerx.sh", b"#!/bin/sh\n", 0o755),
                 Item::File(
                     "frameplayerx/VERSION",
@@ -548,10 +616,8 @@ pub(crate) mod tests {
         assert_eq!(info.steam_assets, ["assets/steam/portrait.png"]);
     }
 
-    #[cfg(unix)]
     #[test]
     fn install_swap_and_rollback() {
-        use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("frameplayerx");
         let z1 = tmp.path().join("1.zip");
@@ -564,11 +630,12 @@ pub(crate) mod tests {
         assert!(matches!(rollback(&dir), Err(Error::NoPreviousVersion(_))));
         assert_eq!(install(&z1, &dir).unwrap(), Version::new(1, 0, 0));
         assert!(!sibling(&dir, ".old").exists());
-        let mode = fs::metadata(dir.join("frameplayerx"))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o755);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let meta = fs::metadata(dir.join("frameplayerx")).unwrap();
+            assert_eq!(meta.permissions().mode() & 0o777, 0o755);
+        }
         assert_eq!(fs::read(dir.join("lib/libavcodec.so.61")).unwrap(), b"lib");
 
         install_expecting(&z2, &dir, &Version::new(1, 1, 0)).unwrap();
@@ -607,6 +674,68 @@ pub(crate) mod tests {
         assert_eq!(rollback(&dir).unwrap(), Version::new(1, 2, 0));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_running_program_is_replaced_and_other_files_stay() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("FramePlayerX");
+        let z1 = tmp.path().join("1.zip");
+        let z2 = tmp.path().join("2.zip");
+        let ping = fs::read(r"C:\Windows\System32\PING.EXE").unwrap();
+        make_zip(
+            &z1,
+            &[
+                Item::File(BIN, &ping, 0o755),
+                Item::File("frameplayerx/VERSION", b"1.0.0", 0o644),
+            ],
+        );
+        release_zip(&z2, "1.1.0");
+        install(&z1, &dir).unwrap();
+        fs::write(dir.join("holiday.mp4"), b"mine").unwrap();
+        let mut running = std::process::Command::new(dir.join(BINARY_NAME))
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let updated = install(&z2, &dir);
+        assert!(running.try_wait().unwrap().is_none(), "still running");
+        let _ = running.kill();
+        let _ = running.wait();
+        assert_eq!(updated.unwrap(), Version::new(1, 1, 0));
+        assert_eq!(fs::read(dir.join(BINARY_NAME)).unwrap(), b"\x7fELF fake");
+        assert_eq!(fs::read(dir.join("holiday.mp4")).unwrap(), b"mine");
+        assert_eq!(rollback(&dir).unwrap(), Version::new(1, 0, 0));
+        assert_eq!(fs::read(dir.join(BINARY_NAME)).unwrap(), ping);
+        assert_eq!(fs::read(dir.join("holiday.mp4")).unwrap(), b"mine");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_update_that_cannot_finish_is_undone() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("FramePlayerX");
+        let z1 = tmp.path().join("1.zip");
+        let z2 = tmp.path().join("2.zip");
+        release_zip(&z1, "1.0.0");
+        release_zip(&z2, "1.1.0");
+        install(&z1, &dir).unwrap();
+        // Another program has the file open and lets nobody move it.
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dir.join(VERSION_FILE))
+            .unwrap();
+        assert!(install(&z2, &dir).is_err());
+        drop(held);
+        assert_eq!(
+            validate_install_dir(&dir, None).unwrap(),
+            Version::new(1, 0, 0)
+        );
+        assert!(dir.join("lib/libavcodec.so.61").is_file());
+        assert_eq!(install(&z2, &dir).unwrap(), Version::new(1, 1, 0));
+    }
+
     #[test]
     fn version_mismatch_leaves_install_untouched() {
         let tmp = tempfile::tempdir().unwrap();
@@ -643,7 +772,7 @@ pub(crate) mod tests {
             make_zip(
                 &z,
                 &[
-                    Item::File("frameplayerx/frameplayerx", b"bin", 0o755),
+                    Item::File(BIN, b"bin", 0o755),
                     Item::File("frameplayerx/VERSION", b"1.0.0", 0o644),
                     Item::File(evil, b"pwned", 0o644),
                 ],
@@ -668,7 +797,7 @@ pub(crate) mod tests {
         make_zip(
             &z,
             &[
-                Item::File("frameplayerx/frameplayerx", b"bin", 0o755),
+                Item::File(BIN, b"bin", 0o755),
                 Item::File("frameplayerx/VERSION", b"1.0.0", 0o644),
                 Item::Symlink("frameplayerx/lib", "/etc"),
                 Item::File("frameplayerx/lib/passwd", b"x", 0o644),
@@ -689,8 +818,8 @@ pub(crate) mod tests {
         make_zip(
             &z,
             &[
-                Item::File("frameplayerx/frameplayerx", b"bin", 0o755),
-                Item::File("frameplayerx/./frameplayerx", b"evil", 0o755),
+                Item::File(BIN, b"bin", 0o755),
+                Item::File("frameplayerx/./VERSION", b"9.9.9", 0o644),
                 Item::File("frameplayerx/VERSION", b"1.0.0", 0o644),
             ],
         );
@@ -707,7 +836,7 @@ pub(crate) mod tests {
         make_zip(
             &z,
             &[
-                Item::File("frameplayerx/frameplayerx", b"bin", 0o644),
+                Item::File(BIN, b"bin", 0o644),
                 Item::File("frameplayerx/VERSION", b"1.0.0", 0o644),
             ],
         );
@@ -723,13 +852,13 @@ pub(crate) mod tests {
         make_zip(&z, &[Item::File("frameplayerx/VERSION", b"1.0.0", 0o644)]);
         assert!(matches!(install(&z, &dir), Err(Error::InvalidInstall(_))));
         let z = tmp.path().join("nover.zip");
-        make_zip(&z, &[Item::File("frameplayerx/frameplayerx", b"x", 0o755)]);
+        make_zip(&z, &[Item::File(BIN, b"x", 0o755)]);
         assert!(matches!(install(&z, &dir), Err(Error::InvalidInstall(_))));
         let z = tmp.path().join("badver.zip");
         make_zip(
             &z,
             &[
-                Item::File("frameplayerx/frameplayerx", b"x", 0o755),
+                Item::File(BIN, b"x", 0o755),
                 Item::File("frameplayerx/VERSION", b"latest", 0o644),
             ],
         );
@@ -746,7 +875,7 @@ pub(crate) mod tests {
         make_zip(
             &z,
             &[
-                Item::File("frameplayerx/frameplayerx", b"x", 0o4755),
+                Item::File(BIN, b"x", 0o4755),
                 Item::File("frameplayerx/VERSION", b"1.0.0", 0o644),
             ],
         );
@@ -766,11 +895,11 @@ pub(crate) mod tests {
         make_zip(
             &z,
             &[
-                Item::File("frameplayerx", b"x", 0o755),
+                Item::File(BINARY_NAME, b"x", 0o755),
                 Item::File("VERSION", b"2.0.0", 0o644),
             ],
         );
         assert_eq!(install(&z, &dir).unwrap(), Version::new(2, 0, 0));
-        assert!(dir.join("frameplayerx").is_file());
+        assert!(dir.join(BINARY_NAME).is_file());
     }
 }

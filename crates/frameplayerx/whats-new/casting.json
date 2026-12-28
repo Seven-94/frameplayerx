@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Phone and computer apps that cast to DLNA devices can now play videos in the headset, as they would on a TV. Turn on Casting to this headset in Settings › Remote control, press Make discoverable, and choose FramePlayerX in your app. The headset asks before a new device can play anything.",
+  "de": "Handy- und Computer-Apps, die an DLNA-Geräte streamen, können jetzt Videos im Headset abspielen, wie auf einem Fernseher. Schalten Sie unter Einstellungen › Fernbedienung „Auf dieses Headset streamen“ ein, drücken Sie „Sichtbar machen“ und wählen Sie in Ihrer App FramePlayerX. Bevor ein neues Gerät etwas abspielen kann, fragt das Headset nach.",
+  "es": "Las aplicaciones de móvil y ordenador que envían a dispositivos DLNA ya pueden reproducir vídeos en el visor, como en un televisor. Activa «Enviar vídeos a este visor» en Ajustes › Control remoto, pulsa «Hacer visible» y elige FramePlayerX en tu aplicación. El visor pregunta antes de que un dispositivo nuevo pueda reproducir algo.",
+  "fr": "Les applications de téléphone et d’ordinateur qui diffusent vers des appareils DLNA peuvent désormais lire des vidéos dans le casque, comme sur un téléviseur. Activez « Diffuser vers ce casque » dans Paramètres › Télécommande, appuyez sur « Rendre détectable », puis choisissez FramePlayerX dans votre application. Le casque vous demande avant qu’un nouvel appareil puisse lire quoi que ce soit.",
+  "pl": "Aplikacje na telefonie i komputerze, które przesyłają do urządzeń DLNA, mogą teraz odtwarzać filmy w goglach, tak jak na telewizorze. Włącz „Przesyłanie na te gogle” w Ustawieniach › Pilot, naciśnij „Włącz wykrywanie”, a potem wybierz FramePlayerX w swojej aplikacji. Zanim nowe urządzenie cokolwiek odtworzy, gogle zapytają o zgodę.",
+  "ja": "DLNA デバイスにキャストできるスマホやパソコンのアプリから、テレビと同じようにヘッドセットで映像を再生できるようになりました。設定 › リモコンで「このヘッドセットへのキャスト」をオンにして「検出可能にする」を押し、アプリで FramePlayerX を選びます。新しいデバイスが再生する前に、ヘッドセットで確認します。",
+  "zh-CN": "手机和电脑上可投屏到 DLNA 设备的应用现在可以在头显中播放视频，就像投到电视一样。在“设置 › 遥控”中开启“投屏到此头显”，按“设为可被发现”，然后在应用中选择 FramePlayerX。新设备播放之前，头显会先询问。",
+  "zh-TW": "手機和電腦上可投放到 DLNA 裝置的應用程式，現在可以在頭戴顯示器中播放影片，就像投放到電視一樣。在「設定 › 遙控」中開啟「投放到此頭戴顯示器」，按「設為可供偵測」，然後在應用程式中選擇 FramePlayerX。新裝置播放之前，頭戴顯示器會先詢問。"
+}

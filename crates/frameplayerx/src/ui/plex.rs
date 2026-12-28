@@ -1,12 +1,30 @@
 //! Plex source setup: account linking, server choice and a tested manual token.
 
-use super::sources::{address_hint, name_field, name_hint, text_field};
+use super::fields::{name_field, text_field};
+use super::source_form::{address_hint, name_hint};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind};
-use super::{Action, SourceForm};
+use super::{Actions, SourceForm};
 use fp_sources::PlexConfig;
-use fp_sources::plex::auth::{LINK_URL, PlexCredentials, PlexPin, PlexResource};
+use fp_sources::plex::auth::{LINK_URL, PlexCredentials, PlexHomeUser, PlexPin, PlexResource};
 use std::time::{Duration, Instant};
+
+/// Linking a Plex account.
+#[derive(Clone, Debug)]
+pub enum PlexAction {
+    LinkStart,
+    LinkPoll {
+        generation: u64,
+        pin: PlexPin,
+    },
+    Connect(PlexConfig),
+    /// Lists the servers of member `user` of the linked account's Plex
+    /// Home, signing in with their PIN.
+    HomeUser {
+        user: usize,
+        pin: String,
+    },
+}
 
 #[derive(Clone, Debug, Default)]
 pub enum LinkState {
@@ -75,6 +93,9 @@ pub struct Connect {
     pub token: String,
     pub connection: ConnectionMode,
     pub selected: Option<PlexConfig>,
+    /// The linked account's Plex Home, when it has other members: whose
+    /// servers are listed.
+    pub home: Option<PlexHome>,
 }
 
 impl Default for Connect {
@@ -86,8 +107,153 @@ impl Default for Connect {
             token: String::new(),
             connection: ConnectionMode::default(),
             selected: None,
+            home: None,
         }
     }
+}
+
+/// The members of a linked account's Plex Home, one of whom the source
+/// signs in as.
+#[derive(Clone, Debug)]
+pub struct PlexHome {
+    /// The account's own sign-in, which switches to the others.
+    pub account: PlexCredentials,
+    pub users: Vec<PlexHomeUser>,
+    /// The member whose servers are listed; `None` for the account's when
+    /// plex.tv didn't say which of them it is.
+    pub chosen: Option<usize>,
+    /// A member with a PIN picked, and the PIN as typed.
+    pub asking: Option<(usize, String)>,
+    pub switching: bool,
+    /// The last PIN entered was wrong.
+    pub wrong: bool,
+}
+
+impl PlexHome {
+    /// `users` of the account signed in with `account`; `None` with no one
+    /// else.
+    pub fn new(account: PlexCredentials, users: Vec<PlexHomeUser>) -> Option<PlexHome> {
+        (users.len() > 1).then(|| PlexHome {
+            account,
+            chosen: users.iter().position(|u| u.own),
+            users,
+            asking: None,
+            switching: false,
+            wrong: false,
+        })
+    }
+
+    /// Whether the member picked isn't yet the one whose servers are listed.
+    fn changing(&self) -> bool {
+        self.asking.is_some() || self.switching
+    }
+
+    /// Member `i` was tapped: true to switch to them at once, without a PIN.
+    /// Whoever's servers are listed, or the member whose PIN is asked for,
+    /// calls the change off.
+    fn tapped(&mut self, i: usize) -> bool {
+        if self.switching {
+            return false;
+        }
+        self.wrong = false;
+        let asked = self.asking.take().map(|(i, _)| i);
+        if asked == Some(i) || self.chosen == Some(i) {
+            return false;
+        }
+        if self.users.get(i).is_some_and(|u| u.protected && !u.own) {
+            self.asking = Some((i, String::new()));
+            return false;
+        }
+        self.switching = true;
+        true
+    }
+}
+
+/// The Plex Home member to sign in as.
+fn home_users(ui: &mut egui::Ui, home: &mut PlexHome, actions: &mut Actions) {
+    ui.add_space(6.0);
+    let switching = home.switching;
+    widgets::rows(ui, |r| {
+        r.row_with(
+            tr!("plex-home-user"),
+            Some(tr!("plex-home-user-desc")),
+            |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                    let mut tapped = None;
+                    for (i, u) in home.users.iter().enumerate() {
+                        let label = if u.protected && !u.own {
+                            format!("{}  {}", u.name, super::icons::LOCK)
+                        } else {
+                            u.name.clone()
+                        };
+                        let picked = home
+                            .asking
+                            .as_ref()
+                            .map_or(home.chosen == Some(i), |a| a.0 == i);
+                        if widgets::chip(ui, &label, picked).clicked() {
+                            tapped = Some(i);
+                        }
+                    }
+                    if let Some(i) = tapped
+                        && home.tapped(i)
+                    {
+                        actions.push(PlexAction::HomeUser {
+                            user: i,
+                            pin: String::new(),
+                        });
+                    }
+                });
+            },
+            |ui| {
+                if switching {
+                    ui.spinner();
+                }
+            },
+        );
+        if let Some((i, pin)) = home.asking.as_mut() {
+            let name = home
+                .users
+                .get(*i)
+                .map(|u| u.name.as_str())
+                .unwrap_or_default();
+            r.row(&tr!("plex-home-pin", name = name), None, |ui| {
+                let ok = pin.len() >= 4 && !home.switching;
+                if ui
+                    .add_enabled_ui(ok, |ui| {
+                        widgets::button_sized(
+                            ui,
+                            None,
+                            tr!("plex-home-switch"),
+                            Kind::Primary,
+                            40.0,
+                        )
+                    })
+                    .inner
+                    .clicked()
+                {
+                    home.switching = true;
+                    actions.push(PlexAction::HomeUser {
+                        user: *i,
+                        pin: pin.clone(),
+                    });
+                }
+                let field = ui.add(
+                    egui::TextEdit::singleline(pin)
+                        .margin(egui::Margin::symmetric(12, 9))
+                        .password(true)
+                        .char_limit(4)
+                        .font(theme::font(Weight::Regular, 17.0))
+                        .desired_width(120.0),
+                );
+                super::keyboard::latin_field(&field);
+                pin.retain(|c| c.is_ascii_digit());
+                if home.wrong {
+                    ui.label(egui::RichText::new(tr!("pin-wrong")).color(theme::WARN));
+                }
+            });
+        }
+    });
 }
 
 impl Connect {
@@ -108,6 +274,7 @@ impl Connect {
         self.generation = self.generation.wrapping_add(1);
         self.state = LinkState::Idle;
         self.selected = None;
+        self.home = None;
     }
 
     fn use_token(&mut self, manual: bool) {
@@ -118,7 +285,7 @@ impl Connect {
     }
 }
 
-fn link_rows(r: &mut widgets::Rows, f: &mut SourceForm, actions: &mut Vec<Action>) {
+fn link_rows(r: &mut widgets::Rows, f: &mut SourceForm, actions: &mut Actions) {
     match f.plex.state.clone() {
         LinkState::Waiting { pin, .. } => {
             r.row_with(
@@ -169,7 +336,7 @@ fn link_rows(r: &mut widgets::Rows, f: &mut SourceForm, actions: &mut Vec<Action
                 {
                     f.plex.selected = None;
                     f.plex.state = LinkState::Requesting;
-                    actions.push(Action::PlexLinkStart);
+                    actions.push(PlexAction::LinkStart);
                 }
                 if requesting {
                     ui.spinner();
@@ -200,7 +367,7 @@ pub fn form(
     ui: &mut egui::Ui,
     f: &mut SourceForm,
     id: String,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
 ) -> Option<fp_sources::SourceConfig> {
     if let LinkState::Waiting {
         pin,
@@ -214,7 +381,7 @@ pub fn form(
         } else if !*polling && polled.elapsed() >= Duration::from_secs(2) {
             *polling = true;
             *polled = Instant::now();
-            actions.push(Action::PlexLinkPoll {
+            actions.push(PlexAction::LinkPoll {
                 generation: f.plex.generation,
                 pin: pin.clone(),
             });
@@ -249,8 +416,8 @@ pub fn form(
         } else {
             link_rows(r, f, actions);
         }
-        super::sources::parallel_downloads_row(r, f);
-        super::sources::folders_library_row(r, f);
+        super::source_form::parallel_downloads_row(r, f);
+        super::source_form::folders_library_row(r, f);
         r.content(|ui| {
             widgets::section_label(ui, tr!("plex-connection-mode"));
             ui.add_enabled_ui(!matches!(f.plex.state, LinkState::Connecting), |ui| {
@@ -263,7 +430,7 @@ pub fn form(
                         if widgets::chip(ui, mode.label(), f.plex.connection == mode).clicked()
                             && let Some(config) = f.plex.set_connection(mode)
                         {
-                            actions.push(Action::PlexConnect(config));
+                            actions.push(PlexAction::Connect(config));
                         }
                     }
                 });
@@ -302,6 +469,11 @@ pub fn form(
             credentials,
             servers,
         } => {
+            if let Some(home) = f.plex.home.as_mut() {
+                home_users(ui, home, actions);
+            }
+            // Those listed are still the member's before.
+            let listed = !f.plex.home.as_ref().is_some_and(PlexHome::changing);
             widgets::section_label(ui, tr!("plex-server-select"));
             if servers.is_empty() {
                 ui.label(tr!("plex-no-servers"));
@@ -314,13 +486,23 @@ pub fn form(
                         tr!("plex-server-shared")
                     };
                     r.row(&server.name, Some(desc), |ui| {
-                        if widgets::button_sized(ui, None, tr!("common-add"), Kind::Secondary, 44.0)
-                            .clicked()
+                        let add = ui
+                            .add_enabled_ui(listed, |ui| {
+                                widgets::button_sized(
+                                    ui,
+                                    None,
+                                    tr!("common-add"),
+                                    Kind::Secondary,
+                                    44.0,
+                                )
+                            })
+                            .inner;
+                        if add.clicked()
                             && let Some(cfg) = server_config(&server, &credentials, &id, f)
                         {
                             f.plex.selected = None;
                             f.plex.state = LinkState::Connecting;
-                            actions.push(Action::PlexConnect(cfg));
+                            actions.push(PlexAction::Connect(cfg));
                         }
                     });
                 }
@@ -345,13 +527,13 @@ pub fn form(
         if fp_sources::plex::is_web_app(&f.address) {
             f.plex.use_token(false);
             f.plex.state = LinkState::Requesting;
-            actions.push(Action::PlexLinkStart);
+            actions.push(PlexAction::LinkStart);
         } else if !f.address.trim().is_empty() && !f.plex.token.trim().is_empty() {
             let id = replacement_id(f, id.clone());
             let cfg = manual_config(f, id);
             f.plex.selected = None;
             f.plex.state = LinkState::Connecting;
-            actions.push(Action::PlexConnect(cfg));
+            actions.push(PlexAction::Connect(cfg));
         }
     }
     if f.plex.manual
@@ -402,7 +584,7 @@ fn replacement_id(f: &mut SourceForm, current: String) -> String {
         && old.access_token != f.plex.token.trim()
     {
         f.editing = None;
-        format!("plex-{}", fp_core::playback::now_ms())
+        format!("plex-{}", fp_core::time::now_ms())
     } else {
         current
     }
@@ -490,6 +672,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_plex_home_member_is_picked_and_the_change_called_off() {
+        let member = |id: &str, own, protected| PlexHomeUser {
+            id: id.into(),
+            name: id.into(),
+            own,
+            protected,
+        };
+        let account = PlexCredentials::manual(String::new(), "test".into());
+        // Bea linked her own account, in the Home of Sam's.
+        let users = vec![
+            member("sam", false, true),
+            member("bea", true, true),
+            member("kai", false, false),
+        ];
+        let mut home = PlexHome::new(account.clone(), users).unwrap();
+        assert_eq!(home.chosen, Some(1), "the account's own member");
+        assert!(!home.tapped(0) && home.changing(), "Sam's PIN is asked for");
+        assert!(!home.tapped(1) && !home.changing(), "back to Bea");
+        assert!(!home.tapped(0) && home.changing());
+        assert!(!home.tapped(0) && !home.changing(), "tapped again");
+        assert!(home.tapped(2) && home.changing(), "Kai has no PIN");
+        assert!(!home.tapped(1) && home.changing(), "one switch at a time");
+        assert!(PlexHome::new(account, vec![member("sam", true, false)]).is_none());
+    }
+
+    #[test]
     fn connection_modes_default_to_local_and_reach_both_setup_methods() {
         let mut form = SourceForm::default();
         assert_eq!(form.plex.connection, ConnectionMode::Local);
@@ -546,8 +754,7 @@ mod tests {
             ));
             saved.local_only = local_only;
             saved.allow_relay = allow_relay;
-            let mut form =
-                super::super::sources::edit_form(&fp_sources::SourceConfig::Plex(saved.clone()));
+            let mut form = super::super::edit_form(&fp_sources::SourceConfig::Plex(saved.clone()));
             assert_eq!(form.plex.connection, mode);
             assert_eq!(form.plex.selected.as_ref(), Some(&saved));
             assert!(form.plex.set_connection(mode).is_none());

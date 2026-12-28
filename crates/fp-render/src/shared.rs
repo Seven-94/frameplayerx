@@ -1,4 +1,8 @@
-//! Reads the hardware decoder's buffers where they lie. Each buffer comes as
+//! Reads the hardware decoder's buffers where they lie. On a PC a picture is
+//! an image of the renderer's own device, which the scene shader samples
+//! through a view of each plane, or on Windows two Direct3D 11 textures, one
+//! for each plane, imported as images. Two views that go side by side, and Dolby Vision
+//! to turn into HDR, are copied from there. Elsewhere each buffer comes as
 //! a DMA-BUF ([`fp_media::SharedPicture`]) and is imported as device memory:
 //! an NV12 picture gets one image per plane over it, which the scene shader
 //! samples, and a Q10C one is converted by [`crate::q10c`]. Imports are kept
@@ -15,6 +19,7 @@ use fp_media::SharedPicture;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::hash::Hash;
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, BorrowedFd, IntoRawFd};
 
 /// The kind of external memory the decoder's buffers are.
@@ -22,6 +27,7 @@ const DMA_BUF: vk::ExternalMemoryHandleTypeFlags = vk::ExternalMemoryHandleTypeF
 
 /// `DRM_FORMAT_MOD_LINEAR`: plain rows, one after the other, as the decoder
 /// writes NV12.
+#[cfg(unix)]
 const LINEAR: u64 = 0;
 
 /// The layout the eye passes sample NV12 planes in (the one the scene
@@ -55,6 +61,7 @@ pub(crate) fn external_info() -> vk::ExternalMemoryImageCreateInfo<'static> {
 }
 
 /// The `VK_KHR_external_memory_fd` loader, or why there is none.
+#[cfg(unix)]
 fn loader(gpu: &Gpu) -> Result<&ash::khr::external_memory_fd::Device> {
     gpu.memory_fd.as_ref().ok_or_else(|| {
         Error::Unsupported("this GPU can't read the video decoder's buffers in place".into())
@@ -94,6 +101,7 @@ fn requirements(gpu: &Gpu, image: vk::Image) -> (vk::MemoryRequirements, bool) {
 ///
 /// Fails with [`Error::Unsupported`] when this GPU has no DMA-BUF import or
 /// no memory type fits.
+#[cfg(unix)]
 pub(crate) fn import(
     gpu: &Gpu,
     fd: i32,
@@ -169,7 +177,20 @@ pub(crate) fn import(
     Ok(memory)
 }
 
+/// Windows has no DMA-BUFs.
+#[cfg(not(unix))]
+pub(crate) fn import(
+    _gpu: &Gpu,
+    _fd: i32,
+    _len: u64,
+    _bits: u32,
+    _image: Option<vk::Image>,
+) -> Result<vk::DeviceMemory> {
+    Err(Error::Unsupported("DMA-BUFs are Linux's".into()))
+}
+
 /// One plane of an NV12 buffer, as an image is made of it.
+#[cfg(not(windows))]
 struct Plane {
     /// For messages.
     name: &'static str,
@@ -182,6 +203,7 @@ struct Plane {
 
 /// Checks the GPU can sample `plane` as an image over linear DMA-BUF memory
 /// of the decoder's, which Vulkan asks to know before such an image is made.
+#[cfg(not(windows))]
 fn check_format(gpu: &Gpu, plane: &Plane) -> Result<()> {
     let format = plane.format;
     let mut modifier = vk::PhysicalDeviceImageDrmFormatModifierInfoEXT::default()
@@ -231,9 +253,98 @@ fn check_format(gpu: &Gpu, plane: &Plane) -> Result<()> {
     Ok(())
 }
 
+/// The layout Direct3D leaves a texture in, and expects it back in, and the
+/// one the decoder keeps its images on this device in.
+#[cfg(target_arch = "x86_64")]
+const DIRECT3D: vk::ImageLayout = vk::ImageLayout::GENERAL;
+
+/// The Vulkan formats of the planes of a picture made on the PC's GPU.
+#[cfg(target_arch = "x86_64")]
+fn plane_formats(layout: fp_media::PixelLayout) -> Result<[vk::Format; 2]> {
+    match layout {
+        fp_media::PixelLayout::Nv12 => Ok([vk::Format::R8_UNORM, vk::Format::R8G8_UNORM]),
+        fp_media::PixelLayout::P010 => Ok([vk::Format::R16_UNORM, vk::Format::R16G16_UNORM]),
+        other => Err(Error::Unsupported(format!("images of {other:?} frames"))),
+    }
+}
+
+/// The planes of a picture that is one image.
+#[cfg(target_arch = "x86_64")]
+const PLANES: [vk::ImageAspectFlags; 2] =
+    [vk::ImageAspectFlags::PLANE_0, vk::ImageAspectFlags::PLANE_1];
+
+/// A view of plane `plane` of the decoder's `image`, to sample.
+#[cfg(target_arch = "x86_64")]
+fn plane_view(
+    gpu: &Gpu,
+    image: vk::Image,
+    format: vk::Format,
+    plane: usize,
+) -> Result<vk::ImageView> {
+    // Not for decoding, which the image is also for, but not in this format.
+    let mut usage = vk::ImageViewUsageCreateInfo::default().usage(vk::ImageUsageFlags::SAMPLED);
+    let info = vk::ImageViewCreateInfo::default()
+        .image(image)
+        .view_type(vk::ImageViewType::TYPE_2D)
+        .format(format)
+        .subresource_range(vk::ImageSubresourceRange {
+            aspect_mask: PLANES[plane],
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: 1,
+        })
+        .push_next(&mut usage);
+    // SAFETY: the picture's image, alive while its frame is, made for views
+    // of its planes in formats like theirs.
+    unsafe { gpu.device.create_image_view(&info, None) }.ctx("view of a decoded plane")
+}
+
+/// What a plane's texture is imported as.
+#[cfg(windows)]
+const TEXTURE: vk::ExternalMemoryHandleTypeFlags = vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE;
+/// What Direct3D made it for, which Vulkan has to be told, and copying from
+/// it.
+#[cfg(windows)]
+const TEXTURE_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
+    vk::ImageUsageFlags::SAMPLED.as_raw()
+        | vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw()
+        | vk::ImageUsageFlags::TRANSFER_SRC.as_raw(),
+);
+
+/// Whether `pdev` imports the textures 8-bit and 10-bit pictures come in.
+#[cfg(windows)]
+pub(crate) fn textures_importable(instance: &ash::Instance, pdev: vk::PhysicalDevice) -> bool {
+    use fp_media::PixelLayout::{Nv12, P010};
+    let formats = [Nv12, P010].into_iter().flat_map(plane_formats).flatten();
+    formats.into_iter().all(|format| {
+        let mut external =
+            vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(TEXTURE);
+        let info = vk::PhysicalDeviceImageFormatInfo2::default()
+            .format(format)
+            .ty(vk::ImageType::TYPE_2D)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(TEXTURE_USAGE)
+            .push_next(&mut external);
+        let mut external_props = vk::ExternalImageFormatProperties::default();
+        let mut props = vk::ImageFormatProperties2::default().push_next(&mut external_props);
+        // SAFETY: valid physical device; both chains hold initialised
+        // structs.
+        let known = unsafe {
+            instance.get_physical_device_image_format_properties2(pdev, &info, &mut props)
+        };
+        known.is_ok()
+            && external_props
+                .external_memory_properties
+                .external_memory_features
+                .contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
+    })
+}
+
 /// An NV12 picture sampled in the decoder's buffer: an image per plane, laid
 /// out as the decoder wrote it, each bound to its own import of the buffer
-/// (a driver may want an import to belong to a single image).
+/// (a driver may want an import to belong to a single image). On Windows
+/// each plane has a texture of its own, and it may be a P010 picture.
 pub(crate) struct Nv12 {
     /// Luma, then chroma.
     images: [vk::Image; 2],
@@ -244,12 +355,62 @@ pub(crate) struct Nv12 {
     layout: vk::ImageLayout,
     /// Acquired from the decoder's queue family and not handed back yet.
     held: bool,
+    /// Both planes are of an image the decoder made on this device, which
+    /// never changes hands or layout.
+    #[cfg(target_arch = "x86_64")]
+    ours: bool,
+    /// The size of the luma's plane, of which the picture is the top left.
+    #[cfg(target_arch = "x86_64")]
+    size: (u32, u32),
 }
 
 impl Nv12 {
-    /// The planes of the NV12 picture in `p`, whose visible size is `size`.
-    /// Whatever was made is destroyed if a step fails.
-    fn new(gpu: &Gpu, p: &SharedPicture, (width, height): (u32, u32)) -> Result<Nv12> {
+    /// The planes of the picture in `p`, in `layout`, whose visible size is
+    /// `size`. Whatever was made is destroyed if a step fails.
+    fn new(
+        gpu: &Gpu,
+        p: &SharedPicture,
+        size: (u32, u32),
+        layout: fp_media::PixelLayout,
+    ) -> Result<Nv12> {
+        #[cfg(target_arch = "x86_64")]
+        if p.image != 0 {
+            return Nv12::of_image(gpu, p, layout);
+        }
+        Nv12::of_buffers(gpu, p, size, layout)
+    }
+
+    /// The planes of the picture in an image on this device.
+    #[cfg(target_arch = "x86_64")]
+    fn of_image(gpu: &Gpu, p: &SharedPicture, layout: fp_media::PixelLayout) -> Result<Nv12> {
+        let mut n = Nv12 {
+            images: [vk::Handle::from_raw(p.image); 2],
+            views: Default::default(),
+            memory: Default::default(),
+            layout: DIRECT3D,
+            held: false,
+            ours: true,
+            size: (p.stride / layout.bytes_per_sample(), p.rows),
+        };
+        for (i, format) in plane_formats(layout)?.into_iter().enumerate() {
+            match plane_view(gpu, n.images[i], format, i) {
+                Ok(view) => n.views[i] = view,
+                Err(e) => {
+                    n.destroy(gpu);
+                    return Err(e);
+                }
+            }
+        }
+        Ok(n)
+    }
+
+    #[cfg(not(windows))]
+    fn of_buffers(
+        gpu: &Gpu,
+        p: &SharedPicture,
+        (width, height): (u32, u32),
+        _layout: fp_media::PixelLayout,
+    ) -> Result<Nv12> {
         // Images of DMA-BUF memory are only valid with the import extensions.
         loader(gpu)?;
         if width == 0 || height == 0 {
@@ -277,6 +438,10 @@ impl Nv12 {
             memory: Default::default(),
             layout: vk::ImageLayout::UNDEFINED,
             held: false,
+            #[cfg(target_arch = "x86_64")]
+            ours: false,
+            #[cfg(target_arch = "x86_64")]
+            size: (width, height),
         };
         for (i, plane) in planes.iter().enumerate() {
             if let Err(e) = n.make_plane(gpu, p, i, plane) {
@@ -287,8 +452,106 @@ impl Nv12 {
         Ok(n)
     }
 
+    #[cfg(windows)]
+    fn of_buffers(
+        gpu: &Gpu,
+        p: &SharedPicture,
+        _size: (u32, u32),
+        layout: fp_media::PixelLayout,
+    ) -> Result<Nv12> {
+        let (width, height) = (p.stride / layout.bytes_per_sample(), p.rows);
+        let mut n = Nv12 {
+            images: Default::default(),
+            views: Default::default(),
+            memory: Default::default(),
+            layout: DIRECT3D,
+            held: false,
+            ours: false,
+            size: (width, height),
+        };
+        let sizes = [(width, height), (width / 2, height / 2)];
+        for (i, format) in plane_formats(layout)?.into_iter().enumerate() {
+            let fd = [p.fd, p.uv_fd][i];
+            if let Err(e) = n.open_texture(gpu, i, fd, format, sizes[i]) {
+                n.destroy(gpu);
+                return Err(e);
+            }
+        }
+        Ok(n)
+    }
+
+    /// Makes plane `i` of the texture behind `fd`: its image, its import and
+    /// its view.
+    #[cfg(windows)]
+    fn open_texture(
+        &mut self,
+        gpu: &Gpu,
+        i: usize,
+        fd: i32,
+        format: vk::Format,
+        (width, height): (u32, u32),
+    ) -> Result<()> {
+        let loader = gpu.memory_win32.as_ref().ok_or_else(|| {
+            Error::Unsupported("this GPU can't read the video decoder's pictures in place".into())
+        })?;
+        let d = &gpu.device;
+        let mut external = vk::ExternalMemoryImageCreateInfo::default().handle_types(TEXTURE);
+        let info = vk::ImageCreateInfo::default()
+            .image_type(vk::ImageType::TYPE_2D)
+            .format(format)
+            .extent(vk::Extent3D {
+                width,
+                height,
+                depth: 1,
+            })
+            .mip_levels(1)
+            .array_layers(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(TEXTURE_USAGE)
+            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .initial_layout(vk::ImageLayout::UNDEFINED)
+            .push_next(&mut external);
+        // SAFETY: valid create info, asked about in `textures_importable`;
+        // `destroy` destroys the image.
+        let image = unsafe { d.create_image(&info, None) }.ctx("decoder texture image")?;
+        self.images[i] = image;
+        // Windows's handles have no more than 32 bits in use.
+        let handle = fd as isize as vk::HANDLE;
+        let mut props = vk::MemoryWin32HandlePropertiesKHR::default();
+        // SAFETY: the texture's handle is open while its frame lives.
+        unsafe { loader.get_memory_win32_handle_properties(TEXTURE, handle, &mut props) }
+            .ctx("vkGetMemoryWin32HandlePropertiesKHR")?;
+        let (reqs, _) = requirements(gpu, image);
+        let usable = reqs.memory_type_bits & props.memory_type_bits;
+        if usable == 0 {
+            return Err(Error::Unsupported(
+                "the GPU has no memory type for the video decoder's textures".into(),
+            ));
+        }
+        let mut from = vk::ImportMemoryWin32HandleInfoKHR::default()
+            .handle_type(TEXTURE)
+            .handle(handle);
+        // A texture is always imported for one image.
+        let mut alone = vk::MemoryDedicatedAllocateInfo::default().image(image);
+        let info = vk::MemoryAllocateInfo::default()
+            .allocation_size(reqs.size)
+            .memory_type_index(usable.trailing_zeros())
+            .push_next(&mut from)
+            .push_next(&mut alone);
+        // SAFETY: valid allocate info. The import holds the texture itself,
+        // and the handle stays the decoder's.
+        self.memory[i] =
+            unsafe { d.allocate_memory(&info, None) }.ctx("import the video decoder's texture")?;
+        // SAFETY: memory made for this image.
+        unsafe { d.bind_image_memory(image, self.memory[i], 0) }.ctx("bind decoder texture")?;
+        self.views[i] = mem::view(gpu, image, format, 0, 1)?;
+        Ok(())
+    }
+
     /// Makes plane `i`: its image, its import and its view, each stored as
     /// soon as it exists so that [`Nv12::destroy`] finds it.
+    #[cfg(not(windows))]
     fn make_plane(&mut self, gpu: &Gpu, p: &SharedPicture, i: usize, plane: &Plane) -> Result<()> {
         check_format(gpu, plane)?;
         let d = &gpu.device;
@@ -344,6 +607,20 @@ impl Nv12 {
         Ok(())
     }
 
+    /// The layout the eye passes find the planes in.
+    fn sampled(&self) -> vk::ImageLayout {
+        #[cfg(target_arch = "x86_64")]
+        if self.ours {
+            return vk::ImageLayout::GENERAL;
+        }
+        SAMPLED
+    }
+
+    fn images(&self) -> impl Iterator<Item = vk::Image> {
+        let images = self.images.into_iter();
+        images.filter(|&i| i != vk::Image::null())
+    }
+
     /// Records the move of both planes from the decoder's queue family to
     /// the renderer's, ready for the fragment shader.
     fn acquire(&mut self, gpu: &Gpu, cmd: vk::CommandBuffer) {
@@ -352,7 +629,11 @@ impl Nv12 {
         // first, so that this acquire is the one that makes what the
         // decoder has written since visible.
         self.release(gpu, cmd);
-        for &image in &self.images {
+        #[cfg(target_arch = "x86_64")]
+        if self.ours {
+            return;
+        }
+        for image in self.images() {
             mem::ownership_barrier(
                 gpu,
                 cmd,
@@ -376,24 +657,116 @@ impl Nv12 {
         }
         // The layout stays as it is: the decoder ignores it, and a linear
         // image's bytes don't depend on it.
-        for &image in &self.images {
+        #[cfg(not(windows))]
+        let layout = self.layout;
+        #[cfg(windows)]
+        let layout = DIRECT3D;
+        for image in self.images() {
             mem::ownership_barrier(
                 gpu,
                 cmd,
                 image,
                 self.layout,
-                self.layout,
+                layout,
                 mem::SHADER_READ,
                 mem::BOTTOM,
                 (gpu.queue_family, gpu.decoder_family),
             );
         }
+        self.layout = layout;
         self.held = false;
+    }
+
+    /// Records a copy of both planes to column `x` of `to`, images ready to
+    /// be copied into, between taking them from the decoder and giving them
+    /// back.
+    #[cfg(target_arch = "x86_64")]
+    fn copy(
+        &mut self,
+        gpu: &Gpu,
+        cmd: vk::CommandBuffer,
+        to: [vk::Image; 2],
+        x: u32,
+        (width, height): (u32, u32),
+    ) {
+        const FROM: vk::ImageLayout = vk::ImageLayout::TRANSFER_SRC_OPTIMAL;
+        self.release(gpu, cmd);
+        let families = (gpu.decoder_family, gpu.queue_family);
+        let layers = |aspect_mask| vk::ImageSubresourceLayers {
+            aspect_mask,
+            mip_level: 0,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        let ours = self.ours;
+        let from = if ours { self.sampled() } else { FROM };
+        for (i, (image, to)) in self.images.into_iter().zip(to).enumerate() {
+            let step = 1 + i as u32;
+            let plane = if ours {
+                PLANES[i]
+            } else {
+                vk::ImageAspectFlags::COLOR
+            };
+            let region = [vk::ImageCopy::default()
+                .src_subresource(layers(plane))
+                .dst_subresource(layers(vk::ImageAspectFlags::COLOR))
+                .dst_offset(vk::Offset3D {
+                    x: (x / step) as i32,
+                    ..Default::default()
+                })
+                .extent(vk::Extent3D {
+                    width: width.div_ceil(step),
+                    height: height.div_ceil(step),
+                    depth: 1,
+                })];
+            if !ours {
+                mem::ownership_barrier(
+                    gpu,
+                    cmd,
+                    image,
+                    self.layout,
+                    FROM,
+                    mem::TOP,
+                    mem::TRANSFER_READ,
+                    families,
+                );
+            }
+            // SAFETY: recording; both images are of the plane's format and
+            // hold the region.
+            unsafe {
+                gpu.device.cmd_copy_image(
+                    cmd,
+                    image,
+                    from,
+                    to,
+                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                    &region,
+                );
+            }
+            if !ours {
+                mem::ownership_barrier(
+                    gpu,
+                    cmd,
+                    image,
+                    FROM,
+                    DIRECT3D,
+                    mem::TRANSFER_READ,
+                    mem::BOTTOM,
+                    (families.1, families.0),
+                );
+            }
+        }
+        self.layout = DIRECT3D;
     }
 
     /// Destroys the views, images and imports; null handles (a picture
     /// given up half made) are allowed.
     fn destroy(&mut self, gpu: &Gpu) {
+        // The image is the decoder's to destroy.
+        #[cfg(target_arch = "x86_64")]
+        if self.ours {
+            self.images = Default::default();
+        }
         // SAFETY: no submitted frame reads them any more (imports are
         // destroyed with the renderer's garbage, or when the device is
         // idle); null handles are ignored.
@@ -528,7 +901,8 @@ pub(crate) struct Imports {
 }
 
 impl Imports {
-    /// Makes the NV12 picture in `p` (visible size `size`) readable by the
+    /// Makes the picture in `p` (visible size `size`), NV12 or on Windows
+    /// also P010 as `layout` says, readable by the
     /// frame `cmd` records: imports its buffer the first time it is seen,
     /// then records the planes' move from the decoder to the renderer, ready
     /// for the fragment shader. [`Imports::release_nv12`] hands them back.
@@ -538,18 +912,48 @@ impl Imports {
         cmd: vk::CommandBuffer,
         p: &SharedPicture,
         size: (u32, u32),
+        layout: fp_media::PixelLayout,
     ) -> Result<()> {
-        let picture = self
-            .nv12
-            .get_or_make(p.buffer, p.set, self.frame, || Nv12::new(gpu, p, size))?;
+        let picture = self.nv12.get_or_make(p.buffer, p.set, self.frame, || {
+            Nv12::new(gpu, p, size, layout)
+        })?;
         picture.acquire(gpu, cmd);
         Ok(())
     }
 
+    /// Records a copy of the picture in `p` to column `x` of the planes `to`,
+    /// images ready to be copied into, importing its textures the first time
+    /// they are seen.
+    #[cfg(target_arch = "x86_64")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn copy(
+        &mut self,
+        gpu: &Gpu,
+        cmd: vk::CommandBuffer,
+        p: &SharedPicture,
+        layout: fp_media::PixelLayout,
+        to: [vk::Image; 2],
+        x: u32,
+        size: (u32, u32),
+    ) -> Result<()> {
+        let picture = self.nv12.get_or_make(p.buffer, p.set, self.frame, || {
+            Nv12::new(gpu, p, size, layout)
+        })?;
+        picture.copy(gpu, cmd, to, x, size);
+        Ok(())
+    }
+
     /// The luma (R8) and chroma (R8G8) views of the NV12 picture in
-    /// `buffer`, if it is imported.
-    pub fn nv12_views(&self, buffer: u64) -> Option<[vk::ImageView; 2]> {
-        self.nv12.get(&buffer).map(|p| p.views)
+    /// `buffer`, if it is imported, and the layout they are sampled in.
+    pub fn nv12_views(&self, buffer: u64) -> Option<([vk::ImageView; 2], vk::ImageLayout)> {
+        self.nv12.get(&buffer).map(|p| (p.views, p.sampled()))
+    }
+
+    /// The size of the luma's plane of the picture in `buffer`, which may
+    /// have more columns and rows than the picture.
+    #[cfg(target_arch = "x86_64")]
+    pub fn plane_size(&self, buffer: u64) -> Option<(u32, u32)> {
+        self.nv12.get(&buffer).map(|p| p.size)
     }
 
     /// Records the move of the NV12 picture in `buffer` back to the decoder,

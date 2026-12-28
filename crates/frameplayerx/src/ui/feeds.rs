@@ -12,13 +12,49 @@
 use super::page::{self, Card};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
-use super::{Action, FormatFilter, View, fmt_date, fmt_time, icons};
-use crate::card_clip::SceneRef;
+use super::{Actions, DeleteAction, FormatFilter, QueueAction, View, icons};
 use crate::playback::OpenRequest;
-use crate::shuffle::{key as shuffle_key, new_seed};
+use crate::playback::shuffle::{key as shuffle_key, new_seed};
+use crate::services::card_clip::SceneRef;
+use crate::wording::{display_title, fmt_date, fmt_time, format_short};
 use egui::{RichText, Sense, Vec2};
 use fp_sources::{FeedLibrary, FeedScene, SceneInfo, SourceKind};
 use std::collections::{BTreeSet, HashMap, HashSet};
+
+/// What a scene feed's pages ask for.
+#[derive(Clone, Debug)]
+pub enum FeedAction {
+    /// Reads a DeoVR feed's or HereSphere API's groups and scenes.
+    Load { source: String },
+    /// Fetches feed scenes' details: `front` (cards on screen) before those
+    /// already waiting.
+    Fill {
+        source: String,
+        urls: Vec<String>,
+        front: bool,
+    },
+    /// Fetches everything about one scene, for its details page.
+    LoadScene { source: String, url: String },
+    /// Marks or unmarks a feed scene as a favourite on the server.
+    SetFavorite {
+        source: String,
+        url: String,
+        on: bool,
+    },
+    /// Gives a feed scene stars on the server, or takes them away (0).
+    SetRating {
+        source: String,
+        url: String,
+        rating: u8,
+    },
+    /// Plays a feed scene from this file wherever it is opened (`None`:
+    /// the tallest that fits).
+    SetVersion {
+        source: String,
+        url: String,
+        version: Option<String>,
+    },
+}
 
 /// Scenes shown at first, and more each time the end of the grid shows.
 const PAGE: usize = 60;
@@ -275,10 +311,9 @@ pub struct FeedView {
     pub filters_open: bool,
     /// How the drawer's long sections are narrowed, by title.
     pub lists: HashMap<&'static str, page::ListState>,
-    /// Scenes shown (paging).
+    /// Scenes shown (paging), those of `window`.
     pub shown: usize,
-    /// The grid goes back to its top (the drawer changed a filter).
-    pub to_top: bool,
+    pub window: page::Window,
     pub details: Option<Details>,
     /// Scenes whose details were asked for.
     pub requested: HashSet<String>,
@@ -314,8 +349,7 @@ impl FeedView {
 
     /// The open scene's title, as its page's header shows it.
     pub fn details_title(&self) -> Option<String> {
-        self.open_scene()
-            .map(|scene| widgets::display_title(&scene.title))
+        self.open_scene().map(|scene| display_title(&scene.title))
     }
 
     pub fn new(kind: SourceKind) -> FeedView {
@@ -338,7 +372,7 @@ impl FeedView {
             filters_open: false,
             lists: HashMap::new(),
             shown: PAGE,
-            to_top: false,
+            window: Default::default(),
             details: None,
             requested: HashSet::new(),
             unsaved: 0,
@@ -372,8 +406,7 @@ impl FeedView {
             }
         };
         self.error = None;
-        // A HereSphere listing is addresses only; the scan follows it.
-        if !cached && self.kind == SourceKind::HereSphere {
+        if !cached && self.kind.lists_bare_scenes() {
             self.scanning = true;
         }
         self.order = lib.scenes.iter().map(|s| s.url.clone()).collect();
@@ -501,7 +534,7 @@ impl FeedView {
             .into_iter()
             .filter(|s| self.filters.keeps(s))
             .collect();
-        let title = |s: &FeedScene| widgets::display_title(&s.title).to_lowercase();
+        let title = |s: &FeedScene| display_title(&s.title).to_lowercase();
         // Known values first in either direction, the rest after in feed
         // order (the sorts are stable).
         use std::cmp::Ordering;
@@ -532,6 +565,22 @@ impl FeedView {
             FeedSort::Shuffle => out.sort_by_cached_key(|s| shuffle_key(self.seed, &s.url)),
         }
         out
+    }
+
+    /// Shows the scenes from the first again, sorted or filtered anew.
+    fn restart(&mut self) {
+        self.shown = PAGE;
+        self.window.restart();
+    }
+
+    /// Skips to where `letter` starts among the scenes, sorted by title.
+    fn skip_to(&mut self, letter: char) {
+        let shown = self.visible();
+        let titles = shown.iter().map(|s| display_title(&s.title));
+        let at = fp_core::letters::start(titles, letter, self.descending)
+            .min(shown.len().saturating_sub(1));
+        self.shown = PAGE;
+        self.window.skip(self.window.start_of(at), at);
     }
 
     /// The drawer's choices, each section's counted over the scenes the
@@ -589,14 +638,14 @@ impl FeedView {
     /// Of the group's scenes that need their details read for their studio,
     /// people and tags, how many have them, of how many; `None` once all do.
     fn reading(&self) -> Option<(usize, usize)> {
-        let deovr = self.kind == SourceKind::DeoVr;
+        let listed = !self.kind.lists_bare_scenes();
         let scope = self.scope();
         let pending = scope
             .iter()
             .filter(|u| {
                 self.scenes
                     .get(*u)
-                    .is_some_and(|s| !s.detailed && (s.bare || deovr))
+                    .is_some_and(|s| !s.detailed && (s.bare || listed))
             })
             .count();
         (pending > 0).then(|| (scope.len() - pending, scope.len()))
@@ -612,14 +661,14 @@ impl FeedView {
     /// scan said more), and a DeoVR feed's, whose listing has no tags or
     /// performers.
     fn unfilled(&self) -> Vec<String> {
-        let deovr = self.kind == SourceKind::DeoVr;
+        let listed = !self.kind.lists_bare_scenes();
         self.scope()
             .iter()
             .filter(|u| !self.requested.contains(*u))
             .filter(|u| {
                 self.scenes
                     .get(*u)
-                    .is_some_and(|s| !s.detailed && (s.bare || deovr))
+                    .is_some_and(|s| !s.detailed && (s.bare || listed))
             })
             .cloned()
             .collect()
@@ -684,7 +733,6 @@ impl FeedView {
     }
 }
 
-/// Opens `scene`.
 /// Opens a scene whose page has every detail: opening needs no second fetch.
 fn scene_request(
     source: &str,
@@ -692,24 +740,13 @@ fn scene_request(
     info: Option<&SceneInfo>,
     start_at: Option<f64>,
 ) -> OpenRequest {
-    let mut req = request(source, scene, start_at);
+    let mut req = OpenRequest::of_scene(source, scene, start_at);
     if let Some(info) = info {
         let mut e = scene.to_entry();
         info.apply_to(&mut e);
         req.entry = Some(e);
     }
     req
-}
-
-fn request(source: &str, scene: &FeedScene, start_at: Option<f64>) -> OpenRequest {
-    OpenRequest {
-        location: scene.url.clone(),
-        source_id: Some(source.to_string()),
-        entry: Some(scene.to_entry()),
-        title: None,
-        start_at,
-        ..Default::default()
-    }
 }
 
 /// "25:12 · VRStudio" or "25:12 · 12 Oct 2026".
@@ -726,7 +763,6 @@ fn card_facts(s: &FeedScene) -> String {
     f.join("  ·  ")
 }
 
-/// A feed's scenes or a scene's page; true when Back was clicked.
 /// A feed's scenes, or the one open, under the way to them, `trail`; what
 /// was pressed on the header.
 pub fn page(
@@ -745,9 +781,10 @@ pub fn page(
     }
     let back = header(ui, v.actions, source, trail, f);
     let mut changed = filters(ui, f, haptics);
-    let count = tr!("count-scenes", count = f.visible().len());
+    let total = f.visible().len();
+    let count = tr!("count-scenes", count = total);
     ui.add_space(6.0);
-    ui.horizontal(|ui| {
+    let bar = ui.horizontal(|ui| {
         let choices = sort_choices(f);
         if page::sort_bar(ui, &choices, &mut f.sort) {
             f.descending = f.sort.default_descending();
@@ -764,16 +801,36 @@ pub fn page(
             }
             sort => changed |= page::direction(ui, &mut f.descending, direction_tips(sort)),
         }
-        page::count_and_view(ui, &count, &mut v.settings.list_view);
+        let by_title = f.sort == FeedSort::Title;
+        page::count_and_view(
+            ui,
+            total,
+            &count,
+            page::letters_for(by_title, total, &mut v.settings.show_letters),
+            &mut v.settings.list_view,
+        )
     });
+    if bar.inner
+        && let Some(letter) = page::letters(ui)
+    {
+        f.skip_to(letter);
+    }
     ui.add_space(10.0);
     page::status(ui, f.loading && f.order.is_empty(), f.error.as_deref());
 
-    let shown = f.visible();
-    let total = shown.len();
-    let list: Vec<FeedScene> = shown.into_iter().take(f.shown).cloned().collect();
-    let top = std::mem::take(&mut f.to_top) || changed;
-    let picked = scene_grid(ui, v, source, f, &list, total, top);
+    if changed || (f.window.first > 0 && f.window.first >= total) {
+        f.restart();
+    }
+    let list: Vec<FeedScene> = f
+        .visible()
+        .into_iter()
+        .skip(f.window.first)
+        .take(f.shown)
+        .cloned()
+        .collect();
+    let mut window = std::mem::take(&mut f.window);
+    let picked = scene_grid(ui, v, source, f, &list, total, &mut window);
+    f.window = window;
     if f.filters_open {
         let facets = f.facets();
         let mut open = true;
@@ -791,15 +848,21 @@ pub fn page(
         }
     }
     if changed {
-        f.shown = PAGE;
-        f.to_top = true;
-    }
-    if picked.more {
+        f.restart();
+    } else if let Some(scenes) = picked.before {
+        f.shown = if scenes.end == f.window.first {
+            f.shown + scenes.len()
+        } else {
+            scenes.len()
+        };
+        f.window.first = scenes.start;
+    } else if picked.more {
         f.shown += PAGE;
     }
     if let Some(i) = picked.play {
-        v.actions
-            .push(Action::Open(request(source, &list[i], None)));
+        v.actions.push(QueueAction::Play(OpenRequest::of_scene(
+            source, &list[i], None,
+        )));
     }
     if let Some(url) = picked.open {
         f.details = Some(Details {
@@ -808,13 +871,12 @@ pub fn page(
             loading: true,
             error: None,
         });
-        v.actions.push(Action::FeedScene {
+        v.actions.push(FeedAction::LoadScene {
             source: source.to_string(),
             url,
         });
     }
-    // A DeoVR listing has what a card shows; a HereSphere one, addresses.
-    let on_screen = if f.kind == SourceKind::HereSphere {
+    let on_screen = if f.kind.lists_bare_scenes() {
         picked.on_screen
     } else {
         Vec::new()
@@ -930,7 +992,7 @@ fn direction_tips(sort: FeedSort) -> [&'static str; 2] {
 /// The way here, how many scenes, and Refresh; what was pressed.
 fn header(
     ui: &mut egui::Ui,
-    actions: &mut Vec<Action>,
+    actions: &mut Actions,
     source: &str,
     trail: &[String],
     f: &mut FeedView,
@@ -951,7 +1013,7 @@ fn header(
             .clicked()
         {
             f.loading = true;
-            actions.push(Action::FeedLoad {
+            actions.push(FeedAction::Load {
                 source: source.to_string(),
             });
         }
@@ -969,10 +1031,10 @@ fn header(
             let reqs: Vec<OpenRequest> = f
                 .visible()
                 .into_iter()
-                .map(|s| request(source, s, None))
+                .map(|s| OpenRequest::of_scene(source, s, None))
                 .collect();
             if !reqs.is_empty() {
-                actions.push(Action::PlayAll(reqs, 0));
+                actions.push(QueueAction::PlayAll(reqs, 0));
             }
         }
     })
@@ -1067,6 +1129,8 @@ struct Picked {
     /// Open a scene's page.
     open: Option<String>,
     more: bool,
+    /// Scenes to show before those of the list.
+    before: Option<std::ops::Range<usize>>,
     /// Scenes on screen still without their details.
     on_screen: Vec<String>,
 }
@@ -1078,13 +1142,13 @@ fn scene_grid(
     f: &FeedView,
     list: &[FeedScene],
     total: usize,
-    top: bool,
+    window: &mut page::Window,
 ) -> Picked {
     let haptics = v.settings.haptics_enabled;
     // A video open or opening has the network and the GPU to itself.
-    let clips = v.playback.is_none() && v.state.opening.is_none();
+    let clips = v.playback.is_none() && v.state.opening.title.is_none();
     let mut picked = Picked::default();
-    page::scroll_from(ui, ("feed", source), top, |ui| {
+    page::scroll_from(ui, ("feed", source), window.take_offset(), |ui| {
         if list.is_empty() && !f.loading && f.error.is_none() {
             let (title, body) = if f.order.is_empty() {
                 (tr!("feed-no-scenes"), tr!("feed-no-scenes-desc"))
@@ -1097,11 +1161,12 @@ fn scene_grid(
             page::empty_state(ui, icons::VIRTUAL_REALITY, title, body, |_| {});
         }
         let rows = v.settings.list_view;
-        page::tiles(ui, rows, list.len(), page::LANDSCAPE.x, |ui, i| {
+        let width = page::LANDSCAPE.x;
+        picked.before = window.tiles(ui, rows, list.len(), width, PAGE, false, |ui, i| {
             let s = &list[i];
-            let title = widgets::display_title(&s.title);
+            let title = display_title(&s.title);
             let facts = card_facts(s);
-            let badge = s.format.map(|f| widgets::format_short(&f));
+            let badge = s.format.map(|f| format_short(&f));
             let c = page::tile(
                 ui,
                 v.thumbs,
@@ -1132,7 +1197,7 @@ fn scene_grid(
                 picked.open = Some(s.url.clone());
             }
         });
-        picked.more = total > list.len() && page::load_more(ui, false);
+        picked.more = total > window.first + list.len() && page::load_more(ui, false);
     });
     picked
 }
@@ -1140,15 +1205,10 @@ fn scene_grid(
 /// Asks for the details of scenes whose listing lacks them: cards on screen
 /// first; while searching or filtering, the rest of the group after, so
 /// their studios, performers and tags are searched and filtered too.
-fn fill_details(
-    actions: &mut Vec<Action>,
-    source: &str,
-    f: &mut FeedView,
-    mut on_screen: Vec<String>,
-) {
+fn fill_details(actions: &mut Actions, source: &str, f: &mut FeedView, mut on_screen: Vec<String>) {
     on_screen.retain(|u| f.requested.insert(u.clone()));
     if !on_screen.is_empty() {
-        actions.push(Action::FeedFill {
+        actions.push(FeedAction::Fill {
             source: source.to_string(),
             urls: on_screen,
             front: true,
@@ -1159,7 +1219,7 @@ fn fill_details(
         let rest = f.unfilled();
         if !rest.is_empty() {
             f.requested.extend(rest.iter().cloned());
-            actions.push(Action::FeedFill {
+            actions.push(FeedAction::Fill {
                 source: source.to_string(),
                 urls: rest,
                 front: false,
@@ -1179,7 +1239,7 @@ fn details(
 ) -> Option<page::Go> {
     let scene = f.open_scene()?;
     let d = f.details.as_ref()?;
-    let title = widgets::display_title(&scene.title);
+    let title = display_title(&scene.title);
     let back = page::trail_header(ui, trail, None, |_| {});
     page::status(ui, d.loading, d.error.as_deref());
     let info = d.info.clone();
@@ -1228,7 +1288,7 @@ fn details(
                         facts.push(fmt_date(t));
                     }
                     if let Some(fm) = scene.format {
-                        facts.push(widgets::format_short(&fm));
+                        facts.push(format_short(&fm));
                     }
                     // The stars below show a whole rating.
                     if let Some(r) = scene.rating.filter(|r| !takes_stars || r.fract() != 0.0) {
@@ -1276,7 +1336,7 @@ fn details(
                         };
                         super::downloads::button(ui, parts, &queued, &scene.title);
                         if can_delete {
-                            delete = super::delete_button(ui, v.state, &scene.url);
+                            delete = super::delete_file::delete_button(ui, v.state, &scene.url);
                         }
                     });
                     // With several files, the Version chips below name them.
@@ -1353,13 +1413,13 @@ fn details(
         });
     if let Some(t) = play_at {
         let req = scene_request(source, &scene, info.as_deref(), Some(t));
-        v.actions.push(Action::Open(req));
+        v.actions.push(QueueAction::Play(req));
     }
     if let Some(chosen) = version {
         if let Some(info) = f.details.as_mut().and_then(|d| d.info.as_mut()) {
             info.version = chosen.clone();
         }
-        v.actions.push(Action::FeedVersion {
+        v.actions.push(FeedAction::SetVersion {
             source: source.to_string(),
             url: scene.url.clone(),
             version: chosen,
@@ -1367,7 +1427,7 @@ fn details(
     }
     if let Some(on) = favorite {
         f.mark_favorite(&scene.url, on);
-        v.actions.push(Action::FeedFavorite {
+        v.actions.push(FeedAction::SetFavorite {
             source: source.to_string(),
             url: scene.url.clone(),
             on,
@@ -1375,7 +1435,7 @@ fn details(
     }
     if let Some(rating) = stars {
         f.mark_rating(&scene.url, rating);
-        v.actions.push(Action::FeedRating {
+        v.actions.push(FeedAction::SetRating {
             source: source.to_string(),
             url: scene.url.clone(),
             rating,
@@ -1385,11 +1445,11 @@ fn details(
         // A performer or tag: the scenes that have it.
         f.search = s;
         f.group = None;
-        f.shown = PAGE;
+        f.restart();
         f.details = None;
     }
     if delete {
-        v.actions.push(Action::DeleteFile(super::DeleteTarget {
+        v.actions.push(DeleteAction::Delete(super::DeleteTarget {
             title: scene.title.clone(),
             location: scene.url.clone(),
             source_id: Some(source.to_string()),
@@ -1401,6 +1461,7 @@ fn details(
 
 #[cfg(test)]
 mod tests {
+    use super::super::Action;
     use super::*;
 
     fn scene(url: &str, title: &str, duration: f64) -> FeedScene {
@@ -1578,6 +1639,26 @@ mod tests {
     }
 
     #[test]
+    fn a_letter_shows_the_scenes_from_it_on() {
+        let mut f = varied();
+        f.sort = FeedSort::Title;
+        let all = titles(&f);
+        let first = |f: &FeedView| f.visible()[f.window.first].title.clone();
+        let letter = all[4].chars().next().unwrap();
+        let at = all.iter().position(|t| t.starts_with(letter)).unwrap();
+        f.shown = 2 * PAGE;
+        f.skip_to(letter);
+        assert_eq!((first(&f), f.shown), (all[at].clone(), PAGE));
+        f.skip_to('#');
+        assert_eq!(first(&f), all[0]);
+        f.descending = true;
+        f.skip_to('#');
+        assert_eq!(first(&f), all[0], "past the last, the last");
+        f.restart();
+        assert_eq!(f.window.first, 0);
+    }
+
+    #[test]
     fn a_shuffle_holds_until_shuffled_again() {
         let mut f = varied();
         f.sort = FeedSort::Shuffle;
@@ -1598,14 +1679,17 @@ mod tests {
     fn filtering_a_deovr_feed_reads_every_scene() {
         // Its listing has no studios, people or tags.
         let mut f = view();
-        let mut actions = Vec::new();
+        let mut actions = Actions::default();
         fill_details(&mut actions, "s", &mut f, Vec::new());
-        assert!(actions.is_empty(), "nothing asked for while just browsing");
+        assert!(
+            actions.0.is_empty(),
+            "nothing asked for while just browsing"
+        );
         assert_eq!(f.reading(), Some((0, 3)));
         f.filters_open = true;
         fill_details(&mut actions, "s", &mut f, Vec::new());
-        match actions.as_slice() {
-            [Action::FeedFill { urls, front, .. }] => {
+        match actions.0.as_slice() {
+            [Action::Feed(FeedAction::Fill { urls, front, .. })] => {
                 assert_eq!(urls, &["a", "b", "c"]);
                 assert!(!front);
             }

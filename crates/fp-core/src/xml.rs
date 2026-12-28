@@ -1,0 +1,308 @@
+//! A small, tolerant XML element tree on top of `quick-xml`, used for
+//! WebDAV multistatus, UPnP device descriptions, SOAP and DIDL-Lite.
+//!
+//! Names are kept without namespace prefixes (`D:href` becomes `href`):
+//! servers disagree on prefixes but never on local names in the documents we
+//! read. Lookups by name are case-insensitive. Mismatched end tags are
+//! tolerated, since some media servers emit sloppy DIDL-Lite.
+
+use quick_xml::Reader;
+use quick_xml::events::{BytesStart, Event};
+
+/// Why a document could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct XmlError(String);
+
+impl std::fmt::Display for XmlError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for XmlError {}
+
+/// One XML element with its attributes, text and children.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Element {
+    /// Local name (no namespace prefix).
+    pub name: String,
+    /// Attributes by local name, values unescaped.
+    pub attrs: Vec<(String, String)>,
+    /// Concatenated text and CDATA directly inside this element, unescaped.
+    pub text: String,
+    /// Child elements in document order.
+    pub children: Vec<Element>,
+}
+
+impl Element {
+    /// First child named `name`.
+    pub fn child(&self, name: &str) -> Option<&Element> {
+        self.children
+            .iter()
+            .find(|c| c.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Children named `name`.
+    pub fn children_named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Element> {
+        self.children
+            .iter()
+            .filter(move |c| c.name.eq_ignore_ascii_case(name))
+    }
+
+    /// First descendant (depth first, including `self`) named `name`.
+    pub fn find(&self, name: &str) -> Option<&Element> {
+        if self.name.eq_ignore_ascii_case(name) {
+            return Some(self);
+        }
+        self.children.iter().find_map(|c| c.find(name))
+    }
+
+    /// Every descendant (depth first, including `self`) named `name`.
+    pub fn find_all<'a>(&'a self, name: &str, out: &mut Vec<&'a Element>) {
+        if self.name.eq_ignore_ascii_case(name) {
+            out.push(self);
+        }
+        for c in &self.children {
+            c.find_all(name, out);
+        }
+    }
+
+    /// Attribute value by local name.
+    pub fn attr(&self, name: &str) -> Option<&str> {
+        self.attrs
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// Trimmed text of the first child named `name`, when not empty.
+    pub fn child_text(&self, name: &str) -> Option<&str> {
+        self.child(name)
+            .map(|c| c.text.trim())
+            .filter(|t| !t.is_empty())
+    }
+}
+
+fn local(name: &str) -> String {
+    match name.rsplit_once(':') {
+        Some((_, l)) => l.to_string(),
+        None => name.to_string(),
+    }
+}
+
+fn element_from(start: &BytesStart<'_>) -> Element {
+    let mut attrs = Vec::new();
+    for a in start.attributes().with_checks(false).flatten() {
+        // Unescaped tolerantly: a bad escape stays as it is.
+        attrs.push((local(a.key.as_ref()), html_unescape(&a.value)));
+    }
+    Element {
+        name: local(start.name().as_ref()),
+        attrs,
+        ..Element::default()
+    }
+}
+
+/// Deepest nesting [`parse`] takes. The documents read are a few levels
+/// deep; a tree much deeper would overflow the stack when searched or
+/// dropped, both of which recurse.
+const MAX_DEPTH: usize = 256;
+
+/// Parses a document. The returned element is a nameless root whose
+/// children are the document's top-level elements.
+pub fn parse(xml: &str) -> Result<Element, XmlError> {
+    let mut reader = Reader::from_str(xml);
+    let config = reader.config_mut();
+    config.check_end_names = false;
+    config.expand_empty_elements = false;
+    let mut stack: Vec<Element> = vec![Element::default()];
+    loop {
+        let event = reader
+            .read_event()
+            .map_err(|e| XmlError(format!("{e} at byte {}", reader.error_position())))?;
+        match event {
+            Event::Start(s) => {
+                // The stack holds the nameless root too.
+                if stack.len() > MAX_DEPTH {
+                    return Err(XmlError(format!(
+                        "elements nested more than {MAX_DEPTH} deep"
+                    )));
+                }
+                stack.push(element_from(&s));
+            }
+            Event::Empty(s) => {
+                let el = element_from(&s);
+                if let Some(top) = stack.last_mut() {
+                    top.children.push(el);
+                }
+            }
+            Event::End(_) => {
+                // A stray end tag at the root is ignored.
+                if stack.len() > 1
+                    && let Some(done) = stack.pop()
+                    && let Some(top) = stack.last_mut()
+                {
+                    top.children.push(done);
+                }
+            }
+            Event::Text(t) => {
+                if let Some(top) = stack.last_mut() {
+                    top.text.push_str(&html_unescape(&t.xml10_content()));
+                }
+            }
+            Event::CData(c) => {
+                if let Some(top) = stack.last_mut() {
+                    top.text.push_str(&c.xml10_content());
+                }
+            }
+            Event::GeneralRef(r) => {
+                let name = r.into_inner();
+                if let Some(top) = stack.last_mut() {
+                    top.text.push_str(&html_unescape(&format!("&{name};")));
+                }
+            }
+            Event::Eof => break,
+            Event::Decl(_) | Event::PI(_) | Event::Comment(_) | Event::DocType(_) => {}
+        }
+    }
+    // Close elements left open by a truncated document.
+    while stack.len() > 1 {
+        if let Some(done) = stack.pop()
+            && let Some(top) = stack.last_mut()
+        {
+            top.children.push(done);
+        }
+    }
+    let root = stack.pop().unwrap_or_default();
+    if root.children.is_empty() {
+        return Err(XmlError("no elements in document".into()));
+    }
+    Ok(root)
+}
+
+/// Escapes text for inclusion in an XML element or attribute.
+pub fn escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Decodes the HTML entities found in directory listings: the five XML
+/// ones, `&nbsp;` and numeric references.
+pub fn html_unescape(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        // Bytes, as twelve bytes in may fall inside a character.
+        let Some(end) = rest.bytes().take(12).position(|b| b == b';') else {
+            out.push('&');
+            rest = &rest[1..];
+            continue;
+        };
+        let entity = &rest[1..end];
+        let decoded = match entity {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some('\u{a0}'),
+            _ => entity
+                .strip_prefix("#x")
+                .or_else(|| entity.strip_prefix("#X"))
+                .and_then(|h| u32::from_str_radix(h, 16).ok())
+                .or_else(|| entity.strip_prefix('#').and_then(|d| d.parse().ok()))
+                .and_then(char::from_u32),
+        };
+        match decoded {
+            Some(c) => {
+                out.push(c);
+                rest = &rest[end + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_namespaces_text_and_entities() {
+        let doc = parse(
+            r#"<?xml version="1.0"?>
+            <D:multistatus xmlns:D="DAV:"><D:response>
+              <D:href>/a%20b/</D:href>
+              <D:x a:k="v &amp; w"/>
+              <t>Tom &amp; Jerry &#x263A; <![CDATA[<raw>]]></t>
+            </D:response></D:multistatus>"#,
+        )
+        .unwrap();
+        let ms = doc.child("multistatus").unwrap();
+        let r = ms.child("RESPONSE").unwrap();
+        assert_eq!(r.child_text("href"), Some("/a%20b/"));
+        assert_eq!(r.child("x").unwrap().attr("k"), Some("v & w"));
+        assert_eq!(r.child_text("t"), Some("Tom & Jerry \u{263a} <raw>"));
+        assert!(doc.find("href").is_some());
+        let mut all = Vec::new();
+        doc.find_all("response", &mut all);
+        assert_eq!(all.len(), 1);
+    }
+
+    #[test]
+    fn tolerates_sloppy_documents() {
+        let doc = parse("<a><b>x</c><d/></a>").unwrap();
+        assert!(doc.find("d").is_some());
+        let doc = parse("<a><b>truncated").unwrap();
+        assert_eq!(doc.find("b").unwrap().text, "truncated");
+        assert!(parse("").is_err());
+        assert!(parse("just text").is_err());
+    }
+
+    #[test]
+    fn deep_nesting_is_an_error_not_a_crash() {
+        let nested = |depth: usize| format!("{}x{}", "<a>".repeat(depth), "</a>".repeat(depth));
+        let doc = parse(&nested(MAX_DEPTH)).unwrap();
+        assert_eq!(doc.find("a").map(|a| a.name.as_str()), Some("a"));
+        assert!(parse(&nested(MAX_DEPTH + 1)).is_err());
+        // Never closed: a truncated document is closed up, not refused.
+        assert!(parse(&"<a>".repeat(1_000_000)).is_err());
+    }
+
+    #[test]
+    fn unescapes_html() {
+        assert_eq!(
+            html_unescape("a &amp; b &lt;c&gt; &#39;d&#x27; &quot;"),
+            "a & b <c> 'd' \""
+        );
+        assert_eq!(html_unescape("AT&T &bogus; &"), "AT&T &bogus; &");
+        // Non-ASCII text right after an entity.
+        assert_eq!(html_unescape("&amp;日本語.mp4"), "&日本語.mp4");
+        assert_eq!(html_unescape("a&日本語;b"), "a&日本語;b");
+    }
+
+    #[test]
+    fn escapes() {
+        assert_eq!(escape(r#"<a & "b">"#), "&lt;a &amp; &quot;b&quot;&gt;");
+    }
+}

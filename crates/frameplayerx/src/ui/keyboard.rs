@@ -3,8 +3,8 @@
 use super::keyboard_layouts::{Layout, upper};
 use super::theme::{self, Weight};
 use super::{icons, widgets};
-use crate::ime::Composing;
-use crate::km_bindings::{InputBind, KeyCode, Modifiers as KeyMods};
+use crate::input::ime::Composing;
+use crate::input::km_bindings::{InputBind, KeyCode, Modifiers as KeyMods};
 use egui::{Align2, Color32, Event, Key, Modifiers, Pos2, Rect, Sense, Vec2};
 
 /// The "#+=" page: every ASCII symbol (`-` stays on the number row), for
@@ -37,6 +37,10 @@ pub struct Keyboard {
     /// For the preview's pictures: keyboards that compose show on a system
     /// that can't.
     pub preview: bool,
+    /// Show keyboard was pressed while a keyboard with letter keys is
+    /// connected: this one shows anyway, until no text field is being typed
+    /// in.
+    pub anyway: bool,
     held: Option<Held>,
 }
 
@@ -653,7 +657,8 @@ pub fn beside_a_real_one(
         presses: Vec::new(),
     };
     let composes = own.method.is_some();
-    let (back, shortcut) = (own.switch.unwrap_or_default(), SWITCH_KEY.label());
+    let back = own.switch.unwrap_or_default();
+    let shortcut = SWITCH_KEY.label(Default::default());
     let switch = if layout.method.is_some() { "EN" } else { back };
     let switch = format!("{switch}   {shortcut}");
     let mut show = false;

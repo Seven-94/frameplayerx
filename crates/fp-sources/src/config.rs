@@ -10,9 +10,8 @@ use fp_core::unread::Unread;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fmt;
-use std::io::Write;
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 /// User name and password for a network source.
@@ -77,7 +76,50 @@ pub enum SourceKind {
     Plex,
 }
 
+/// How a source is browsed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Browsing {
+    /// Folder by folder.
+    Folders,
+    /// A media server's films and shows ([`crate::Catalog`]).
+    Catalog,
+    /// A feed's scenes ([`crate::SceneFeed`]).
+    Scenes,
+}
+
 impl SourceKind {
+    pub fn browsing(self) -> Browsing {
+        match self {
+            SourceKind::Local
+            | SourceKind::Library
+            | SourceKind::Http
+            | SourceKind::WebDav
+            | SourceKind::Dlna
+            | SourceKind::Smb
+            | SourceKind::Sftp
+            | SourceKind::Nfs => Browsing::Folders,
+            SourceKind::MediaBrowser | SourceKind::Plex => Browsing::Catalog,
+            SourceKind::DeoVr | SourceKind::HereSphere => Browsing::Scenes,
+        }
+    }
+
+    /// On this device or a card in it, rather than on a network.
+    pub fn is_local(self) -> bool {
+        matches!(self, SourceKind::Local | SourceKind::Library)
+    }
+
+    /// Whether its videos are files in folders, which can be renamed and
+    /// moved, rather than what a server makes of them.
+    pub fn keeps_files(self) -> bool {
+        self.browsing() == Browsing::Folders && self != SourceKind::Dlna
+    }
+
+    /// Whether its listing has only the addresses of its scenes
+    /// ([`crate::FeedScene::bare`]); the rest is asked for scene by scene.
+    pub fn lists_bare_scenes(self) -> bool {
+        self == SourceKind::HereSphere
+    }
+
     /// Short label for the UI.
     pub fn label(&self) -> &'static str {
         match self {
@@ -138,7 +180,7 @@ impl LibraryConfig {
         match &self.card {
             Some(c) if folder.is_empty() => format!("{}{}", fp_core::volume::SCHEME, c.id),
             Some(c) => format!("{}{}/{folder}", fp_core::volume::SCHEME, c.id),
-            None => folder.into_owned(),
+            None => fp_core::local::normal(&folder).into_owned(),
         }
     }
 }
@@ -166,6 +208,10 @@ pub struct HttpConfig {
     /// connections: on unless turned off, as some servers get slower.
     #[serde(default = "on")]
     pub parallel_downloads: bool,
+    /// Scan the share for videos and show them as a library, beside its
+    /// folders.
+    #[serde(default)]
+    pub library: bool,
 }
 
 /// A DLNA/UPnP media server.
@@ -238,6 +284,10 @@ pub struct SmbConfig {
     /// connections: on unless turned off, as some servers get slower.
     #[serde(default = "on")]
     pub parallel_downloads: bool,
+    /// Scan the share for videos and show them as a library, beside its
+    /// folders.
+    #[serde(default)]
+    pub library: bool,
 }
 
 /// A folder on an SFTP (SSH) server.
@@ -272,6 +322,10 @@ pub struct SftpConfig {
     /// connections: on unless turned off, as some servers get slower.
     #[serde(default = "on")]
     pub parallel_downloads: bool,
+    /// Scan the share for videos and show them as a library, beside its
+    /// folders.
+    #[serde(default)]
+    pub library: bool,
 }
 
 impl fmt::Debug for SftpConfig {
@@ -316,6 +370,10 @@ pub struct NfsConfig {
     /// connections: on unless turned off, as some servers get slower.
     #[serde(default = "on")]
     pub parallel_downloads: bool,
+    /// Scan the share for videos and show them as a library, beside its
+    /// folders.
+    #[serde(default)]
+    pub library: bool,
 }
 
 /// A Jellyfin or Emby media server (MediaBrowser API).
@@ -551,6 +609,24 @@ impl SourceConfig {
         }
     }
 
+    /// Whether its videos are scanned and shown as a library: always a
+    /// folder's on the headset or a card, and a share's when it is set so.
+    pub fn is_library(&self) -> bool {
+        matches!(self, SourceConfig::Library(_)) || self.share_library() == Some(true)
+    }
+
+    /// Whether a share is shown as a library too; `None` for the kinds that
+    /// can't be.
+    pub fn share_library(&self) -> Option<bool> {
+        match self {
+            SourceConfig::Http(c) | SourceConfig::WebDav(c) => Some(c.library),
+            SourceConfig::Smb(c) => Some(c.library),
+            SourceConfig::Sftp(c) => Some(c.library),
+            SourceConfig::Nfs(c) => Some(c.library),
+            _ => None,
+        }
+    }
+
     /// Where the source is (folder, URL, share), without secrets.
     pub fn address(&self) -> String {
         match self {
@@ -582,9 +658,10 @@ impl SourceConfig {
     }
 }
 
-/// Default path of the sources file: `$XDG_CONFIG_HOME/frameplayerx/sources.json`.
+/// Default path of the sources file: the open profile's `sources.json`
+/// ([`fp_core::dirs::own_config_dir`]).
 pub fn default_config_path() -> PathBuf {
-    fp_core::dirs::config_dir().join("sources.json")
+    fp_core::dirs::own_config_dir().join("sources.json")
 }
 
 /// Writes source configurations (with credentials) as JSON readable only by
@@ -617,40 +694,8 @@ pub fn save_configs(path: &Path, configs: &[SourceConfig]) -> Result<()> {
     let mut json =
         serde_json::to_vec_pretty(&json!({"version": 1, "sources": sources})).map_err(unsaved)?;
     json.push(b'\n');
-    write_private(path, &json)?;
+    fp_core::files::write_private(path, &json)?;
     Ok(())
-}
-
-/// Writes `data` to `path` readable only by the user (mode 0600, a newly
-/// created folder 0700), atomically (temporary file + rename).
-pub(crate) fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        let mut builder = std::fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        builder.mode(0o700);
-        builder.create(dir)?;
-    }
-    let mut tmp_name = path.as_os_str().to_owned();
-    tmp_name.push(".tmp");
-    let tmp = PathBuf::from(tmp_name);
-    let result = (|| -> std::io::Result<()> {
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        options.mode(0o600);
-        let mut file = options.open(&tmp)?;
-        // `mode` only applies on creation; tighten a leftover temp file too.
-        #[cfg(unix)]
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        file.write_all(data)?;
-        file.sync_all()?;
-        std::fs::rename(&tmp, path)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
 }
 
 /// The sources in a sources file: the versioned object's, or a bare array.
@@ -709,6 +754,11 @@ pub fn load_configs(path: &Path) -> Result<Vec<SourceConfig>> {
 mod tests {
     use super::*;
 
+    /// Made at run time, for code scanning; long, so nothing else contains it.
+    fn password() -> String {
+        (!u64::from(std::process::id())).to_string()
+    }
+
     fn sample() -> Vec<SourceConfig> {
         vec![
             SourceConfig::Local(LocalConfig {
@@ -720,9 +770,10 @@ mod tests {
                 id: "w".into(),
                 name: "NAS".into(),
                 url: "webdavs://nas/vr/".into(),
-                credentials: Some(Credentials::new("bob", "hunter2")),
+                credentials: Some(Credentials::new("bob", password())),
                 insecure_tls: true,
                 parallel_downloads: false,
+                library: false,
             }),
             SourceConfig::DeoVr(FeedConfig {
                 id: "d".into(),
@@ -740,8 +791,9 @@ mod tests {
                 port: None,
                 share: "media".into(),
                 path: "vr".into(),
-                credentials: Some(Credentials::new("bob", "hunter2")),
+                credentials: Some(Credentials::new("bob", password())),
                 parallel_downloads: false,
+                library: false,
             }),
             SourceConfig::MediaBrowser(MediaBrowserConfig {
                 id: "mb".into(),
@@ -766,8 +818,28 @@ mod tests {
                 key_passphrase: "hunter2".into(),
                 host_key: Some("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA".into()),
                 parallel_downloads: false,
+                library: false,
             }),
         ]
+    }
+
+    #[test]
+    fn a_source_is_browsed_as_its_kind_says() {
+        let mut configs = sample();
+        let feed = configs.iter().find_map(|c| match c {
+            SourceConfig::DeoVr(c) => Some(c.clone()),
+            _ => None,
+        });
+        configs.push(SourceConfig::HereSphere(feed.unwrap()));
+        for config in configs {
+            let source = crate::build(&config).unwrap();
+            let browsing = match (source.as_catalog(), source.as_scene_feed()) {
+                (Some(_), _) => Browsing::Catalog,
+                (_, Some(_)) => Browsing::Scenes,
+                _ => Browsing::Folders,
+            };
+            assert_eq!(config.kind().browsing(), browsing, "{:?}", config.kind());
+        }
     }
 
     #[test]
@@ -894,14 +966,33 @@ mod tests {
             credentials: None,
             insecure_tls: false,
             parallel_downloads: false,
+            library: false,
         }));
         for c in &configs {
             let dbg = format!("{c:?}");
-            assert!(!dbg.contains("hunter2"), "{dbg}");
-            assert!(!c.describe().contains("hunter2"), "{}", c.describe());
+            for secret in ["hunter2", &password()] {
+                assert!(!dbg.contains(secret), "{dbg}");
+                assert!(!c.describe().contains(secret), "{}", c.describe());
+            }
         }
         assert_eq!(configs[0].id(), "l");
         assert_eq!(configs[3].name(), "Share");
         assert!(configs[3].describe().contains("smb://nas.local/media/vr"));
+    }
+
+    #[test]
+    fn a_share_is_a_library_only_once_it_is_set_so() {
+        for mut config in sample() {
+            let mut saved = serde_json::to_value(&config).unwrap();
+            let had = saved.as_object_mut().unwrap().remove("library");
+            assert_eq!(had.is_some(), config.share_library().is_some());
+            // As an earlier version saved it.
+            assert_eq!(SourceConfig::deserialize(&saved).unwrap(), config);
+            assert!(!config.is_library() || config.kind() == SourceKind::Library);
+            if let SourceConfig::Smb(c) = &mut config {
+                c.library = true;
+                assert!(config.is_library());
+            }
+        }
     }
 }

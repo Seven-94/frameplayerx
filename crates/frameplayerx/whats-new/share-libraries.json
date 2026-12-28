@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "A network share can now be a library: turn on Library when you add or edit an SMB, NFS, SFTP, WebDAV or HTTP source, and the videos from all its folders show in one place, with thumbnails, filters and sorting.",
+  "de": "Eine Netzwerkfreigabe kann jetzt eine Bibliothek sein: Schalten Sie beim Hinzufügen oder Bearbeiten einer SMB-, NFS-, SFTP-, WebDAV- oder HTTP-Quelle „Bibliothek“ ein, und die Videos aus allen Ordnern erscheinen an einem Ort, mit Vorschaubildern, Filtern und Sortierung.",
+  "es": "Un recurso de red ahora puede ser una biblioteca: activa Biblioteca al añadir o editar una fuente SMB, NFS, SFTP, WebDAV o HTTP y los vídeos de todas sus carpetas se muestran en un solo sitio, con miniaturas, filtros y orden.",
+  "fr": "Un partage réseau peut désormais être une bibliothèque : activez Bibliothèque en ajoutant ou en modifiant une source SMB, NFS, SFTP, WebDAV ou HTTP, et les vidéos de tous ses dossiers s’affichent au même endroit, avec miniatures, filtres et tri.",
+  "pl": "Udział sieciowy może teraz być biblioteką: włącz opcję Biblioteka podczas dodawania lub edytowania źródła SMB, NFS, SFTP, WebDAV lub HTTP, a filmy ze wszystkich jego folderów pojawią się w jednym miejscu, z miniaturami, filtrami i sortowaniem.",
+  "ja": "ネットワーク共有をライブラリにできるようになりました。SMB、NFS、SFTP、WebDAV、HTTP のソースを追加または編集するときに「ライブラリ」をオンにすると、すべてのフォルダーの映像が1か所にまとまり、サムネイル、フィルター、並べ替えが使えます。",
+  "zh-CN": "网络共享现在可以作为媒体库：添加或编辑 SMB、NFS、SFTP、WebDAV 或 HTTP 来源时打开“媒体库”，所有文件夹中的视频就会集中显示，并提供缩略图、筛选和排序。",
+  "zh-TW": "網路共用現在可以作為媒體庫：新增或編輯 SMB、NFS、SFTP、WebDAV 或 HTTP 來源時開啟「媒體庫」，所有資料夾中的影片就會集中顯示，並提供縮圖、篩選與排序。"
+}

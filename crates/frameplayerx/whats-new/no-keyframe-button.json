@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "The adjust panel no longer has the Keyframe button (the timer beside Reset). Once it was pressed, even by accident, that video's sliders and presets seemed to stop working. Videos where it was used now keep the same adjustments from start to end.",
+  "de": "Im Anpassen-Bereich gibt es die Taste „Schlüsselbild“ (die Uhr neben „Zurücksetzen“) nicht mehr. War sie einmal gedrückt, auch aus Versehen, schienen die Regler und Voreinstellungen dieses Videos nicht mehr zu funktionieren. Videos, bei denen sie benutzt wurde, behalten jetzt von Anfang bis Ende dieselben Anpassungen.",
+  "es": "El panel Ajustar ya no tiene el botón Fotograma clave (el cronómetro junto a Restablecer). Tras pulsarlo, incluso sin querer, los controles y predefinidos de ese vídeo parecían dejar de funcionar. Los vídeos en los que se usó mantienen ahora los mismos ajustes de principio a fin.",
+  "fr": "Le panneau Ajuster n’a plus le bouton Image clé (le minuteur à côté de Réinitialiser). Une fois pressé, même par erreur, les curseurs et préréglages de la vidéo semblaient ne plus fonctionner. Les vidéos où il a servi gardent désormais les mêmes ajustements du début à la fin.",
+  "pl": "W panelu dostosowania nie ma już przycisku Klatka kluczowa (stoper obok Resetuj). Po jego naciśnięciu, nawet przypadkowym, suwaki i presety tego filmu zdawały się nie działać. Filmy, w których go użyto, mają teraz to samo dostosowanie od początku do końca.",
+  "ja": "調整パネルの「キーフレーム」ボタン（リセットの横のタイマー）がなくなりました。誤ってでも一度押すと、その映像のスライダーやプリセットが効かなくなったように見えていました。使っていた映像は、最初から最後まで同じ調整で再生されます。",
+  "zh-CN": "调整面板不再有“关键帧”按钮（“重置”旁的计时器）。一旦按下，哪怕是误按，该视频的滑块和预设就像失灵了一样。用过它的视频现在从头到尾保持相同的调整。",
+  "zh-TW": "調整面板不再有「關鍵影格」按鈕（「重設」旁的計時器）。一旦按下，即使是誤觸，該影片的滑桿與預設集就像失靈一樣。用過它的影片現在從頭到尾保持相同的調整。"
+}

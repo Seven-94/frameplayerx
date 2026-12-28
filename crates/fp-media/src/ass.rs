@@ -79,6 +79,12 @@ unsafe extern "C" {
         timecode: c_longlong,
         duration: c_longlong,
     );
+}
+
+// Microsoft's C library only has it as an inline function of its headers,
+// and in this library beside it.
+#[cfg_attr(windows, link(name = "legacy_stdio_definitions"))]
+unsafe extern "C" {
     fn vsnprintf(buf: *mut c_char, size: usize, fmt: *const c_char, args: ff::LogVaList) -> c_int;
 }
 

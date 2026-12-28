@@ -13,7 +13,7 @@
 [![GitHub Sponsors](https://img.shields.io/badge/sponsor-30363D?style=for-the-badge&logo=GitHub-Sponsors&logoColor=EA4AAA)](https://github.com/sponsors/remotesojourner)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-F16061?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/remotesojourner)
 
-A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fisheye videos, in 2D or 3D, from the headset, a microSD card, a USB drive or a media server. It runs natively on the headset and plays 8K video smoothly with the display at 120 Hz.
+A VR video player for the Valve Steam Frame and SteamVR. It plays flat, 180°, 360° and fisheye videos, in 2D or 3D, from the headset, a microSD card, a USB drive or a media server. It runs standalone on the Frame, where it plays 8K video smoothly with the display at 120 Hz, or on a Windows or Linux PC through SteamVR, which streams it to the Frame and should work with [other headsets](docs/USER-GUIDE.md#other-headsets) too.
 
 <a href="https://frameplayerx.org.uk/"><img src="assets/website-button.svg" alt="Website: frameplayerx.org.uk" width="220" /></a>&nbsp;&nbsp;
 <a href="https://discord.gg/tDZRuZDY7d"><img src="assets/discord-button.svg" alt="Discord: join the server" width="220" /></a>
@@ -24,18 +24,18 @@ A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fis
 
 ## Features
 
-- **Video formats**: flat, 180°, 360° and fisheye videos in 2D or 3D, 3D Blu-rays and MV-HEVC 3D films, in MP4, MKV and most other files, with the format detected automatically
-- **Hardware decoding**: HEVC, H.264 and AV1 up to 8K on the Frame's own video decoder
+- **Video formats**: flat, 180°, 360° and fisheye videos in 2D or 3D, flat 2D videos with depth added as they play, 3D Blu-rays and MV-HEVC 3D films, in MP4, MKV and most other files, with the format detected automatically
+- **Hardware decoding**: HEVC, H.264 and AV1 up to 8K on the Frame's own video decoder, or on your PC's graphics card with the PC version
 - **Performance**: 8K 60 fps video, including 10-bit, at full frame rate with the display at 120 Hz, eye-tracked foveated rendering and the CPU almost idle
 - **HDR**: HDR10, HLG and Dolby Vision, tone mapped for the Frame's display
 - **Virtual cinemas**: a classic cinema, a luxury one with recliners, a den high over Manhattan and an open-air cinema under the stars, with lights that dim when the film starts
-- **Your videos**: play from the headset, a microSD card, a USB drive, a network share, Jellyfin, Emby, Plex, or any server with a DeoVR feed or HereSphere API, or download videos to watch offline
+- **Your videos**: in a profile of your own, play from the headset, a microSD card, a USB drive, a network share, Jellyfin, Emby, Plex, or any server with a DeoVR feed or HereSphere API, cast from phone and PC apps that support DLNA, or download videos to watch offline
 - **Watch history, Up next and playlists**: resume where you left off, skip intros and credits, continue to a series' next episode, and queue videos from any source
 - **Sound**: virtual surround sound for 5.1 and 7.1 videos, clearer dialogue and quieter loud scenes
 - **Subtitles**: SRT, ASS, WebVTT, Blu-ray, DVD and more, built into the video, from a separate file or from OpenSubtitles, with a size, position and timing you can change
 - **Adjustments**: change the position, depth, exposure and colours of each video, and watch lying down with the screen following your head
 - **Passthrough**: see your room around a flat screen, around the people in passthrough videos, or in place of a green or blue screen
-- **Controls**: use the controllers, a keyboard, a mouse, a media remote or your phone, and choose what the buttons and keys do
+- **Controls**: use the Frame's controllers or another SteamVR headset's, a gamepad, a keyboard, a mouse, a media remote or your phone, and choose what the buttons and keys do
 - **Hands-free**: point with your head, or use your hands with a third-party hand tracking app
 - **Languages**: the app, on-screen keyboard and phone remote in eight languages
 - **No FramePlayerX account or tracking**: it connects only to the servers and services you set up or use, and to check for updates
@@ -48,8 +48,8 @@ Every feature, in more detail, is on the website's [Features page](https://frame
 
 | Requirement | Notes |
 |---|---|
-| Valve Steam Frame | Developer Mode only to install with Frame Control or a PC |
-| A PC (Windows, macOS or Linux) | Optional: only to install from a PC |
+| Valve Steam Frame | Developer Mode only to install with Frame Control or a PC. The PC version should work with [another SteamVR headset](docs/USER-GUIDE.md#other-headsets) instead |
+| A PC (Windows, macOS or Linux) | Optional: to install from a PC, or to run the [PC version](docs/USER-GUIDE.md#on-a-pc) with Windows or Linux and SteamVR |
 | Media server | Optional: Jellyfin, Emby or Plex, a DeoVR feed or HereSphere API, a NAS share, an SFTP server, WebDAV or DLNA |
 
 ---
@@ -78,7 +78,9 @@ Every feature, in more detail, is on the website's [Features page](https://frame
      frameplayerx-install                      # installs the latest release
      ```
 
-2. **Start it** from the Steam library on the headset. Your headset's own videos are under **On this device**; add a folder, a network share or a media server under **Sources › Add source**.
+   - **The PC version, on a PC with SteamVR**: on Windows, download and run the [setup program](https://frameplayerx.org.uk/download/windows). On Linux, run the `curl` command above in a terminal. See [Windows PC](docs/USER-GUIDE.md#windows-pc) and [Linux PC](docs/USER-GUIDE.md#linux-pc).
+
+2. **Start it** from the Steam library on the headset, or from the Start or app menu on a PC. The videos on the headset or PC are under **On this device**; add a folder, a network share or a media server under **Sources › Add source**.
 
 To update later, open **Settings › Updates**. To remove it again, see [Uninstall](docs/USER-GUIDE.md#uninstall) in the user guide.
 
@@ -113,10 +115,11 @@ FramePlayerX comes in English, German, Spanish, French, Polish, Japanese, and Si
 | Graphics | Vulkan through [ash](https://github.com/ash-rs/ash), drawing videos straight from the decoder's buffers, with foveated rendering guided by eye tracking |
 | Interface | [egui](https://github.com/emilk/egui), with the [Inter](https://rsms.me/inter/) font and [Phosphor](https://phosphoricons.com/) icons |
 | Subtitles | [cosmic-text](https://github.com/pop-os/cosmic-text), and [libass](https://github.com/libass/libass) for ASS |
-| Video | [FFmpeg](https://ffmpeg.org/) 7.1, the Frame's V4L2 hardware decoder, and [dav1d](https://code.videolan.org/videolan/dav1d) for AV1 in software |
-| Audio | ALSA or PulseAudio's client library, into PipeWire |
+| Video | [FFmpeg](https://ffmpeg.org/) 7.1, the Frame's V4L2 hardware decoder, Vulkan Video and Direct3D 11 on PCs, and [dav1d](https://code.videolan.org/videolan/dav1d) for AV1 in software |
+| Depth | [ZipDepth](https://github.com/fabiotosi92/ZipDepth), run with [ncnn](https://github.com/Tencent/ncnn), to show 2D videos in 3D |
+| Audio | ALSA or PulseAudio's client library, into PipeWire, and WASAPI on Windows |
 | Storage | SQLite (videos, watch history, adjustments), JSON settings |
-| Builds | `cargo zigbuild` for Linux ARM64 against glibc 2.28 |
+| Builds | `cargo zigbuild` for Linux, on ARM64 and x86-64, against glibc 2.28, and Microsoft's compiler and [Inno Setup](https://jrsoftware.org/isinfo.php) for Windows |
 
 ---
 
@@ -160,8 +163,12 @@ FramePlayerX began as a fork of [FramePlayer](https://github.com/yellkell/framep
 | ![A living room high over Manhattan at night](assets/screenshots/cinema-den.jpg) | ![A picnic blanket before an open-air screen under the stars](assets/screenshots/cinema-park.jpg) |
 | **Video library** | **Jellyfin server** |
 | ![Video library](assets/screenshots/library.png) | ![Jellyfin server](assets/screenshots/jellyfin.png) |
-| **Up next queue** | **Controller settings** |
-| ![Up next queue](assets/screenshots/up-next.png) | ![Controller settings](assets/screenshots/settings-controller.png) |
+| **Up next queue** | **Frame controller settings** |
+| ![Up next queue](assets/screenshots/up-next.png) | ![Frame controller settings](assets/screenshots/settings-controller.png) |
+
+| On the headset, or from your PC |
+| :---: |
+| ![A PC screen and a VR headset showing the same ride through the Alps, with light running from the PC to the headset](assets/screenshots/pc.jpg) |
 
 ---
 

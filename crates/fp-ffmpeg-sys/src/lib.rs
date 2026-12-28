@@ -33,15 +33,18 @@ mod bindings {
     clippy::undocumented_unsafe_blocks
 )]
 mod bindings {
+    #[cfg(not(windows))]
     include!("bindings_x86_64.rs");
+    #[cfg(windows)]
+    include!("bindings_x86_64_windows.rs");
 }
 pub use bindings::*;
 
 /// The `va_list` argument of `av_log_set_callback` callbacks, whose Rust
 /// spelling differs per architecture. Pass it through untouched.
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", not(windows)))]
 pub type LogVaList = *mut __va_list_tag;
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", windows))]
 pub type LogVaList = va_list;
 
 /// `AV_NOPTS_VALUE`: no timestamp.
@@ -109,6 +112,7 @@ mod tests {
             c"vp9",
             c"aac",
             c"opus",
+            #[cfg(target_os = "linux")]
             c"hevc_v4l2m2m",
         ] {
             // SAFETY: name is a NUL-terminated literal.

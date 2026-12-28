@@ -6,7 +6,7 @@ use fp_core::sync::lock;
 use gpu_allocator::vulkan::{Allocator, AllocatorCreateDesc};
 use std::ffi::CString;
 use std::mem::ManuallyDrop;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// FramePlayerX needs Vulkan 1.3 (dynamic rendering, synchronization2).
 pub const API_VERSION: u32 = vk::API_VERSION_1_3;
@@ -75,6 +75,25 @@ pub(crate) fn graphics_queue(instance: &ash::Instance, pdev: vk::PhysicalDevice)
         .map(|i| i as u32)
 }
 
+/// Destroys the device, then the instance, once nothing uses them.
+struct Owner {
+    device: ash::Device,
+    instance: ash::Instance,
+    /// Keeps Vulkan's library loaded until then.
+    _entry: ash::Entry,
+}
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        // SAFETY: all resources were destroyed by their owners, which this
+        // outlives, and the device goes before the instance.
+        unsafe {
+            self.device.destroy_device(None);
+            self.instance.destroy_instance(None);
+        }
+    }
+}
+
 pub struct Gpu {
     pub entry: ash::Entry,
     pub instance: ash::Instance,
@@ -95,12 +114,25 @@ pub struct Gpu {
     /// Imports DMA-BUFs ([`crate::shared`]): the video decoder's buffers
     /// are read in place. With [`Gpu::q10c_features`] only.
     pub(crate) memory_fd: Option<ash::khr::external_memory_fd::Device>,
+    /// Imports Direct3D 11 textures of the video decoder's pictures
+    /// ([`crate::shared`]), to read them in place on Windows.
+    #[cfg(windows)]
+    pub(crate) memory_win32: Option<ash::khr::external_memory_win32::Device>,
+    /// What Windows knows this GPU by.
+    #[cfg(windows)]
+    pub luid: Option<[u8; 8]>,
+    /// The device as the video decoder uses it, to decode into images the
+    /// renderer reads in place.
+    #[cfg(target_arch = "x86_64")]
+    pub decoder: Option<Arc<fp_media::RendererDevice>>,
     /// The queue family owning memory the video decoder writes: foreign
     /// when the driver has `VK_EXT_queue_family_foreign`, else external.
     pub(crate) decoder_family: u32,
     /// Fragment shading rate attachments, for foveated eye passes
     /// ([`crate::foveation`]).
     pub(crate) shading_rates: Option<ShadingRateCaps>,
+    /// Last, as the rest is of this device.
+    _owner: Arc<Owner>,
 }
 
 /// What [`crate::foveation`] needs to know of the GPU's shading rates.
@@ -156,6 +188,134 @@ fn has_extension(
         .unwrap_or_default()
         .iter()
         .any(|e| e.extension_name_as_c_str() == Ok(name))
+}
+
+/// What the video decoder needs of a device to share it.
+#[cfg(target_arch = "x86_64")]
+struct Decoding {
+    extensions: Vec<&'static std::ffi::CStr>,
+    /// Queue families the renderer doesn't use: one that computes and one
+    /// that decodes.
+    compute: u32,
+    decode: u32,
+}
+
+/// Says that images may stay in the general layout, video's too
+/// (`VK_KHR_unified_image_layouts`, newer than the bindings).
+#[cfg(target_arch = "x86_64")]
+#[repr(C)]
+struct UnifiedImageLayouts {
+    s_type: vk::StructureType,
+    p_next: *mut std::ffi::c_void,
+    unified_image_layouts: vk::Bool32,
+    unified_image_layouts_video: vk::Bool32,
+}
+
+#[cfg(target_arch = "x86_64")]
+impl UnifiedImageLayouts {
+    const NAME: &std::ffi::CStr = c"VK_KHR_unified_image_layouts";
+
+    fn new(on: bool) -> UnifiedImageLayouts {
+        UnifiedImageLayouts {
+            s_type: vk::StructureType::from_raw(1_000_527_000),
+            p_next: std::ptr::null_mut(),
+            unified_image_layouts: on as vk::Bool32,
+            unified_image_layouts_video: on as vk::Bool32,
+        }
+    }
+}
+
+// SAFETY: laid out as `VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR`, which
+// extends both.
+#[cfg(target_arch = "x86_64")]
+unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for UnifiedImageLayouts {}
+// SAFETY: as above.
+#[cfg(target_arch = "x86_64")]
+unsafe impl vk::ExtendsDeviceCreateInfo for UnifiedImageLayouts {}
+
+/// The PCI vendors whose GPUs decode with Vulkan: only NVIDIA's have been
+/// tried on Windows, where Direct3D decodes on the others.
+#[cfg(target_arch = "x86_64")]
+const DECODE_WITH_VULKAN: &[u32] = {
+    const NVIDIA: u32 = 0x10de;
+    const AMD: u32 = 0x1002;
+    if cfg!(windows) {
+        &[NVIDIA]
+    } else {
+        &[NVIDIA, AMD]
+    }
+};
+
+/// How `pdev`, which draws with queue family `graphics`, can decode video into
+/// images the renderer reads while the decoder does, if it can.
+#[cfg(target_arch = "x86_64")]
+fn decoding(instance: &ash::Instance, pdev: vk::PhysicalDevice, graphics: u32) -> Option<Decoding> {
+    use ash::khr;
+    let needed = [
+        khr::video_queue::NAME,
+        khr::video_decode_queue::NAME,
+        UnifiedImageLayouts::NAME,
+    ];
+    let codecs = [
+        khr::video_decode_h264::NAME,
+        khr::video_decode_h265::NAME,
+        khr::video_decode_av1::NAME,
+    ];
+    let has = |n: &&std::ffi::CStr| has_extension(instance, pdev, n);
+    // SAFETY: valid physical device.
+    let gpu = unsafe { instance.get_physical_device_properties(pdev) };
+    if !DECODE_WITH_VULKAN.contains(&gpu.vendor_id) {
+        return None;
+    }
+    let missing: Vec<_> = needed.iter().chain(&codecs).filter(|n| !has(n)).collect();
+    if !missing.is_empty() {
+        log::info!("for decoding video the driver lacks {missing:?}");
+    }
+    if !needed.iter().all(has) {
+        return None;
+    }
+    let mut layouts = UnifiedImageLayouts::new(false);
+    let mut f11 = vk::PhysicalDeviceVulkan11Features::default();
+    let mut f12 = vk::PhysicalDeviceVulkan12Features::default();
+    let mut f2 = vk::PhysicalDeviceFeatures2::default()
+        .push_next(&mut layouts)
+        .push_next(&mut f11)
+        .push_next(&mut f12);
+    // SAFETY: valid physical device; the chain holds initialised structs.
+    unsafe { instance.get_physical_device_features2(pdev, &mut f2) };
+    let features = [
+        layouts.unified_image_layouts,
+        layouts.unified_image_layouts_video,
+        f11.sampler_ycbcr_conversion,
+        f12.timeline_semaphore,
+    ];
+    if features.contains(&vk::FALSE) {
+        return None;
+    }
+    // SAFETY: valid physical device.
+    let families = unsafe { instance.get_physical_device_queue_family_properties(pdev) };
+    let family = |flags| {
+        let mut others = families.iter().zip(0..).filter(|&(_, i)| i != graphics);
+        others.find_map(|(f, i)| f.queue_flags.contains(flags).then_some(i))
+    };
+    let mut full_chroma = vk::PhysicalDeviceYcbcr2Plane444FormatsFeaturesEXT::default();
+    let mut f2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut full_chroma);
+    // SAFETY: as above.
+    unsafe { instance.get_physical_device_features2(pdev, &mut f2) };
+    let mut extensions = needed.to_vec();
+    extensions.extend(codecs.iter().filter(|n| has(n)));
+    if extensions.len() == needed.len() {
+        return None;
+    }
+    let name = ash::ext::ycbcr_2plane_444_formats::NAME;
+    if full_chroma.ycbcr2plane444_formats == vk::TRUE && has(&name) {
+        extensions.push(name);
+    }
+    Some(Decoding {
+        extensions,
+        compute: family(vk::QueueFlags::COMPUTE | vk::QueueFlags::TRANSFER)?,
+        decode: family(vk::QueueFlags::VIDEO_DECODE_KHR)?,
+    })
 }
 
 /// Whether `pdev` is Turnip with everything [`crate::q10c`] needs.
@@ -223,12 +383,34 @@ impl Gpu {
                 .map(|c| c.to_string_lossy().into_owned())
                 .unwrap_or_default()
         );
+        #[cfg(windows)]
+        let luid = {
+            let mut ids = vk::PhysicalDeviceIDProperties::default();
+            let mut props = vk::PhysicalDeviceProperties2::default().push_next(&mut ids);
+            // SAFETY: valid physical device.
+            unsafe { instance.get_physical_device_properties2(pdev, &mut props) };
+            (ids.device_luid_valid == vk::TRUE).then_some(ids.device_luid)
+        };
         let queue_family = graphics_queue(&instance, pdev)
             .ok_or_else(|| Error::Unsupported("no graphics queue".into()))?;
+        #[cfg(target_arch = "x86_64")]
+        let decoding = decoding(&instance, pdev, queue_family);
+        #[allow(unused_mut)]
+        let mut families = vec![queue_family];
+        #[cfg(target_arch = "x86_64")]
+        if let Some(d) = &decoding {
+            families.extend([d.compute, d.decode]);
+            families.dedup();
+        }
         let prio = [1.0f32];
-        let qci = [vk::DeviceQueueCreateInfo::default()
-            .queue_family_index(queue_family)
-            .queue_priorities(&prio)];
+        let qci: Vec<_> = families
+            .into_iter()
+            .map(|family| {
+                vk::DeviceQueueCreateInfo::default()
+                    .queue_family_index(family)
+                    .queue_priorities(&prio)
+            })
+            .collect();
         let mut f13 = vk::PhysicalDeviceVulkan13Features::default()
             .dynamic_rendering(true)
             .synchronization2(true);
@@ -239,6 +421,9 @@ impl Gpu {
                 .all(|n| has_extension(&instance, pdev, n));
         let foreign =
             shared && has_extension(&instance, pdev, ash::ext::queue_family_foreign::NAME);
+        #[cfg(windows)]
+        let textures = has_extension(&instance, pdev, ash::khr::external_memory_win32::NAME)
+            && crate::shared::textures_importable(&instance, pdev);
         let shading_rates = shading_rate_caps(&instance, pdev);
         let mut exts: Vec<*const std::ffi::c_char> = Vec::new();
         if q10c_features {
@@ -250,9 +435,26 @@ impl Gpu {
         if foreign {
             exts.push(ash::ext::queue_family_foreign::NAME.as_ptr());
         }
+        #[cfg(windows)]
+        if textures {
+            exts.push(ash::khr::external_memory_win32::NAME.as_ptr());
+        }
         if shading_rates.is_some() {
             exts.push(ash::khr::fragment_shading_rate::NAME.as_ptr());
         }
+        #[cfg(target_arch = "x86_64")]
+        if let Some(d) = &decoding {
+            exts.extend(d.extensions.iter().map(|e| e.as_ptr()));
+        }
+        #[cfg(target_arch = "x86_64")]
+        let mut full_chroma = vk::PhysicalDeviceYcbcr2Plane444FormatsFeaturesEXT::default()
+            .ycbcr2plane444_formats(true);
+        #[cfg(target_arch = "x86_64")]
+        let (mut layouts, mut f11, mut timeline) = (
+            UnifiedImageLayouts::new(true),
+            vk::PhysicalDeviceVulkan11Features::default().sampler_ycbcr_conversion(true),
+            vk::PhysicalDeviceVulkan12Features::default().timeline_semaphore(true),
+        );
         let mut f12 = vk::PhysicalDeviceVulkan12Features::default().buffer_device_address(true);
         let mut fdb =
             vk::PhysicalDeviceDescriptorBufferFeaturesEXT::default().descriptor_buffer(true);
@@ -272,12 +474,30 @@ impl Gpu {
         if q10c_features {
             dci = dci.push_next(&mut f12).push_next(&mut fdb);
         }
+        // Of a device that isn't the Frame's, so `f12` is free.
+        #[cfg(target_arch = "x86_64")]
+        if let Some(d) = &decoding {
+            if d.extensions
+                .contains(&ash::ext::ycbcr_2plane_444_formats::NAME)
+            {
+                dci = dci.push_next(&mut full_chroma);
+            }
+            dci = dci
+                .push_next(&mut layouts)
+                .push_next(&mut f11)
+                .push_next(&mut timeline);
+        }
         if shading_rates.is_some() {
             dci = dci.push_next(&mut fsr);
         }
         let raw_dev = creator.create_device(&instance, pdev, &dci)?;
         // SAFETY: raw_dev was created from this instance.
         let device = unsafe { ash::Device::load(instance.fp_v1_0(), raw_dev) };
+        let owner = Arc::new(Owner {
+            device: device.clone(),
+            instance: instance.clone(),
+            _entry: entry.clone(),
+        });
         // SAFETY: queue 0 of the family was requested.
         let queue = unsafe { device.get_device_queue(queue_family, 0) };
         let allocator = Allocator::new(&AllocatorCreateDesc {
@@ -292,9 +512,33 @@ impl Gpu {
         log::info!("GPU: {device_name} ({driver})");
         let memory_fd =
             shared.then(|| ash::khr::external_memory_fd::Device::new(&instance, &device));
+        #[cfg(windows)]
+        let memory_win32 =
+            textures.then(|| ash::khr::external_memory_win32::Device::new(&instance, &device));
+        #[cfg(windows)]
+        let shared = memory_win32.is_some();
         if shared {
             log::info!("GPU: imports the video decoder's buffers (zero copy)");
         }
+        #[cfg(target_arch = "x86_64")]
+        let decoder = decoding.map(|d| {
+            let names: Vec<_> = d.extensions.iter().map(|e| e.to_string_lossy()).collect();
+            log::info!(
+                "GPU: decodes video on the renderer's device ({})",
+                names.join(", ")
+            );
+            Arc::new(fp_media::RendererDevice {
+                entry: entry.clone(),
+                instance: instance.clone(),
+                physical: pdev,
+                device: device.clone(),
+                extensions: d.extensions,
+                graphics: queue_family,
+                compute: d.compute,
+                decode: d.decode,
+                keep: owner.clone(),
+            })
+        });
         Ok(Gpu {
             entry,
             instance,
@@ -308,12 +552,19 @@ impl Gpu {
             q10c_features,
             storage_formats,
             memory_fd,
+            #[cfg(windows)]
+            memory_win32,
+            #[cfg(windows)]
+            luid,
+            #[cfg(target_arch = "x86_64")]
+            decoder,
             decoder_family: if foreign {
                 vk::QUEUE_FAMILY_FOREIGN_EXT
             } else {
                 vk::QUEUE_FAMILY_EXTERNAL
             },
             shading_rates,
+            _owner: owner,
         })
     }
 
@@ -326,9 +577,11 @@ impl Gpu {
         lock(&self.allocator)
     }
 
+    /// Waits for all the renderer has given the GPU. A video decoder may be
+    /// giving it more on queues of its own.
     pub fn wait_idle(&self) {
-        // SAFETY: valid device.
-        let _ = unsafe { self.device.device_wait_idle() };
+        // SAFETY: valid queue, which this thread alone uses.
+        let _ = unsafe { self.device.queue_wait_idle(self.queue) };
     }
 
     pub(crate) fn shader(&self, spv: &[u8]) -> Result<vk::ShaderModule> {
@@ -351,11 +604,7 @@ impl Drop for Gpu {
     fn drop(&mut self) {
         self.wait_idle();
         // SAFETY: all resources were destroyed by their owners; the
-        // allocator must go before the device, the device before the instance.
-        unsafe {
-            ManuallyDrop::drop(&mut self.allocator);
-            self.device.destroy_device(None);
-            self.instance.destroy_instance(None);
-        }
+        // allocator must go before the device.
+        unsafe { ManuallyDrop::drop(&mut self.allocator) };
     }
 }

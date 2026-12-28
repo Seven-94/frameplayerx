@@ -7,7 +7,7 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { Lexer, Marked } from "marked";
 
-const REPO = "https://github.com/remotesojourner/frameplayerx";
+export const REPO = "https://github.com/remotesojourner/frameplayerx";
 const SITE = "https://frameplayerx.org.uk";
 const FRAME_CONTROL = "frame-control://install?manifest=" + encodeURIComponent(`${REPO}/releases/latest/download/frameplayerx.json`);
 
@@ -16,12 +16,7 @@ const GUIDES = [
   { file: "docs/DEVELOPMENT.md", path: "developers", title: "Developer guide" },
 ];
 
-export async function buildGuides(root, output) {
-  // The site's header and footer, so the guides look like the other pages.
-  const home = (await readFile(join(root, "site", "index.html"), "utf8")).replaceAll("\r\n", "\n");
-  const header = home.match(/  <header class="site-header">[\s\S]*?<\/header>\n/)?.[0];
-  const footer = home.match(/  <footer class="site-footer">[\s\S]*?<\/footer>\n/)?.[0];
-  if (!header || !footer) throw new Error("site/index.html has no header or footer to reuse");
+export async function buildGuides(root, output, { header, footer }) {
   // All are read first, as they link to each other's sections.
   const guides = [];
   for (const guide of GUIDES) {
@@ -29,12 +24,9 @@ export async function buildGuides(root, output) {
     guides.push({ ...guide, ...outline(source) });
   }
   for (const guide of guides) {
-    const nav = header
-      .replace('href="/" aria-current="page"', 'href="/"')
-      .replace(`href="/${guide.path}"`, `href="/${guide.path}" aria-current="page"`);
-    await writeGuide(guide, guides, { root, output, nav, footer });
+    await writeGuide(guide, guides, { root, output, nav: header(guide.path), footer });
   }
-  await writeCredits({ root, output, nav: header.replace('href="/" aria-current="page"', 'href="/"'), footer });
+  await writeCredits({ root, output, nav: header("credits"), footer });
 }
 
 // The README's "## Credits" section as a page of its own.
@@ -173,6 +165,7 @@ ${pager(guide, sections[index - 1], sections[index + 1])}
       nav,
       footer,
       main,
+      script: "/search.js",
     });
     await writeFile(join(output, guide.path, `${section.slug}.html`), html);
   }
@@ -197,12 +190,41 @@ ${contents.join("\n")}
 `;
   const description = summary(intro);
   const title = `${guide.title} · FramePlayerX`;
-  await writeFile(join(output, `${guide.path}.html`), page({ title, description, path: guide.path, nav, footer, main }));
+  await writeFile(join(output, `${guide.path}.html`), page({ title, description, path: guide.path, nav, footer, main, script: "/search.js" }));
+  await writeFile(join(output, guide.path, "search.json"), JSON.stringify(searchList(guide)));
 
   for (const file of assets) {
     await mkdir(join(output, posix.dirname(file)), { recursive: true });
     await cp(join(root, file), join(output, file));
   }
+}
+
+// What site/search.js looks through: each heading, with the text under it.
+function searchList({ path, sections }) {
+  const list = [];
+  for (const section of sections) {
+    for (const token of section.tokens) {
+      if (token.type === "heading") {
+        const top = token.depth === 2;
+        const url = `/${path}/${section.slug}${top ? "" : `#${token.slug}`}`;
+        list.push({ title: plain(token.tokens), chapter: top ? "" : section.title, url, text: [] });
+      } else {
+        list.at(-1).text.push(words(token));
+      }
+    }
+  }
+  return list.map((one) => ({ ...one, text: one.text.join(" ").replace(/\s+/g, " ").trim() }));
+}
+
+// The text of a block, without its Markdown or HTML.
+function words(token) {
+  if (token.type === "html" || token.type === "space") return "";
+  if (token.type === "list") return token.items.map(words).join(" ");
+  if (token.type === "table") {
+    return [token.header, ...token.rows].map((row) => row.map(words).filter(Boolean).join(" · ")).join(" ");
+  }
+  if (token.type === "list_item" || token.type === "blockquote") return token.tokens.map(words).join(" ");
+  return token.tokens ? plain(token.tokens.filter((one) => one.type !== "html")) : token.text ?? "";
 }
 
 function sidebar(guide, current) {
@@ -211,14 +233,24 @@ function sidebar(guide, current) {
     const subs = here && section.subs.length
       ? `<ol>${section.subs.map((sub) => `<li><a href="#${sub.slug}">${escape(sub.title)}</a></li>`).join("")}</ol>`
       : "";
-    return `          <li><a href="/${guide.path}/${section.slug}"${here ? ' aria-current="page"' : ""}>${escape(section.title)}</a>${subs}</li>`;
+    return `            <li><a href="/${guide.path}/${section.slug}"${here ? ' aria-current="page"' : ""}>${escape(section.title)}</a>${subs}</li>`;
   });
-  return `      <nav class="guide-nav" aria-label="${escape(guide.title)}">
-        <a class="guide-home" href="/${guide.path}"${current ? "" : ' aria-current="page"'}>${escape(guide.title)}</a>
-        <ol>
+  return `      <div class="guide-side">
+        <div class="guide-search" role="search" data-index="/${guide.path}/search.json">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/></svg>
+          <input type="search" placeholder="Search the guide" aria-label="Search the ${escape(guide.title.toLowerCase())}" autocomplete="off" spellcheck="false">
+          <div class="search-results" tabindex="-1" hidden>
+            <p role="status"></p>
+            <ol></ol>
+          </div>
+        </div>
+        <nav class="guide-nav" aria-label="${escape(guide.title)}">
+          <a class="guide-home" href="/${guide.path}"${current ? "" : ' aria-current="page"'}>${escape(guide.title)}</a>
+          <ol>
 ${items.join("\n")}
-        </ol>
-      </nav>`;
+          </ol>
+        </nav>
+      </div>`;
 }
 
 function pager(guide, previous, next) {
@@ -231,7 +263,7 @@ function pager(guide, previous, next) {
         </nav>`;
 }
 
-function page({ title, description, path, nav, footer, main }) {
+export function page({ title, description, path, nav, footer, main, script }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -251,7 +283,7 @@ function page({ title, description, path, nav, footer, main }) {
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preload" href="/fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="/fonts/Inter-Bold.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="/site.css">
+  <link rel="stylesheet" href="/site.css">${script ? `\n  <script src="${script}" defer></script>` : ""}
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -291,6 +323,6 @@ function summary(tokens, limit = 155) {
   return text.slice(0, text.lastIndexOf(" ", limit - 1)).replace(/[,;:]$/, "") + "…";
 }
 
-function escape(text) {
+export function escape(text) {
   return String(text).replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
 }

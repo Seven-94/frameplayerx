@@ -1,5 +1,6 @@
-//! [`RemoteHub`]: the app-facing entry point that owns both servers.
+//! [`RemoteHub`]: the app-facing entry point that owns the servers.
 
+use crate::cast::{CastAnswer, CastEvent, CastServer, CastStatus, Session};
 use crate::deovr::DeovrServer;
 use crate::details::{DetailsCell, RemoteDetails};
 use crate::pairing::{Entered, Pairing};
@@ -12,12 +13,15 @@ use fp_core::{PlaybackStatus, PlayerCommand};
 use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 
 /// Something a remote client asked the player to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RemoteEvent {
-    /// A playback command (from either server).
+    /// A playback command, for whatever plays.
     Command(PlayerCommand),
+    /// What a casting app asks.
+    Cast(CastEvent),
     /// Text typed on the web remote, for whatever text field is focused in
     /// the headset (library search, URL entry).
     Text(String),
@@ -39,6 +43,7 @@ pub(crate) struct PageText {
 pub(crate) struct Shared {
     pub(crate) status: StatusCell,
     pub(crate) details: DetailsCell,
+    pub(crate) cast: Mutex<Session>,
     pub(crate) token: RwLock<String>,
     pub(crate) page: RwLock<PageText>,
     pairing: Mutex<Pairing>,
@@ -63,17 +68,19 @@ impl Shared {
     }
 }
 
-/// Owns the DeoVR API server and the web remote, the shared playback
-/// status they report, and the queue of commands they receive.
+/// Owns the DeoVR API server, the web remote and the receiver for casting,
+/// the playback status they report, and the queue of commands they receive.
 ///
-/// Nothing listens until [`start_deovr_server`](Self::start_deovr_server)
-/// or [`start_web`](Self::start_web) is called. Dropping the hub stops both.
+/// Nothing listens until [`start_deovr_server`](Self::start_deovr_server),
+/// [`start_web`](Self::start_web) or [`start_cast`](Self::start_cast) is
+/// called. Dropping the hub stops them all.
 pub struct RemoteHub {
     config: RemoteConfig,
     shared: Arc<Shared>,
     events: Receiver<RemoteEvent>,
     deovr: Mutex<Option<DeovrServer>>,
     web: Mutex<Option<WebServer>>,
+    cast: Mutex<Option<CastServer>>,
 }
 
 impl RemoteHub {
@@ -90,6 +97,7 @@ impl RemoteHub {
             shared: Arc::new(Shared {
                 status: StatusCell::default(),
                 details: DetailsCell::default(),
+                cast: Mutex::new(Session::default()),
                 token: RwLock::new(token),
                 page: RwLock::new(PageText::default()),
                 pairing: Mutex::new(Pairing::default()),
@@ -98,6 +106,7 @@ impl RemoteHub {
             events: rx,
             deovr: Mutex::new(None),
             web: Mutex::new(None),
+            cast: Mutex::new(None),
         })
     }
 
@@ -152,6 +161,26 @@ impl RemoteHub {
         Ok(addr)
     }
 
+    /// Starts the receiver for casting on `bind_address:cast_port` and
+    /// returns the bound address. `allowed`: the devices
+    /// [`answer_cast`](Self::answer_cast) let cast before.
+    pub fn start_cast(&self, allowed: Vec<String>) -> Result<SocketAddr, RemoteError> {
+        let mut slot = lock(&self.cast);
+        if slot.is_some() {
+            return Err(RemoteError::AlreadyRunning("casting"));
+        }
+        let id = match &self.config.token_path {
+            Some(path) => token::load_or_create(&path.with_file_name("cast-id"))?,
+            None => token::generate_token()?,
+        };
+        lock(&self.shared.cast).allowed = allowed;
+        let bind = SocketAddr::new(self.config.bind_address, self.config.cast_port);
+        let server = CastServer::start(bind, self.shared.clone(), &id)?;
+        let addr = server.addr();
+        *slot = Some(server);
+        Ok(addr)
+    }
+
     /// Stops the DeoVR API server and disconnects its clients.
     pub fn stop_deovr_server(&self) {
         if let Some(mut s) = lock(&self.deovr).take() {
@@ -166,10 +195,48 @@ impl RemoteHub {
         }
     }
 
-    /// Stops both servers.
+    /// Stops the receiver for casting. What it was sent plays on.
+    pub fn stop_cast(&self) {
+        if let Some(mut s) = lock(&self.cast).take() {
+            s.stop();
+        }
+    }
+
+    /// Stops every server.
     pub fn stop(&self) {
         self.stop_deovr_server();
         self.stop_web();
+        self.stop_cast();
+    }
+
+    /// Records what the player does with the cast video. Cheap enough to
+    /// call every frame.
+    pub fn publish_cast(&self, status: CastStatus) {
+        lock(&self.shared.cast).status = status;
+    }
+
+    /// Answers [`CastEvent::Ask`] about the video `id`. Allowed, returns the
+    /// device to remember; the app then plays the video.
+    pub fn answer_cast(&self, id: u64, answer: CastAnswer) -> Option<String> {
+        lock(&self.shared.cast).answer(id, answer)
+    }
+
+    /// Makes the headset easy to find for casting apps that don't know it yet,
+    /// for two minutes, or ends that.
+    pub fn make_discoverable(&self, on: bool) {
+        if let Some(cast) = &*lock(&self.cast) {
+            cast.make_discoverable(on);
+        }
+    }
+
+    /// How much longer the headset is easy to find; `None` when it isn't.
+    pub fn discoverable_left(&self) -> Option<Duration> {
+        lock(&self.cast).as_ref()?.discoverable_left()
+    }
+
+    /// Every device that casts has to be allowed again.
+    pub fn forget_cast_devices(&self) {
+        lock(&self.shared.cast).forget();
     }
 
     /// Records the current playback status. Cheap enough to call every
@@ -200,6 +267,11 @@ impl RemoteHub {
     /// Address the web remote is bound to, while running.
     pub fn web_addr(&self) -> Option<SocketAddr> {
         lock(&self.web).as_ref().map(WebServer::addr)
+    }
+
+    /// Address the receiver for casting is bound to, while running.
+    pub fn cast_addr(&self) -> Option<SocketAddr> {
+        lock(&self.cast).as_ref().map(CastServer::addr)
     }
 
     /// Connected DeoVR API clients (script players and similar tools).

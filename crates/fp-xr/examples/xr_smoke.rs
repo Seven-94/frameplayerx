@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let ctx = Arc::new(XrContext::new("frameplayerx-xr-smoke")?);
+    let ctx = Arc::new(XrContext::new("frameplayerx-xr-smoke", || true, || false)?);
     println!(
         "runtime: {} | system: {} | blend modes {:?}",
         ctx.runtime, ctx.system_name, ctx.blend_modes

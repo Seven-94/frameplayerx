@@ -13,8 +13,8 @@ use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 
-use crate::record::now;
 use crate::{Error, Library, MediaId, Result};
+use fp_core::time::unix_now;
 
 pub const SUBTITLE_SCHEME: &str = "subtitle://";
 pub const MAX_SUBTITLE_BYTES: usize = 8 << 20;
@@ -205,7 +205,7 @@ impl Library {
                      ON CONFLICT (media_id, provider, provider_file_id, download_parameters) DO NOTHING",
                     params![id, media_id.0, sub.provider, sub.provider_file_id, sub.download_parameters,
                         key, sub.display_name, sub.language, sub.language_name, sub.release, flags,
-                        sub.checksum, signature, now()],
+                        sub.checksum, signature, unix_now()],
                 )?;
             }
             find_user_subtitle(conn, media_id, sub)?.ok_or(Error::MediaNotFound(media_id))
@@ -332,7 +332,7 @@ pub struct SubtitleStore {
 
 impl Default for SubtitleStore {
     fn default() -> Self {
-        Self::new(fp_core::dirs::data_dir().join("subtitles"))
+        Self::new(fp_core::dirs::own_data_dir().join("subtitles"))
     }
 }
 

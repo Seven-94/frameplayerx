@@ -23,7 +23,8 @@ use fp_core::{StereoLayout, VideoFormat};
 use crate::error::{Error, Result};
 use crate::image::RgbaImage;
 use crate::library::{Library, StoredProbe};
-use crate::record::{MediaId, MediaRecord};
+use crate::record::{MediaId, MediaRecord, effective_columns};
+use crate::shared_thumbnails::{SharedThumbnails, ThumbnailIndex, ThumbnailKey};
 
 /// What a prober learned about a video's container and stream.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -73,16 +74,17 @@ impl ThumbnailCrop {
 /// Reads metadata and frames from media. Implemented by the app on top of
 /// FFmpeg; the library only calls it from the worker thread. Any call may
 /// return [`Error::Cancelled`] to stop the pass and leave the video pending
-/// for the next one.
+/// for the next one, or [`Error::Unreachable`] to do so with the videos of
+/// its source.
 pub trait MediaProber: Send + Sync {
-    /// Container and stream information for `location` (path or URL).
-    fn probe(&self, location: &str) -> Result<ProbeInfo>;
+    /// Container and stream information of `video`'s file.
+    fn probe(&self, video: &MediaRecord) -> Result<ProbeInfo>;
 
     /// The format a few of the video's frames show
     /// ([`fp_core::halves::Halves`]), `None` when they add nothing to what
     /// its metadata says. Asked for between its [`probe`](Self::probe) and
     /// its thumbnail, of a video nothing else identifies.
-    fn format_by_picture(&self, _location: &str) -> Result<Option<DetectedFormat>> {
+    fn format_by_picture(&self, _video: &MediaRecord) -> Result<Option<DetectedFormat>> {
         Ok(None)
     }
 
@@ -92,7 +94,7 @@ pub trait MediaProber: Send + Sync {
     /// right after what is asked about it above.
     fn thumbnail(
         &self,
-        location: &str,
+        video: &MediaRecord,
         at_seconds: f64,
         max_width: u32,
         max_height: u32,
@@ -137,6 +139,11 @@ pub struct WorkerOptions {
     /// Also look for new work this often without being woken; `None` waits
     /// for [`MetadataWorker::wake`].
     pub poll_interval: Option<Duration>,
+    /// Thumbnails go in the folder every profile shares, rather than
+    /// `cache_dir`, and one another profile made of the same file is used.
+    /// Frames where a video was left off stay in `cache_dir`, each person's
+    /// own.
+    pub shared: Option<SharedThumbnails>,
 }
 
 impl WorkerOptions {
@@ -154,14 +161,15 @@ impl WorkerOptions {
             jpeg_quality: 82,
             batch_size: 16,
             poll_interval: None,
+            shared: None,
         }
     }
 }
 
 impl Default for WorkerOptions {
-    /// Cache in `$XDG_CACHE_HOME/frameplayerx/thumbnails`.
+    /// Cache in the open profile's `thumbnails` folder.
     fn default() -> Self {
-        WorkerOptions::with_cache_dir(fp_core::dirs::cache_dir().join("thumbnails"))
+        WorkerOptions::with_cache_dir(fp_core::dirs::own_cache_dir().join("thumbnails"))
     }
 }
 
@@ -200,6 +208,9 @@ pub enum WorkerEvent {
     /// Frames where videos were left off were deleted: the videos were
     /// watched since, or the frames were turned off.
     ResumeThumbnailsDeleted(usize),
+    /// Thumbnails made before are somewhere else now: their videos are to be
+    /// read again.
+    ThumbnailsMoved(usize),
     /// Nothing left to do for now.
     Idle {
         /// Videos probed successfully in this pass.
@@ -222,17 +233,13 @@ pub struct WorkerStats {
     pub failed: usize,
 }
 
-/// Writes `data` to `path` through a temporary file, so readers never see a
-/// half-written JPEG.
-fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
-    let tmp = path.with_extension("jpg.tmp");
-    std::fs::write(&tmp, data).map_err(|e| Error::io(&tmp, e))?;
-    std::fs::rename(&tmp, path).map_err(|e| Error::io(path, e))
-}
-
 fn thumbnail_path(dir: &Path, id: MediaId) -> PathBuf {
     dir.join(format!("{id}.jpg"))
 }
+
+/// The shared thumbnails' index, open, and the profile the worker makes
+/// them for.
+type Shared<'a> = Option<(&'a ThumbnailIndex, &'a str)>;
 
 /// Grabs a frame of `rec` and writes it to `path` as a JPEG.
 fn write_frame(
@@ -245,9 +252,28 @@ fn write_frame(
 ) -> Result<PathBuf> {
     let (w, h) = (width.max(1), height.max(1));
     let crop = ThumbnailCrop::for_format(&rec.effective_format().format);
-    let img = prober.thumbnail(&rec.location, at, w, h, crop)?;
-    write_atomic(&path, &img.fit_within(w, h)?.to_jpeg(options.jpeg_quality)?)?;
+    let img = prober.thumbnail(rec, at, w, h, crop)?;
+    let jpeg = img.fit_within(w, h)?.to_jpeg(options.jpeg_quality)?;
+    fp_core::files::write_atomic(&path, &jpeg).map_err(|e| Error::io(&path, e))?;
     Ok(path)
+}
+
+/// The thumbnail of `key` in the shared folder: one made already, else what
+/// `make` writes at the path it is given. The outer error is the index's.
+fn shared_thumbnail(
+    (index, profile): (&ThumbnailIndex, &str),
+    key: &ThumbnailKey,
+    make: impl FnOnce(PathBuf) -> Result<PathBuf>,
+) -> Result<Result<PathBuf>> {
+    if let Some(made) = index.find(key, profile)? {
+        return Ok(Ok(made));
+    }
+    let (id, path) = index.add(key, profile)?;
+    let made = make(path);
+    if made.is_err() {
+        index.unmade(id)?;
+    }
+    Ok(made)
 }
 
 /// Probes one video and stores the result. `Err` means the probe itself
@@ -257,9 +283,10 @@ fn process_one(
     library: &Library,
     prober: &dyn MediaProber,
     options: &WorkerOptions,
+    shared: Shared,
     rec: &MediaRecord,
 ) -> Result<Option<(bool, Option<String>)>> {
-    let info = prober.probe(&rec.location)?;
+    let info = prober.probe(rec)?;
     // Detect from the file name only, so a URL's query string cannot add
     // format tokens.
     let name = rec.file_name();
@@ -280,9 +307,9 @@ fn process_one(
     // Other videos are looked at when they are opened.
     let untold = detected.evidence > Evidence::Picture || hints.may_be_vr180(&name);
     if makes_thumbnail && rec.user_format.is_none() && untold {
-        match prober.format_by_picture(&rec.location) {
+        match prober.format_by_picture(rec) {
             Ok(Some(found)) => detected = found,
-            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Err(e @ (Error::Cancelled | Error::Unreachable(_))) => return Err(e),
             // A video that can't be decoded says so for its thumbnail.
             Ok(None) | Err(_) => {}
         }
@@ -306,14 +333,29 @@ fn process_one(
         };
         let at = duration.map_or(0.0, |d| d * options.thumbnail_position.clamp(0.0, 1.0));
         let size = (options.thumbnail_max_width, options.thumbnail_max_height);
-        let path = thumbnail_path(&options.cache_dir, rec.id);
-        match write_frame(prober, options, &probed, at, size, path) {
+        let write = |path| write_frame(prober, options, &probed, at, size, path);
+        let (kind, stereo) =
+            effective_columns(&probed.detected.format, probed.user_format.as_ref());
+        let key = ThumbnailKey {
+            location: &rec.location,
+            size: rec.size,
+            mtime: rec.mtime,
+            kind,
+            stereo,
+        };
+        let made = match shared.map(|s| shared_thumbnail(s, &key, write)) {
+            Some(Ok(made)) => made,
+            // No index, or one that fails, which `share` tells of: in the
+            // profile's own folder, until it can be moved to the shared one.
+            None | Some(Err(_)) => write(thumbnail_path(&options.cache_dir, rec.id)),
+        };
+        match made {
             Ok(p) => {
                 thumbnail = Some(p);
                 written = true;
             }
-            Err(Error::Cancelled) => return Err(Error::Cancelled),
-            Err(e) => thumb_error = Some(format!("thumbnail: {e}")),
+            Err(e @ (Error::Cancelled | Error::Unreachable(_))) => return Err(e),
+            Err(e) => thumb_error = Some(e.said()),
         }
     }
 
@@ -334,6 +376,38 @@ fn process_one(
         return Ok(None);
     }
     Ok(Some((written, thumb_error)))
+}
+
+/// Moves the thumbnails made in the cache folder to the shared ones, and
+/// deletes those no profile uses any more. One that went with the cache is
+/// to be made again. How many moved.
+fn share(
+    library: &Library,
+    options: &WorkerOptions,
+    (index, profile): (&ThumbnailIndex, &str),
+) -> Result<usize> {
+    let made = library.made_thumbnails()?;
+    let mut used = Vec::new();
+    let mut moved = 0;
+    for t in &made {
+        let path = if !t.path.is_file() {
+            None
+        } else if t.path.parent() == Some(options.cache_dir.as_path()) {
+            let Some(path) = index.take_in(&t.path, &t.key(), profile)? else {
+                continue;
+            };
+            moved += 1;
+            Some(path)
+        } else {
+            Some(t.path.clone())
+        };
+        if path.as_ref() != Some(&t.path) {
+            library.set_thumbnail(t.id, path.as_deref())?;
+        }
+        used.extend(path.map(|p| (p, t.key())));
+    }
+    index.settle(profile, &used)?;
+    Ok(moved)
 }
 
 /// Deletes the files in the cache folder no video uses: thumbnails of
@@ -358,14 +432,16 @@ fn sweep(library: &Library, options: &WorkerOptions) -> Result<()> {
 }
 
 /// Deletes the frames of videos no longer partly watched (all of them when
-/// turned off) and makes the missing ones. True when `stop` was set or the
-/// prober cancelled.
+/// turned off) and makes the missing ones. A source that doesn't answer is
+/// left for a later pass after its first video, counted in `unanswered`. True
+/// when `stop` was set or the prober cancelled.
 fn resume_thumbnails(
     library: &Library,
     prober: &dyn MediaProber,
     options: &WorkerOptions,
     stop: &AtomicBool,
     on_event: &mut dyn FnMut(WorkerEvent),
+    unanswered: &mut HashMap<MediaId, u32>,
 ) -> Result<bool> {
     let stale = library.take_resume_thumbnails(!options.resume_thumbnails)?;
     if !stale.is_empty() {
@@ -378,8 +454,10 @@ fn resume_thumbnails(
     if !options.resume_thumbnails {
         return Ok(false);
     }
+    let mut silent = HashSet::new();
     loop {
-        let batch = library.pending_resume_thumbnails(options.batch_size.max(1))?;
+        let batch =
+            library.pending_resume_thumbnails(options.batch_size.max(1), &silent, unanswered)?;
         if batch.is_empty() {
             return Ok(false);
         }
@@ -388,6 +466,9 @@ fn resume_thumbnails(
         for rec in &batch {
             if stop.load(Ordering::Relaxed) {
                 return Ok(true);
+            }
+            if silent.contains(&rec.source_id) {
+                continue;
             }
             let at = rec.resume_position;
             // A new name for each position, so the app shows the new frame
@@ -399,6 +480,11 @@ fn resume_thumbnails(
             let (made, error) = match write_frame(prober, options, rec, at, size, path) {
                 Ok(p) => (Some(p), None),
                 Err(Error::Cancelled) => return Ok(true),
+                Err(Error::Unreachable(_)) => {
+                    *unanswered.entry(rec.id).or_default() += 1;
+                    silent.insert(rec.source_id.clone());
+                    continue;
+                }
                 Err(e) => (None, Some(e.to_string())),
             };
             library.store_resume_thumbnail(rec, made.as_deref())?;
@@ -469,7 +555,8 @@ pub fn process_pending(
 }
 
 /// [`process_pending`], which counts in `unanswered` the videos their source
-/// didn't answer for, for the next pass.
+/// didn't answer for, for the next pass. The rest of that source's videos
+/// wait for it too.
 fn pass(
     library: &Library,
     prober: &dyn MediaProber,
@@ -479,17 +566,39 @@ fn pass(
     unanswered: &mut HashMap<MediaId, u32>,
 ) -> Result<WorkerStats> {
     let mut stats = WorkerStats::default();
+    let index = match &options.shared {
+        Some(s) => ThumbnailIndex::open(&s.dir)
+            .inspect_err(|e| on_event(WorkerEvent::Error(format!("shared thumbnails: {e}"))))
+            .ok(),
+        None => None,
+    };
+    let shared = index
+        .as_ref()
+        .zip(options.shared.as_ref())
+        .map(|(i, s)| (i, s.profile.as_str()));
+    // What goes wrong with the index is no reason to leave the videos.
+    match shared.map(|s| share(library, options, s)) {
+        Some(Ok(moved)) if moved > 0 => on_event(WorkerEvent::ThumbnailsMoved(moved)),
+        Some(Err(e)) => on_event(WorkerEvent::Error(format!("shared thumbnails: {e}"))),
+        _ => {}
+    }
+    sweep(library, options)?;
     let mut total = library.pending_metadata_count(options.thumbnails)?;
     on_event(WorkerEvent::Started { pending: total });
-    sweep(library, options)?;
-    let mut cancelled = resume_thumbnails(library, prober, options, stop, on_event)?;
+    let mut cancelled = resume_thumbnails(library, prober, options, stop, on_event, unanswered)?;
     if total > 0 {
         std::fs::create_dir_all(&options.cache_dir)
             .map_err(|e| Error::io(&options.cache_dir, e))?;
     }
     let mut done = 0;
+    let mut silent = HashSet::new();
     'outer: while !cancelled && !stop.load(Ordering::Relaxed) {
-        let batch = library.pending_metadata(options.batch_size.max(1), options.thumbnails)?;
+        let batch = library.pending_of(
+            options.batch_size.max(1),
+            options.thumbnails,
+            &silent,
+            unanswered,
+        )?;
         if batch.is_empty() {
             break;
         }
@@ -497,11 +606,19 @@ fn pass(
             if stop.load(Ordering::Relaxed) {
                 break 'outer;
             }
-            let r = match process_one(library, prober, options, rec) {
+            if silent.contains(&rec.source_id) {
+                continue;
+            }
+            let r = match process_one(library, prober, options, shared, rec) {
                 // Left pending for a later pass.
                 Err(Error::Cancelled) => {
                     cancelled = true;
                     break 'outer;
+                }
+                Err(Error::Unreachable(_)) => {
+                    *unanswered.entry(rec.id).or_default() += 1;
+                    silent.insert(rec.source_id.clone());
+                    continue;
                 }
                 // Probed again with the next batch.
                 Ok(None) => continue,
@@ -512,7 +629,7 @@ fn pass(
             total = total.max(done);
             report(library, rec, done, total, r, &mut stats, on_event)?;
         }
-        total = total.max(done + library.pending_metadata_count(options.thumbnails)?);
+        total = done + library.pending_count_of(options.thumbnails, &silent)?;
     }
     if !cancelled {
         identify(library, prober, stop, unanswered)?;
@@ -546,7 +663,7 @@ fn report(
             });
         }
         Err(e) => {
-            let error = e.to_string();
+            let error = e.said();
             if !library.store_probe_error(rec, &error)? {
                 return Ok(());
             }
@@ -722,6 +839,9 @@ mod tests {
         cancel_from_call: Option<usize>,
         /// Sources that don't answer when asked what a video is known by.
         silent: HashSet<String>,
+        /// Videos whose source doesn't answer when they are read.
+        unreachable: Mutex<HashSet<String>>,
+        probed: Mutex<Vec<String>>,
         identified: Mutex<Vec<String>>,
     }
 
@@ -756,20 +876,25 @@ mod tests {
     }
 
     impl MediaProber for FakeProber {
-        fn probe(&self, location: &str) -> Result<ProbeInfo> {
+        fn probe(&self, video: &MediaRecord) -> Result<ProbeInfo> {
+            let location = &video.location;
+            self.probed.lock().unwrap().push(location.clone());
+            if self.unreachable.lock().unwrap().contains(location) {
+                return Err(Error::Unreachable("no route to host".into()));
+            }
             self.infos
                 .get(location)
                 .cloned()
                 .ok_or_else(|| Error::Probe(format!("cannot open {location}")))
         }
 
-        fn format_by_picture(&self, location: &str) -> Result<Option<DetectedFormat>> {
-            Ok(self.pictures.get(location).copied())
+        fn format_by_picture(&self, video: &MediaRecord) -> Result<Option<DetectedFormat>> {
+            Ok(self.pictures.get(&video.location).copied())
         }
 
         fn thumbnail(
             &self,
-            location: &str,
+            video: &MediaRecord,
             at: f64,
             max_w: u32,
             max_h: u32,
@@ -779,12 +904,12 @@ mod tests {
             if self.cancel_from_call.is_some_and(|n| calls.len() >= n) {
                 return Err(Error::Cancelled);
             }
-            calls.push((location.into(), at, crop));
+            calls.push((video.location.clone(), at, crop));
             drop(calls);
-            if self.broken_thumbnails.contains(location) {
+            if self.broken_thumbnails.contains(&video.location) {
                 return Err(Error::Probe("decoder error".into()));
             }
-            let info = self.probe(location)?;
+            let info = self.probe(video)?;
             let (w, h) = match crop {
                 ThumbnailCrop::LeftEye => (info.width / 2, info.height),
                 ThumbnailCrop::TopEye => (info.width, info.height / 2),
@@ -828,6 +953,130 @@ mod tests {
     fn watch(lib: &Library, id: MediaId, at: f64) {
         let s = lib.start_playback(id).unwrap();
         lib.update_playback(s, at, false).unwrap();
+    }
+
+    #[test]
+    fn profiles_share_a_thumbnail_until_none_uses_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = dir.path().join("shared");
+        let options = |own: &str, profile: &str| WorkerOptions {
+            shared: Some(SharedThumbnails {
+                dir: shared.clone(),
+                profile: profile.into(),
+            }),
+            ..opts(&dir.path().join(own))
+        };
+        let prober =
+            FakeProber::default().with("/films/a.mp4", 1920, 1080, 60.0, ContainerHints::default());
+        let up = MediaUpsert {
+            size: Some(1_000),
+            mtime: Some(7),
+            ..MediaUpsert::new("/films/a.mp4", "nas")
+        };
+        let (first, bea) = (
+            Library::open_in_memory().unwrap(),
+            Library::open_in_memory().unwrap(),
+        );
+        let a = first.upsert(&up).unwrap().id;
+        let b = bea.upsert(&up).unwrap().id;
+        run(&first, &prober, &options("first", ""));
+        run(&bea, &prober, &options("bea", "b1"));
+        assert_eq!(prober.calls_for("/films/a.mp4").len(), 1, "made once");
+        let thumb = first.get(a).unwrap().unwrap().thumbnail.unwrap();
+        assert_eq!(bea.get(b).unwrap().unwrap().thumbnail, Some(thumb.clone()));
+        assert!(thumb.starts_with(&shared) && thumb.is_file());
+        // Another file by the same name has its own.
+        let other = Library::open_in_memory().unwrap();
+        other
+            .upsert(&MediaUpsert {
+                size: Some(2_000),
+                ..MediaUpsert::new("/films/a.mp4", "nas")
+            })
+            .unwrap();
+        run(&other, &prober, &options("other", "o1"));
+        assert_eq!(prober.calls_for("/films/a.mp4").len(), 2);
+        // Gone from the first profile: Bea still has it.
+        first.remove_media(a).unwrap();
+        run(&first, &prober, &options("first", ""));
+        assert!(thumb.is_file());
+        crate::forget_profile_thumbnails(&shared, "b1").unwrap();
+        assert!(!thumb.exists(), "no one uses it now");
+    }
+
+    #[test]
+    fn a_thumbnail_made_before_sharing_moves_to_the_shared_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let prober =
+            FakeProber::default().with("/films/a.mp4", 1920, 1080, 60.0, ContainerHints::default());
+        let lib = Library::open_in_memory().unwrap();
+        let id = lib
+            .upsert(&MediaUpsert::new("/films/a.mp4", "nas"))
+            .unwrap()
+            .id;
+        let own = dir.path().join("own");
+        run(&lib, &prober, &opts(&own));
+        let before = lib.get(id).unwrap().unwrap().thumbnail.unwrap();
+        assert!(before.starts_with(&own));
+        let shared = WorkerOptions {
+            shared: Some(SharedThumbnails {
+                dir: dir.path().join("shared"),
+                profile: String::new(),
+            }),
+            ..opts(&own)
+        };
+        let (_, events) = run(&lib, &prober, &shared);
+        let after = lib.get(id).unwrap().unwrap().thumbnail.unwrap();
+        assert!(after.starts_with(dir.path().join("shared")) && after.is_file());
+        assert!(!before.exists());
+        assert_eq!(prober.calls_for("/films/a.mp4").len(), 1, "moved, not made");
+        assert!(events.contains(&WorkerEvent::ThumbnailsMoved(1)));
+        // The cache is cleared: it is made again.
+        std::fs::remove_dir_all(dir.path().join("shared")).unwrap();
+        run(&lib, &prober, &shared);
+        let again = lib.get(id).unwrap().unwrap().thumbnail.unwrap();
+        assert!(again.is_file() && again != after);
+        let (_, events) = run(&lib, &prober, &shared);
+        assert!(!events.contains(&WorkerEvent::ThumbnailsMoved(1)));
+    }
+
+    #[test]
+    fn a_damaged_index_keeps_no_video_from_its_thumbnail() {
+        let dir = tempfile::tempdir().unwrap();
+        let prober =
+            FakeProber::default().with("/films/a.mp4", 1920, 1080, 60.0, ContainerHints::default());
+        let lib = Library::open_in_memory().unwrap();
+        let id = lib
+            .upsert(&MediaUpsert::new("/films/a.mp4", "nas"))
+            .unwrap()
+            .id;
+        let shared = dir.path().join("shared");
+        std::fs::create_dir_all(&shared).unwrap();
+        // Opens, but its tables aren't what they should be.
+        rusqlite::Connection::open(shared.join("index.sqlite3"))
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE thumbnails (id INTEGER PRIMARY KEY, location, kind, stereo);
+                 CREATE TABLE uses (thumbnail, profile);",
+            )
+            .unwrap();
+        let own = dir.path().join("own");
+        let options = WorkerOptions {
+            shared: Some(SharedThumbnails {
+                dir: shared,
+                profile: String::new(),
+            }),
+            ..opts(&own)
+        };
+        let (stats, _) = run(&lib, &prober, &options);
+        assert_eq!((stats.processed, stats.failed), (1, 0));
+        let record = lib.get(id).unwrap().unwrap();
+        assert!(record.thumbnail.unwrap().starts_with(&own));
+        assert_eq!(record.probe_error, None);
+        let (_, events) = run(&lib, &prober, &options);
+        assert!(
+            events.iter().any(|e| matches!(e, WorkerEvent::Error(_))),
+            "{events:?}"
+        );
     }
 
     #[test]
@@ -1047,7 +1296,10 @@ mod tests {
 
         // The failure is recorded and not retried...
         let x = lib.get(broken).unwrap().unwrap();
-        assert!(x.probe_error.unwrap().contains("cannot open"));
+        assert_eq!(
+            x.probe_error.unwrap(),
+            format!("cannot open {}", x.location)
+        );
         assert_eq!(lib.pending_metadata_count(true).unwrap(), 0);
         let (stats, _) = run(&lib, &prober, &o);
         assert_eq!(stats, WorkerStats::default());
@@ -1176,7 +1428,11 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, WorkerEvent::ResumeThumbnail { error: Some(_), .. }))
         );
-        assert!(lib.pending_resume_thumbnails(10).unwrap().is_empty());
+        assert!(
+            lib.pending_resume_thumbnails(10, &HashSet::new(), &HashMap::new())
+                .unwrap()
+                .is_empty()
+        );
         let r = lib.get(id).unwrap().unwrap();
         assert!(r.resume_thumbnail.is_none());
         assert_eq!(r.picture(), None);
@@ -1320,12 +1576,12 @@ mod tests {
         assert!(events.iter().any(|e| matches!(
             e,
             WorkerEvent::Processed { thumbnail: false, warning: Some(w), .. }
-                if w.contains("thumbnail")
+                if w == "decoder error"
         )));
         let r = lib.get(id).unwrap().unwrap();
         assert_eq!(r.duration, Some(10.0));
         assert!(r.thumbnail.is_none());
-        assert!(r.probe_error.is_some());
+        assert_eq!(r.probe_error.as_deref(), Some("decoder error"));
         assert_eq!(lib.pending_metadata_count(true).unwrap(), 0);
     }
 
@@ -1338,12 +1594,12 @@ mod tests {
     }
 
     impl MediaProber for RescannedMidProbe {
-        fn probe(&self, location: &str) -> Result<ProbeInfo> {
-            let mut info = self.inner.probe(location)?;
+        fn probe(&self, video: &MediaRecord) -> Result<ProbeInfo> {
+            let mut info = self.inner.probe(video)?;
             let mut probes = self.probes.lock().unwrap();
             *probes += 1;
             if *probes == 1 {
-                let mut u = MediaUpsert::new(location, "local");
+                let mut u = MediaUpsert::new(&video.location, "local");
                 u.size = Some(2);
                 self.lib.upsert(&u).unwrap();
                 info.duration = Some(10.0);
@@ -1353,13 +1609,13 @@ mod tests {
 
         fn thumbnail(
             &self,
-            location: &str,
+            video: &MediaRecord,
             at: f64,
             max_w: u32,
             max_h: u32,
             crop: ThumbnailCrop,
         ) -> Result<RgbaImage> {
-            self.inner.thumbnail(location, at, max_w, max_h, crop)
+            self.inner.thumbnail(video, at, max_w, max_h, crop)
         }
     }
 
@@ -1668,5 +1924,78 @@ mod tests {
         assert!(got_error);
         drop(worker);
         assert_eq!(rx.iter().last(), Some(WorkerEvent::Stopped));
+    }
+
+    #[test]
+    fn videos_of_a_server_that_doesnt_answer_wait_for_the_next_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open_in_memory().unwrap();
+        let mut prober = FakeProber::default();
+        let videos = [
+            ("nas/a.mp4", "nas"),
+            ("nas/b.mp4", "nas"),
+            ("nas/c.mp4", "nas"),
+            ("pc/d.mp4", "pc"),
+            ("/e.mp4", "local"),
+        ];
+        let ids = videos.map(|(location, source)| {
+            prober = std::mem::take(&mut prober).with(
+                location,
+                1920,
+                1080,
+                60.0,
+                ContainerHints::default(),
+            );
+            lib.upsert(&MediaUpsert::new(location, source)).unwrap().id
+        });
+        watch(&lib, ids[1], 30.0);
+        *prober.unreachable.lock().unwrap() = ["nas/a.mp4", "nas/b.mp4", "nas/c.mp4"]
+            .map(String::from)
+            .into();
+        let options = opts(dir.path());
+        let mut unanswered = HashMap::new();
+        let mut go = |prober: &FakeProber| {
+            prober.probed.lock().unwrap().clear();
+            let stop = AtomicBool::new(false);
+            let mut events = Vec::new();
+            let stats = pass(
+                &lib,
+                prober,
+                &options,
+                &stop,
+                &mut |e| events.push(e),
+                &mut unanswered,
+            )
+            .unwrap();
+            let failed = events.iter().any(|e| {
+                matches!(
+                    e,
+                    WorkerEvent::Failed { .. }
+                        | WorkerEvent::ResumeThumbnail { error: Some(_), .. }
+                )
+            });
+            assert!(!failed, "{events:?}");
+            let mut probed = prober.probed.lock().unwrap().clone();
+            probed.dedup();
+            (stats.processed, probed)
+        };
+        // The headset's first; the server's played one is asked for its
+        // frame, and then one for the rest.
+        let (processed, probed) = go(&prober);
+        assert_eq!(processed, 2);
+        assert_eq!(probed, ["nas/b.mp4", "/e.mp4", "nas/a.mp4", "pc/d.mp4"]);
+        for id in &ids[..3] {
+            let r = lib.get(*id).unwrap().unwrap();
+            assert!(!r.probed && r.probe_error.is_none());
+        }
+        // One that alone can't be reached comes after the others.
+        *prober.unreachable.lock().unwrap() = ["nas/a.mp4".to_string()].into();
+        let (processed, probed) = go(&prober);
+        assert_eq!(processed, 2);
+        assert_eq!(probed.last().unwrap(), "nas/a.mp4");
+        prober.unreachable.lock().unwrap().clear();
+        assert_eq!(go(&prober).0, 1);
+        assert_eq!(lib.pending_metadata_count(true).unwrap(), 0);
+        assert!(lib.get(ids[1]).unwrap().unwrap().resume_thumbnail.is_some());
     }
 }

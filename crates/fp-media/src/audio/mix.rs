@@ -65,7 +65,8 @@ pub struct Head {
     pub listener: Listener,
 }
 
-/// Mixes one track's sound to interleaved stereo.
+/// Mixes one track's sound to interleaved stereo, or surround for speakers
+/// that play it.
 #[derive(Default)]
 pub struct Mixer {
     speakers: Virtualizer,
@@ -77,6 +78,8 @@ pub struct Mixer {
     voices: Voices,
     evener: Evener,
     limiter: Limiter,
+    /// For sound that isn't stereo.
+    wide: Limiter<CHANNELS>,
 }
 
 impl Mixer {
@@ -85,9 +88,76 @@ impl Mixer {
         *self = Mixer::default();
     }
 
-    /// Mixes `samples`, interleaved as `layout` has them. `source` is the
-    /// channel mask of a surround source.
+    /// [`Mixer::mix`] for `speakers` of them: 2, or 6 or 8 for 5.1 and 7.1,
+    /// which play a surround track's channels as they are.
+    #[allow(clippy::too_many_arguments)]
+    pub fn mix_for(
+        &mut self,
+        speakers: usize,
+        samples: &[f32],
+        layout: Layout,
+        source: u64,
+        sound: &Sound,
+        volume: f32,
+        head: &Head,
+    ) -> Vec<f32> {
+        if speakers <= 2 {
+            return self.mix(samples, layout, source, sound, volume, head);
+        }
+        let mut out = if layout == Layout::Surround {
+            let (centre, others) = sound.dialogue.balance();
+            let mut gains = [ratio(others); CHANNELS];
+            gains[surround::CENTRE] = ratio(centre);
+            gains[surround::BASS] = sound.bass * ratio(others);
+            let from = self.last.replace((false, gains)).map_or(gains, |(_, g)| g);
+            let mut out = samples.to_vec();
+            surround::place(&mut out, source, speakers);
+            let frames = out.as_chunks_mut::<CHANNELS>().0;
+            let n = frames.len().max(1) as f32;
+            for (i, f) in frames.iter_mut().enumerate() {
+                let along = (i + 1) as f32 / n;
+                for (ch, s) in f.iter_mut().enumerate() {
+                    *s *= from[ch] + (gains[ch] - from[ch]) * along;
+                }
+            }
+            self.evener.process::<CHANNELS>(&mut out, sound.even);
+            if (volume - 1.0).abs() > 1e-3 {
+                out.iter_mut().for_each(|s| *s *= volume);
+            }
+            out
+        } else {
+            // Through the front speakers.
+            let stereo = self.stereo(samples, layout, source, sound, volume, head);
+            (stereo.as_chunks::<2>().0.iter())
+                .flat_map(|&[l, r]| [l, r, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+                .collect()
+        };
+        self.wide.process(&mut out);
+        if speakers < CHANNELS {
+            let frames = out.as_chunks::<CHANNELS>().0.iter();
+            return frames.flat_map(|f| &f[..speakers]).copied().collect();
+        }
+        out
+    }
+
+    /// Mixes `samples`, interleaved as `layout` has them, to stereo.
+    /// `source` is the channel mask of a surround source.
     pub fn mix(
+        &mut self,
+        samples: &[f32],
+        layout: Layout,
+        source: u64,
+        sound: &Sound,
+        volume: f32,
+        head: &Head,
+    ) -> Vec<f32> {
+        let mut out = self.stereo(samples, layout, source, sound, volume, head);
+        self.limiter.process(&mut out);
+        out
+    }
+
+    /// All but the limiter.
+    fn stereo(
         &mut self,
         samples: &[f32],
         layout: Layout,
@@ -109,11 +179,10 @@ impl Mixer {
                 out
             }
         };
-        self.evener.process(&mut out, sound.even);
+        self.evener.process::<2>(&mut out, sound.even);
         if (volume - 1.0).abs() > 1e-3 {
             out.iter_mut().for_each(|s| *s *= volume);
         }
-        self.limiter.process(&mut out);
         out
     }
 
@@ -271,17 +340,20 @@ impl Evener {
         Self::LIFT - over * (1.0 - Self::LEFT)
     }
 
-    /// Processes interleaved stereo in place. Turned off, it lets go of the
-    /// sound gently.
-    fn process(&mut self, out: &mut [f32], on: bool) {
+    /// Processes interleaved sound in place, every channel alike. Turned
+    /// off, it lets go of the sound gently.
+    fn process<const N: usize>(&mut self, out: &mut [f32], on: bool) {
         if !on && self.gain.abs() < 0.01 {
             *self = Evener::default();
             return;
         }
         let share = |secs: f32, n: usize| 1.0 - (-(n as f32) / (secs * super::RATE as f32)).exp();
-        for frames in out.as_chunks_mut::<2>().0.chunks_mut(Self::STEP) {
+        for frames in out.as_chunks_mut::<N>().0.chunks_mut(Self::STEP) {
             let n = frames.len();
-            let power = frames.iter().map(|[l, r]| l * l + r * r).sum::<f32>() / (2 * n) as f32;
+            // Surround's channels add up in the room as they do in stereo's
+            // two.
+            let sum = frames.iter().flatten().map(|s| s * s).sum::<f32>();
+            let power = sum / (2 * n) as f32;
             self.power += (power - self.power) * share(Self::WINDOW, n);
             let wanted = if on {
                 Self::wanted(10.0 * self.power.max(1e-10).log10())
@@ -358,6 +430,49 @@ mod tests {
             dialogue,
             ..Sound::default()
         }
+    }
+
+    #[test]
+    fn speakers_for_surround_get_its_channels_unmixed() {
+        // A 5.1 track, each channel at a level of its own.
+        let source = surround::LAYOUT_MASK & !0x30;
+        let levels = [0.1, 0.2, 0.3, 0.4, 0.0, 0.0, 0.5, 0.6];
+        let input = tone(100.0, 1.0, &levels);
+        let peaks = |out: &[f32], n: usize| -> Vec<f32> {
+            let mut peaks = vec![0.0f32; n];
+            // Past the start, where the limiter's delay is.
+            for f in out.chunks(n).skip(4800) {
+                peaks
+                    .iter_mut()
+                    .zip(f)
+                    .for_each(|(p, s)| *p = p.max(s.abs()));
+            }
+            peaks.iter().map(|p| (p * 100.0).round() / 100.0).collect()
+        };
+        let mix = |speakers, layout, input: &[f32], sound: &Sound| {
+            let out = Mixer::default().mix_for(speakers, input, layout, source, sound, 1.0, &HEAD);
+            peaks(&out, speakers)
+        };
+        let plain = Sound::default();
+        assert_eq!(mix(8, Layout::Surround, &input, &plain), levels);
+        assert_eq!(
+            mix(6, Layout::Surround, &input, &plain),
+            [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
+        );
+        let no_bass = Sound { bass: 0.0, ..plain };
+        assert_eq!(mix(6, Layout::Surround, &input, &no_bass)[3], 0.0);
+        let voices = Sound {
+            dialogue: Dialogue::Low,
+            ..plain
+        };
+        let heard = mix(6, Layout::Surround, &input, &voices);
+        assert!(heard[2] > 0.4 && heard[0] < 0.1, "{heard:?}");
+        // Stereo stays in front.
+        let stereo = tone(100.0, 1.0, &[0.5, 0.25]);
+        assert_eq!(
+            mix(6, Layout::Stereo, &stereo, &plain),
+            [0.5, 0.25, 0.0, 0.0, 0.0, 0.0]
+        );
     }
 
     #[test]
@@ -510,14 +625,14 @@ mod tests {
     fn evening_out_lets_go_gently_when_turned_off() {
         let mut evener = Evener::default();
         let mut loud = tone(500.0, 0.7, &[1.0, 1.0]);
-        evener.process(&mut loud, true);
+        evener.process::<2>(&mut loud, true);
         let before = evener.gain;
         assert!(before < -8.0, "{before}");
         let mut next = vec![0.5; 2 * 480];
-        evener.process(&mut next, false);
+        evener.process::<2>(&mut next, false);
         // Under half a dB in 10 ms, and gone in the end.
         assert!(evener.gain - before < 0.5, "{before} {}", evener.gain);
-        evener.process(&mut vec![0.5; 2 * 48_000 * 6], false);
+        evener.process::<2>(&mut vec![0.5; 2 * 48_000 * 6], false);
         assert!(evener.gain.abs() < 0.02);
     }
 }

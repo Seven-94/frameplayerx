@@ -6,16 +6,17 @@ pub use query::{
 };
 
 pub use crate::config::Credentials;
-use crate::config::write_private;
 use crate::http::{HttpClient, HttpOptions, HttpReply};
-use crate::timeutil::{parse_http_date, system_time_to_unix};
+use crate::timeutil::parse_http_date;
+use fp_core::files::write_private;
 use fp_core::sync::lock;
+use fp_core::time::unix_now;
 use query::SearchReply;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 const API: &str = "https://api.opensubtitles.com/api/v1";
 const VIP_API: &str = "https://vip-api.opensubtitles.com/api/v1";
@@ -290,10 +291,8 @@ impl Client {
 
     pub fn sign_out(&self) -> Result<()> {
         let mut requests = lock(&self.requests);
-        let mut temp_name = self.credentials_path.as_os_str().to_owned();
-        temp_name.push(".tmp");
-        let temp_path = PathBuf::from(temp_name);
-        for path in [&temp_path, &self.credentials_path] {
+        let temporary = fp_core::files::temporary(&self.credentials_path);
+        for path in [&temporary, &self.credentials_path] {
             match std::fs::remove_file(path) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -898,10 +897,6 @@ fn check_cancelled(cancelled: &dyn Fn() -> bool) -> Result<()> {
     } else {
         Ok(())
     }
-}
-
-fn unix_now() -> i64 {
-    system_time_to_unix(SystemTime::now())
 }
 
 #[cfg(test)]

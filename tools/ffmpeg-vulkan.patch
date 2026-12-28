@@ -1,0 +1,325 @@
+Changes to FFmpeg 7.1.1's Vulkan decoders for the PC version, applied by
+tools/build-ffmpeg.sh:
+
+- Pictures stay in the general layout, so that the renderer reads one while the
+  decoder refers to it (crates/fp-media/src/vulkan.rs).
+- A picture read back into memory is copied out of the GPU's buffer, not into
+  it, which left it empty.
+- A picture has a slot of the session's while others refer to it. It had its
+  place in FFmpeg's list, which can be past the last slot, and H.264's
+  long-term ones past 15 were taken for the first. The second eye of 3D
+  Blu-rays came out wrong.
+- HEVC: long-term references are marked as such. The mark was a bit set to 4,
+  so to 0. The second view of MV-HEVC came out wrong. Every picture can be
+  referred to, as MV-HEVC's base views are whatever their type says.
+- AV1: streams NVIDIA's drivers get wrong are refused, for Direct3D to decode.
+- Images have only the flags drivers list for video.
+
+--- a/libavcodec/vulkan_av1.c
++++ b/libavcodec/vulkan_av1.c
+@@ -256,6 +256,13 @@ static int vk_av1_start_frame(AVCodecContext          *avctx,
+                                                          STD_VIDEO_AV1_FRAME_RESTORATION_TYPE_WIENER,
+                                                          STD_VIDEO_AV1_FRAME_RESTORATION_TYPE_SGRPROJ };
+ 
++    /* NVIDIA's drivers (621.47 as well) give an older picture for some with
++     * eight tiles or more: https://bugzilla.mozilla.org/show_bug.cgi?id=2084563 */
++    if (dec->shared_ctx->s.props.properties.vendorID == 0x10de &&
++        s->raw_seq->enable_ref_frame_mvs &&
++        frame_header->tile_cols * frame_header->tile_rows >= 8)
++        return AVERROR(ENOSYS);
++
+     if (!dec->session_params) {
+         err = vk_av1_create_params(avctx, &dec->session_params);
+         if (err < 0)
+--- a/libavcodec/vulkan_decode.c
++++ b/libavcodec/vulkan_decode.c
+@@ -432,8 +432,8 @@ int ff_vk_decode_frame(AVCodecContext *avctx,
+         .dstAccessMask = VK_ACCESS_2_VIDEO_DECODE_WRITE_BIT_KHR,
+         .oldLayout = vkf->layout[0],
+         .newLayout = (layered_dpb || vp->dpb_frame) ?
+-                     VK_IMAGE_LAYOUT_VIDEO_DECODE_DST_KHR :
+-                     VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR, /* Spec, 07252 utter madness */
++                     VK_IMAGE_LAYOUT_GENERAL :
++                     VK_IMAGE_LAYOUT_GENERAL, /* Spec, 07252 utter madness */
+         .srcQueueFamilyIndex = vkf->queue_family[0],
+         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+         .image = vkf->img[0],
+@@ -489,7 +489,7 @@ int ff_vk_decode_frame(AVCodecContext *avctx,
+                     .dstAccessMask = VK_ACCESS_2_VIDEO_DECODE_READ_BIT_KHR |
+                                      VK_ACCESS_2_VIDEO_DECODE_WRITE_BIT_KHR,
+                     .oldLayout = rvkf->layout[0],
+-                    .newLayout = VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR,
++                    .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                     .srcQueueFamilyIndex = rvkf->queue_family[0],
+                     .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                     .image = rvkf->img[0],
+@@ -971,6 +971,22 @@ static void free_profile_data(AVHWFramesContext *hwfc)
+     av_free(hwfc->user_opaque);
+ }
+ 
++int ff_vk_decode_slot(FFVulkanDecodeContext *dec, const void *pic)
++{
++    int nb = FFMIN(dec->shared_ctx->caps.maxDpbSlots, FF_ARRAY_ELEMS(dec->in_slot));
++    int slot = AVERROR(ENOSYS);
++
++    for (int i = 0; i < nb; i++) {
++        if (dec->in_slot[i] == pic)
++            return i;
++        if (!dec->in_slot[i] && slot < 0)
++            slot = i;
++    }
++    if (slot >= 0)
++        dec->in_slot[slot] = pic;
++    return slot;
++}
++
+ int ff_vk_frame_params(AVCodecContext *avctx, AVBufferRef *hw_frames_ctx)
+ {
+     VkFormat vkfmt;
+@@ -1009,6 +1025,8 @@ int ff_vk_frame_params(AVCodecContext *avctx, AVBufferRef *hw_frames_ctx)
+     hwfc->format[0]    = vkfmt;
+     hwfc->create_pnext = &prof->profile_list;
+     hwfc->tiling       = VK_IMAGE_TILING_OPTIMAL;
++    hwfc->img_flags    = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT      |
++                         VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;
+     hwfc->usage        = VK_IMAGE_USAGE_TRANSFER_SRC_BIT         |
+                          VK_IMAGE_USAGE_SAMPLED_BIT              |
+                          VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR;
+--- a/libavcodec/vulkan_decode.h
++++ b/libavcodec/vulkan_decode.h
+@@ -64,6 +64,7 @@ typedef struct FFVulkanDecodeContext {
+     int dedicated_dpb; /* Oddity  #1 - separate DPB images */
+     int external_fg;   /* Oddity  #2 - hardware can't apply film grain */
+     uint32_t frame_id_alloc_mask; /* For AV1 only */
++    const void *in_slot[17];      /* For H.264 and HEVC: the picture in each slot */
+ 
+     /* Workaround for NVIDIA drivers tested with CTS version 1.3.8 for AV1.
+      * The tests were incorrect as the OrderHints were offset by 1. */
+@@ -109,6 +110,12 @@ typedef struct FFVulkanDecodePicture {
+     PFN_vkDestroyImageView          destroy_image_view;
+ } FFVulkanDecodePicture;
+ 
++/**
++ * The slot of the session's that pic is in, or a free one for it. The codecs
++ * have pictures waiting to be shown as well, more than there are slots.
++ */
++int ff_vk_decode_slot(FFVulkanDecodeContext *dec, const void *pic);
++
+ /**
+  * Initialize decoder.
+  */
+--- a/libavcodec/vulkan_h264.c
++++ b/libavcodec/vulkan_h264.c
+@@ -375,37 +375,40 @@ static int vk_h264_start_frame(AVCodecContext          *avctx,
+             return err;
+     }
+ 
+-    /* Fill in main slot */
+-    dpb_slot_index = 0;
+-    for (unsigned slot = 0; slot < H264_MAX_PICTURE_COUNT; slot++) {
+-        if (pic == &h->DPB[slot]) {
+-            dpb_slot_index = slot;
+-            break;
+-        }
++    /* Free the slots of pictures no longer referred to */
++    for (int s = 0; s < FF_ARRAY_ELEMS(dec->in_slot); s++) {
++        int used = dec->in_slot[s] == pic;
++        for (int i = 0; i < h->short_ref_count; i++)
++            used |= dec->in_slot[s] == h->short_ref[i];
++        for (int i = 0; i < H264_MAX_DPB_FRAMES; i++)
++            used |= dec->in_slot[s] == h->long_ref[i];
++        if (!used)
++            dec->in_slot[s] = NULL;
+     }
+ 
++    /* Fill in main slot */
++    dpb_slot_index = ff_vk_decode_slot(dec, pic);
++    if (dpb_slot_index < 0)
++        return dpb_slot_index;
++
+     err = vk_h264_fill_pict(avctx, NULL, &vp->ref_slot, &vp->ref,
+                             &hp->vkh264_ref, &hp->h264_ref, pic, 1,
+-                            h->DPB[dpb_slot_index].field_picture,
+-                            h->DPB[dpb_slot_index].reference,
++                            pic->field_picture,
++                            pic->reference,
+                             dpb_slot_index);
+     if (err < 0)
+         return err;
+ 
+     /* Fill in short-term references */
+     for (int i = 0; i < h->short_ref_count; i++) {
+-        dpb_slot_index = 0;
+-        for (unsigned slot = 0; slot < H264_MAX_PICTURE_COUNT; slot++) {
+-            if (h->short_ref[i] == &h->DPB[slot]) {
+-                dpb_slot_index = slot;
+-                break;
+-            }
+-        }
++        dpb_slot_index = ff_vk_decode_slot(dec, h->short_ref[i]);
++        if (dpb_slot_index < 0)
++            return dpb_slot_index;
+         err = vk_h264_fill_pict(avctx, &hp->ref_src[i], &vp->ref_slots[i],
+                                 &vp->refs[i], &hp->vkh264_refs[i],
+                                 &hp->h264_refs[i], h->short_ref[i], 0,
+-                                h->DPB[dpb_slot_index].field_picture,
+-                                h->DPB[dpb_slot_index].reference,
++                                h->short_ref[i]->field_picture,
++                                h->short_ref[i]->reference,
+                                 dpb_slot_index);
+         if (err < 0)
+             return err;
+@@ -417,18 +420,14 @@ static int vk_h264_start_frame(AVCodecContext          *avctx,
+         if (!h->long_ref[r])
+             continue;
+ 
+-        dpb_slot_index = 0;
+-        for (unsigned slot = 0; slot < 16; slot++) {
+-            if (h->long_ref[r] == &h->DPB[slot]) {
+-                dpb_slot_index = slot;
+-                break;
+-            }
+-        }
++        dpb_slot_index = ff_vk_decode_slot(dec, h->long_ref[r]);
++        if (dpb_slot_index < 0)
++            return dpb_slot_index;
+         err = vk_h264_fill_pict(avctx, &hp->ref_src[i], &vp->ref_slots[i],
+                                 &vp->refs[i], &hp->vkh264_refs[i],
+                                 &hp->h264_refs[i], h->long_ref[r], 0,
+-                                h->DPB[dpb_slot_index].field_picture,
+-                                h->DPB[dpb_slot_index].reference,
++                                h->long_ref[r]->field_picture,
++                                h->long_ref[r]->reference,
+                                 dpb_slot_index);
+         if (err < 0)
+             return err;
+--- a/libavcodec/vulkan_hevc.c
++++ b/libavcodec/vulkan_hevc.c
+@@ -147,7 +147,7 @@ static int vk_hevc_fill_pict(AVCodecContext *avctx, HEVCFrame **ref_src,
+ 
+     *h265_ref = (StdVideoDecodeH265ReferenceInfo) {
+         .flags = (StdVideoDecodeH265ReferenceInfoFlags) {
+-            .used_for_long_term_reference = pic->flags & HEVC_FRAME_FLAG_LONG_REF,
++            .used_for_long_term_reference = !!(pic->flags & HEVC_FRAME_FLAG_LONG_REF),
+             .unused_for_reference = 0,
+         },
+         .PicOrderCntVal = pic->poc,
+@@ -732,7 +732,7 @@ static int vk_hevc_start_frame(AVCodecContext          *avctx,
+         .flags = (StdVideoDecodeH265PictureInfoFlags) {
+             .IrapPicFlag = IS_IRAP(h),
+             .IdrPicFlag = IS_IDR(h),
+-            .IsReference = h->nal_unit_type < 16 ? h->nal_unit_type & 1 : 1,
++            .IsReference = 1,
+             .short_term_ref_pic_set_sps_flag = h->sh.short_term_ref_pic_set_sps_flag,
+         },
+         .sps_video_parameter_set_id = sps->vps_id,
+@@ -744,17 +744,30 @@ static int vk_hevc_start_frame(AVCodecContext          *avctx,
+                                          h->sh.short_term_ref_pic_set_size : 0,
+     };
+ 
++    /* Free the slots of pictures no longer referred to */
++    for (int s = 0; s < FF_ARRAY_ELEMS(dec->in_slot); s++) {
++        const HEVCFrame *ref = dec->in_slot[s];
++        if (ref && ref != pic &&
++            !(ref->flags & (HEVC_FRAME_FLAG_SHORT_REF | HEVC_FRAME_FLAG_LONG_REF)))
++            dec->in_slot[s] = NULL;
++    }
++
+     /* Fill in references */
+     for (int i = 0; i < FF_ARRAY_ELEMS(l->DPB); i++) {
+         const HEVCFrame *ref = &l->DPB[i];
+         int idx = nb_refs;
++        int slot;
+ 
+         if (!(ref->flags & (HEVC_FRAME_FLAG_SHORT_REF | HEVC_FRAME_FLAG_LONG_REF)))
+             continue;
+ 
++        slot = ff_vk_decode_slot(dec, ref);
++        if (slot < 0)
++            return slot;
++
+         if (ref == pic) {
+             err = vk_hevc_fill_pict(avctx, NULL, &vp->ref_slot, &vp->ref,
+-                                    &hp->vkh265_ref, &hp->h265_ref, pic, 1, i);
++                                    &hp->vkh265_ref, &hp->h265_ref, pic, 1, slot);
+             if (err < 0)
+                 return err;
+ 
+@@ -763,7 +776,7 @@ static int vk_hevc_start_frame(AVCodecContext          *avctx,
+ 
+         err = vk_hevc_fill_pict(avctx, &hp->ref_src[idx], &vp->ref_slots[idx],
+                                 &vp->refs[idx], &hp->vkh265_refs[idx],
+-                                &hp->h265_refs[idx], (HEVCFrame *)ref, 0, i);
++                                &hp->h265_refs[idx], (HEVCFrame *)ref, 0, slot);
+         if (err < 0)
+             return err;
+ 
+@@ -773,9 +786,8 @@ static int vk_hevc_start_frame(AVCodecContext          *avctx,
+     memset(hp->h265pic.RefPicSetStCurrBefore, 0xff, 8);
+     for (int i = 0; i < h->rps[ST_CURR_BEF].nb_refs; i++) {
+         HEVCFrame *frame = h->rps[ST_CURR_BEF].ref[i];
+-        for (int j = 0; j < FF_ARRAY_ELEMS(l->DPB); j++) {
+-            const HEVCFrame *ref = &l->DPB[j];
+-            if (ref == frame) {
++        for (int j = 0; j < FF_ARRAY_ELEMS(dec->in_slot); j++) {
++            if (dec->in_slot[j] == frame) {
+                 hp->h265pic.RefPicSetStCurrBefore[i] = j;
+                 break;
+             }
+@@ -784,9 +796,8 @@ static int vk_hevc_start_frame(AVCodecContext          *avctx,
+     memset(hp->h265pic.RefPicSetStCurrAfter, 0xff, 8);
+     for (int i = 0; i < h->rps[ST_CURR_AFT].nb_refs; i++) {
+         HEVCFrame *frame = h->rps[ST_CURR_AFT].ref[i];
+-        for (int j = 0; j < FF_ARRAY_ELEMS(l->DPB); j++) {
+-            const HEVCFrame *ref = &l->DPB[j];
+-            if (ref == frame) {
++        for (int j = 0; j < FF_ARRAY_ELEMS(dec->in_slot); j++) {
++            if (dec->in_slot[j] == frame) {
+                 hp->h265pic.RefPicSetStCurrAfter[i] = j;
+                 break;
+             }
+@@ -795,9 +806,8 @@ static int vk_hevc_start_frame(AVCodecContext          *avctx,
+     memset(hp->h265pic.RefPicSetLtCurr, 0xff, 8);
+     for (int i = 0; i < h->rps[LT_CURR].nb_refs; i++) {
+         HEVCFrame *frame = h->rps[LT_CURR].ref[i];
+-        for (int j = 0; j < FF_ARRAY_ELEMS(l->DPB); j++) {
+-            const HEVCFrame *ref = &l->DPB[j];
+-            if (ref == frame) {
++        for (int j = 0; j < FF_ARRAY_ELEMS(dec->in_slot); j++) {
++            if (dec->in_slot[j] == frame) {
+                 hp->h265pic.RefPicSetLtCurr[i] = j;
+                 break;
+             }
+--- a/libavutil/hwcontext_vulkan.c
++++ b/libavutil/hwcontext_vulkan.c
+@@ -2283,11 +2283,11 @@ static int prepare_frame(AVHWFramesContext *hwfc, FFVkExecPool *ectx,
+         src_stage  = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+         break;
+     case PREP_MODE_DECODING_DST:
+-        new_layout = VK_IMAGE_LAYOUT_VIDEO_DECODE_DST_KHR;
++        new_layout = VK_IMAGE_LAYOUT_GENERAL;
+         new_access = VK_ACCESS_TRANSFER_WRITE_BIT;
+         break;
+     case PREP_MODE_DECODING_DPB:
+-        new_layout = VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR;
++        new_layout = VK_IMAGE_LAYOUT_GENERAL;
+         new_access = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+         break;
+     case PREP_MODE_ENCODING_DPB:
+@@ -3813,7 +3813,15 @@ static int copy_buffer_data(AVHWFramesContext *hwfc, AVBufferRef *buf,
+         }
+     }
+ 
+-    for (int i = 0; i < planes; i++)
++    for (int i = 0; !upload && i < planes; i++)
++        av_image_copy_plane(swf->data[i],
++                            swf->linesize[i],
++                            vkbuf->mapped_mem + region[i].bufferOffset,
++                            region[i].bufferRowLength,
++                            FFMIN(swf->linesize[i], region[i].bufferRowLength),
++                            region[i].imageExtent.height);
++
++    for (int i = 0; upload && i < planes; i++)
+         av_image_copy_plane(vkbuf->mapped_mem + region[i].bufferOffset,
+                             region[i].bufferRowLength,
+                             swf->data[i],

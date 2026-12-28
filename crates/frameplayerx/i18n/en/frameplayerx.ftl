@@ -43,7 +43,7 @@ settings-sound = Sound and subtitles
 # Short: a tab.
 settings-passthrough = Passthrough
 # Short: a tab.
-settings-controller = Controller
+settings-frame-controller = Frame controller
 # Short: a tab.
 settings-haptics = Haptics
 # Short: a tab.
@@ -70,6 +70,8 @@ settings-clock-24-hour = 24-hour clock
 settings-clock-24-hour-desc = The time as 22:05 instead of 10:05 PM.
 settings-follow = Screen follows you
 settings-follow-desc = Flat videos and the menus stay in front of you as you turn, lie back or roll onto your side.
+# In place of the line above while the switch can't be used.
+settings-follow-head = Off while you point with your head, as the menus have to stay still.
 settings-haptic-devices = Haptic devices
 settings-haptic-devices-desc = Sync connected haptic devices with videos that have scripts.
 settings-display = Display
@@ -77,6 +79,10 @@ settings-refresh-rate = Refresh rate
 settings-refresh-rate-desc = 120 Hz shows 24, 30 and 60 fps video evenly. A lower rate gives each frame more time and saves battery.
 settings-render-resolution = Render resolution
 settings-render-resolution-desc = Pixels across each eye's picture. Higher is sharper and shimmers less, and works the GPU harder.
+# In place of the line above on a PC. "Automatic" is the chip below.
+settings-render-resolution-automatic-desc = Pixels across each eye's picture. Higher is sharper and shimmers less, and works the GPU harder. Automatic is what suits your headset.
+# Short: a chip under Render resolution.
+settings-render-resolution-automatic = Automatic
 settings-foveation = Foveated rendering
 settings-foveation-desc = Less detail where you aren't looking, following your eyes, so high resolutions keep up. High gives up more.
 # Short: a chip.
@@ -90,10 +96,14 @@ settings-anti-shimmer-desc = Fine detail and small text on a flat screen sparkle
 settings-thumbnails = Thumbnails
 settings-make-thumbnails = Make thumbnails
 settings-make-thumbnails-desc = For videos whose server has no picture: a frame of the video, made on the headset while nothing plays.
+# In place of the line above on a PC.
+settings-make-thumbnails-desc-pc = For videos whose server has no picture: a frame of the video, made on your PC while nothing plays.
 settings-resume-frames = Show where you left off
 settings-resume-frames-desc = A video you stopped part way shows the frame where you stopped.
 settings-image-cache = Image cache
 settings-image-cache-desc = Pictures from your servers are kept on the headset up to this size.
+# In place of the line above on a PC.
+settings-image-cache-desc-pc = Pictures from your servers are kept on your PC up to this size.
 settings-diagnostics = Diagnostics
 settings-hardware-decoding = Hardware video decoding
 settings-hardware-decoding-desc = Recommended: smooth 8K. Turn off only to rule out a decoder problem.
@@ -221,8 +231,12 @@ settings-audio-language-desc = The audio a video starts with, when it has a trac
 settings-track-language-automatic-desc = Automatic follows the app's language, or Steam's when the app's is automatic too.
 settings-audio-device = Audio device
 settings-audio-device-desc = Automatic plays through the device SteamOS is using. Any other you pick is used whenever it's connected.
+# In place of the line above on a PC.
+settings-audio-device-desc-pc = Automatic plays through the device your PC is using. Any other you pick is used whenever it's connected.
 # Under the audio devices while the one picked is not there. $device is its name.
 settings-audio-device-away = { $device } isn't connected, so the sound plays through the device SteamOS is using.
+# In place of the line above on a PC.
+settings-audio-device-away-pc = { $device } isn't connected, so the sound plays through the device your PC is using.
 # A slider: how much earlier or later the sound of every video plays.
 settings-audio-timing = Audio timing
 settings-audio-timing-desc = Move every video's sound earlier (−) or later (+). Bluetooth headphones that lag need it earlier.
@@ -268,9 +282,35 @@ settings-vibration-desc = For devices that only vibrate.
 settings-remotes = Remotes
 settings-web-remote = Phone and browser remote
 settings-web-remote-desc = Control playback, find videos and type from your phone.
+# Settings › Remote control: a switch. Other devices send videos to the headset.
+settings-cast = Casting to this headset
+# In place of the line above on a PC.
+settings-cast-pc = Casting to this PC
+settings-cast-desc = Play videos from phone and computer apps that cast to DLNA devices.
 settings-deovr-remote = DeoVR remote API
 settings-deovr-remote-desc = Port 23554, for DeoVR-compatible apps.
-settings-remotes-local = Both only answer devices on your local network.
+settings-remotes-local = They only answer devices on your local network.
+# Heading over the devices that may cast to the headset.
+settings-cast-heading = Casting
+settings-cast-find = Let apps find this headset
+# In place of the line above on a PC.
+settings-cast-find-pc = Let apps find this PC
+settings-cast-find-desc = Makes it discoverable for 2 minutes. Apps that have already found it usually don't need this.
+settings-cast-discover = Make discoverable
+# While it is discoverable. $time is a countdown, such as 1:42.
+settings-cast-discoverable = Discoverable for another { $time }. Look for FramePlayerX in your app.
+settings-cast-discover-stop = Stop
+settings-cast-devices = { $count ->
+    [0] No devices allowed yet
+    [one] { $count } device allowed
+   *[other] { $count } devices allowed
+}
+# FramePlayerX is the name to look for in the app that casts.
+settings-cast-devices-desc = In your app's list of devices, choose FramePlayerX. The headset asks about each new device.
+# In place of the line above on a PC.
+settings-cast-devices-desc-pc = In your app's list of devices, choose FramePlayerX. You're asked in the headset about each new device.
+# Short: a button. Devices allowed before are asked about again.
+settings-cast-forget = Forget all
 settings-pair = Pair a phone
 # Short: a button, shown once pairing stopped: a new code to pair with.
 settings-pair-new-code = New pairing code
@@ -298,6 +338,8 @@ settings-channel-beta = Beta
 # Short: a chip, the release channel.
 settings-channel-stable = Stable
 settings-dev-build-frame-control = This is a development build: in-app updates are off. Install new versions with Frame Control.
+# In place of the line above on a PC.
+settings-dev-build-frame-control-pc = This is a development build: in-app updates are off.
 settings-update-unknown = Not checked yet
 settings-update-checking = Checking…
 settings-update-latest = You have the latest version
@@ -308,16 +350,18 @@ settings-update-failed = The update failed
 # $time is when GitHub takes requests again, as the headset's clock shows it.
 settings-update-rate-limited = GitHub is limiting update checks from your network. Try again after { $time }.
 settings-update-rate-limited-later = GitHub is limiting update checks from your network. Try again later.
+# $folder is where the app was unpacked.
+settings-update-in-library = This copy is in { $folder }, the folder that also holds your library, so an update could take the library with it. Install FramePlayerX somewhere else.
 settings-update-check = Check now
 
 ## Settings: more
 
 # A heading over the controls that can't be changed.
 settings-controls-fixed = Always
-# A heading in Settings › Controller, and the tooltip of its key in the
+# A heading in Settings › Frame controller, and the tooltip of its key in the
 # library's top bar.
 settings-hands-free = Hands-free navigation
-# Under the heading in Settings › Controller.
+# Under the heading in Settings › Frame controller.
 settings-hands-free-note = Turn it on or off with its key in the top bar, beside Room. Point with your head and rest the dot on a button until its ring fills. The screen and menus stay where they are, and a controller works as soon as you move or press it.
 settings-hands-free-hold = Hold time
 settings-hands-free-hold-desc = How long the dot rests on a button before it is pressed.
@@ -354,7 +398,11 @@ settings-update-installed = Version { $version } is installed
 ## Settings › About
 
 settings-about-tagline = FramePlayerX { $version } · a native VR video player for the Steam Frame
+# In place of the line above on a PC.
+settings-about-tagline-pc = FramePlayerX { $version } · a VR video player for the Steam Frame and SteamVR
 settings-about-headset = This headset
+# In place of the line above on a PC.
+settings-about-headset-pc = This PC
 settings-about-settings-file = Settings file
 settings-about-log = Log
 settings-about-links = Help and support
@@ -369,6 +417,8 @@ settings-about-diagnostics = Send diagnostics
 # Under Send diagnostics.
 settings-about-report-note = To report a problem, send diagnostics first, then choose Bug report on GitHub's form and give the reference you get.
 settings-about-licences = Video decoding uses FFmpeg (LGPL 2.1+) and dav1d (BSD), shipped as separate libraries in lib/. Text is set in Inter (OFL) with Phosphor icons (MIT). Licences and the source offer are in the licenses/ folder.
+# In place of the line above on a PC.
+settings-about-licences-pc = Video decoding uses FFmpeg (LGPL 2.1+) and dav1d (BSD), shipped as separate libraries beside the app. Text is set in Inter (OFL) with Phosphor icons (MIT). Licences and the source offer are in the licenses/ folder.
 
 ## Language names, as subtitles and audio tracks name them
 
@@ -492,6 +542,8 @@ player-play = Play
 player-pause = Pause
 # A tooltip: skips ahead.
 player-forward = Forward
+# On a live stream, or one only sent as it plays: a tooltip, and a toast.
+player-no-skipping = This stream can't skip
 player-no-other-videos = No other videos in this list
 player-first-video = First video in this list
 player-last-video = Last video in this list
@@ -560,6 +612,7 @@ adjust-height-desc = Raise or lower yourself in the scene.
 adjust-screen-height-desc = Raise or lower the screen.
 adjust-position-hint = Or hold a grip and the trigger and drag the picture; press the thumbstick to undo. Right grip and thumbstick up / down changes your height.
 adjust-position-hint-flat = Or grip the picture and move your hand to move the screen round you and straight up or down, or pull the trigger too to swing it; grip a corner to make it bigger or smaller. While you hold it, the thumbstick pushes it away or brings it closer. Press the thumbstick to undo.
+adjust-position-hint-cinema = Or hold a grip and the trigger and drag to turn the whole cinema; press the thumbstick to undo. Left grip and thumbstick up / down moves you nearer or farther, or changes the screen size.
 adjust-comfort-focus = Comfort focus
 adjust-comfort-focus-desc = Keeps what you look at in one piece when you tilt your head or lie down, and softens its depth when it's close.
 adjust-depth = Depth
@@ -568,6 +621,11 @@ adjust-vertical-align = Vertical align
 adjust-rotation-align = Rotation align
 adjust-in-2d = Show in 2D
 adjust-in-2d-desc = Both eyes see the same picture.
+adjust-in-3d = Show in 3D
+adjust-in-3d-desc = Adds depth to a 2D video as it plays. This device runs hotter and uses more battery.
+adjust-in-3d-desc-pc = Adds depth to a 2D video as it plays.
+# A warning under the switch, for a video of more than 30 fps or 4K.
+adjust-in-3d-heavy = This video is demanding already. In 3D it may stutter, or go back to 2D while this device is too hot.
 adjust-swap-eyes = Swap eyes
 adjust-swap-eyes-desc = For left/right swapped files.
 adjust-interlaced = Interlaced
@@ -589,8 +647,6 @@ adjust-sharpen = Sharpen
 adjust-save = Save for this video
 adjust-keep = Keep for this session
 adjust-reset = Reset
-# A tooltip: keeps this view at this moment of the video.
-adjust-keyframe = Keyframe
 adjust-mask-needs-sbs = Only side-by-side videos can carry a mask: set the format to a side-by-side one.
 adjust-mask-desc = For videos with a built-in see-through mask. On by itself for _alpha files.
 adjust-mask = Use the video's mask
@@ -730,10 +786,6 @@ lens-top-across = Top, across
 lens-top-up = Top, up
 lens-bottom-across = Bottom, across
 lens-bottom-up = Bottom, up
-adjust-clear-keyframes = { $count ->
-    [one] Clear { $count } keyframe
-   *[other] Clear { $count } keyframes
-}
 # Short: a chip.
 key-green-screen = Green screen
 # Short: a chip.
@@ -755,8 +807,14 @@ adjust-forward-desc = Move closer to or back from the scene.
 
 # Short: under a card on Home.
 sources-local-facts = Folders, microSD and USB
+# In place of the line above on a PC.
+sources-local-facts-pc = Folders and drives
 sources-desc = Browse the headset and your servers. What you watch is kept in Watch history.
+# In place of the line above on a PC.
+sources-desc-pc = Browse your PC and your servers. What you watch is kept in Watch history.
 sources-desc-no-history = Browse the headset and your servers.
+# In place of the line above on a PC.
+sources-desc-no-history-pc = Browse your PC and your servers.
 # Short: a button.
 sources-add = Add source
 sources-heading = On this device and your network
@@ -786,6 +844,60 @@ pin-again = PIN again
 pin-save = Save PIN
 pin-wrong = Wrong PIN
 pin-mismatch = The PINs don't match
+# Short: a tab in Settings.
+settings-profiles = Profiles
+# A title over the profiles, when FramePlayerX starts.
+profiles-who = Who's watching?
+# The first profile, before it is given a name.
+profiles-unnamed = You
+profiles-enter-pin = Enter { $name }'s PIN
+# Short: a button that opens a profile.
+profiles-open = Open
+# A tooltip on the profile's picture in the navigation.
+profiles-switch = Switch profile
+profiles-desc = Each person has their own sources, sign-ins, watch history, downloads and settings. Updates, decoding, the display, sound output, the phone remote and casting belong to this device, the same for everyone.
+# Under the name of the profile being used.
+profiles-open-now = In use
+profiles-has-pin = Locked with a PIN
+# Short: a button.
+profiles-edit = Change
+profiles-edit-title = Change { $name }
+# Short: a button.
+profiles-delete = Delete
+# Short: the button, pressed once.
+profiles-delete-confirm = Delete it?
+profiles-delete-desc = Deletes its sources, watch history, settings and downloads
+profiles-delete-title = Delete { $name }
+# Short: a button and a title.
+profiles-add = Add profile
+profiles-your-name = Your name
+profiles-your-name-desc = Your own profile, with everything set up so far.
+profiles-name = Name
+profiles-colour = Colour
+profiles-picture = Picture
+profiles-picture-desc = One of these, or the picture of your account on a media server.
+# A chip: use the account picture from a media server source.
+profiles-picture-from = From { $name }
+profiles-picture-none = { $name } has no picture for your account
+profiles-picture-failed = Couldn't get your picture from { $name }: { $error }
+profiles-pin-desc = 4 to 8 digits, asked for before this profile opens. It keeps people out but encrypts nothing.
+profiles-pin-remove = Remove the PIN
+profiles-unlock-to-edit = Enter { $name }'s PIN to change this profile.
+profiles-unlock-to-delete = Enter { $name }'s PIN to delete this profile with its sources, watch history, settings and downloads.
+# A heading over the open profile's sources, which the new one can start with.
+profiles-copy = Sources to start with
+profiles-copy-desc = File shares come with their saved password. Plex is added again in the new profile.
+profiles-copy-signs-in = Signs in again, as the new person
+profiles-saved = { $name } saved
+profiles-added = { $name } added
+profiles-deleted = { $name } deleted
+profiles-error-save = Couldn't save the profile: { $error }
+profiles-error-delete = Couldn't delete the profile: { $error }
+# Over "Who's watching?", when the library of the profile picked is damaged.
+profiles-error-open = Couldn't open { $name }: { $error }
+profiles-sign-in = Sign in to { $name } to use it in your profile
+# On the phone remote, while the headset shows "Who's watching?".
+remote-choose-profile = Choose who's watching in the headset.
 # A heading: the kind of source.
 source-type = Type
 source-name = Name
@@ -820,6 +932,8 @@ password-show = Show
 password-hide = Hide
 source-key-file = Key file
 source-key-file-desc = A private key on the headset to sign in with, OpenSSH or PuTTY (.ppk), tried before the password. Keys in ~/.ssh and Downloads are listed below.
+# In place of the line above on a PC.
+source-key-file-desc-pc = A private key on your PC to sign in with, OpenSSH or PuTTY (.ppk), tried before the password. Keys in your .ssh and Downloads folders are listed below.
 source-key-passphrase = Key passphrase
 source-key-passphrase-desc = This key file is password-protected. Enter the passphrase it was saved with, not the account password.
 source-user-name = User name
@@ -839,6 +953,8 @@ source-folders-library = Browse by folder
 source-folders-library-desc = Adds Folders to the server's libraries: everything in them as the folders on the server, a folder at a time.
 # The same on a Jellyfin or Emby server's form. "Dashboard › Libraries › Display" is where Jellyfin has the setting.
 source-folders-library-jellyfin-desc = Adds Folders to the server's libraries: everything in them as the folders on the server, a folder at a time. On Jellyfin, this has no effect if the server's own folder view is on (Dashboard › Libraries › Display), as Folders already shows.
+# Under the Library switch (source-kind-library) on the form of an SMB, SFTP, NFS, WebDAV or HTTP source.
+source-share-library-desc = Shows the videos from all its folders in one place, with thumbnails, filters and sorting; the folders stay too. It reads part of every video to do that, which can take a while.
 # A switch on a folder source's form, with the number beside it and the description below.
 source-play-all-limit = Limit videos from subfolders
 source-play-all-limit-desc = The most videos taken from subfolders, by Play all or by Queue all with Include subfolders. Off, it takes them all, and Cancel stops it.
@@ -851,6 +967,8 @@ quick-connect-desc = Pair without typing your password.
 quick-connect-get-code = Get pairing code
 pin-section-locked-desc = Locked, it is left off Home and its videos are hidden until the PIN is entered.
 pin-section-desc = A PIN keeps it, and its videos, hidden from anyone else using the headset.
+# In place of the line above on a PC.
+pin-section-desc-pc = A PIN keeps it, and its videos, hidden from anyone else using your PC.
 sources-locked = Locked with a PIN
 pin-none = No PIN
 pin-remove = Remove PIN
@@ -876,6 +994,8 @@ source-error-pick-server = Pick a server found on the network
 
 sources-local = On this device
 sources-local-desc = Folders on the headset, its microSD card and USB drives
+# In place of the line above on a PC.
+sources-local-desc-pc = Folders and drives on your PC
 # Short: a kind of source.
 source-kind-local = Local folder
 # Short: a kind of source.
@@ -890,12 +1010,16 @@ source-kind-smb = SMB share
 source-kind-sftp = SFTP server
 source-kind-nfs = NFS share
 sources-library-not-inserted = Library · Not inserted
+# In place of the line above on a PC.
+sources-library-not-inserted-pc = Library · Not connected
 # Short: after a source's address, it is unlocked until the app restarts.
 sources-unlocked = Unlocked
 pin-unlock-title = Unlock { $name }
 pin-lock-title = Lock { $name } with a PIN
 pin-change-title = Change the PIN of { $name }
 source-kind-library-desc = A folder on this device, a microSD card or a USB drive: its videos are found, with thumbnails, filters and sorting, and it gets its own place on Home
+# In place of the line above on a PC.
+source-kind-library-desc-pc = A folder or drive on your PC: its videos are found, with thumbnails, filters and sorting, and it gets its own place on Home
 source-kind-jellyfin-desc = Jellyfin / Emby server URL, e.g. http://192.168.1.10:8096
 source-kind-deovr-desc = The URL of any server's DeoVR feed, e.g. http://192.168.1.10:9999/deovr
 source-kind-heresphere-desc = The URL of any server's HereSphere API, e.g. http://192.168.1.10:9999/heresphere
@@ -925,6 +1049,8 @@ source-name-hint = Optional
 source-edit-title = Edit { $name }
 # $other is another library's name.
 source-library-overlap = This folder is in { $other }, or holds it
+# On the form that adds a library; Library is the switch named source-kind-library.
+source-library-network = For videos on your network, pick SMB, SFTP, NFS, WebDAV or HTTP instead and turn on Library there.
 quick-connect-authorized-desc = Authorized with server.
 # Keep Quick Connect: it is Jellyfin's name for it.
 quick-connect-authorized = Quick Connect authorized
@@ -1054,6 +1180,8 @@ sort-last-watched = Last watched
 sort-largest-first = Largest first
 # A tooltip on the button that turns the order round.
 sort-smallest-first = Smallest first
+# A tooltip on the A–Z button over a long list, which shows and hides a line of letters.
+letters-tip = Skip to a letter
 jf-asking = Asking the server…
 filter-genres = Genres
 filter-find-genre = Find a genre
@@ -1151,6 +1279,8 @@ library-resume = Resume
 library-details = Details
 library-nothing-watched = Nothing watched yet
 library-home-empty-desc = Pick a source below: the videos on this headset, its microSD card and USB drives, your Jellyfin, DLNA, SMB and WebDAV servers, or any DeoVR feed or HereSphere API. What you watch shows up here.
+# In place of the line above on a PC.
+library-home-empty-desc-pc = Pick a source below: the videos on your PC, your Jellyfin, DLNA, SMB and WebDAV servers, or any DeoVR feed or HereSphere API. What you watch shows up here.
 # A search field's hint.
 library-search = Search titles, tags, folders
 # Short: the button asks again before clearing the history.
@@ -1173,6 +1303,8 @@ library-history-empty-desc = Videos you play from any source show up here, with 
 history-keep = Keep watch history
 history-keep-desc = What you play is kept in Watch history and Continue watching on Home, with where you left off. Off, videos resume only where their server keeps your place.
 history-off-warning = Turning this off deletes your whole watch history from this headset, with where you left each video. Videos will then resume only where their server keeps your place.
+# In place of the line above on a PC.
+history-off-warning-pc = Turning this off deletes your whole watch history from your PC, with where you left each video. Videos will then resume only where their server keeps your place.
 history-off-confirm = Turn off and delete
 # A setting: the media server whose rows open Home.
 home-server = Server on Home
@@ -1242,6 +1374,12 @@ action-short-previous-chapter = Prev. chapter
 action-short-subtitles = Subtitles
 # Very short: a label beside the controller picture.
 action-short-next-audio = Next audio
+# Very short: a label beside the controller picture. The panel of audio and subtitle tracks.
+action-short-tracks-panel = Audio/subtitles
+# Very short: a label beside the controller picture. Slower playback.
+action-short-speed-down = Slower
+# Very short: a label beside the controller picture. Faster playback.
+action-short-speed-up = Faster
 # Very short: one minute back.
 toast-minus-minute = −1 min
 # Very short: one minute ahead.
@@ -1255,6 +1393,8 @@ action-short-adjust = Adjust
 action-short-next-preset = Next preset
 # Very short: a label beside the controller picture.
 action-short-room = Room
+# Very short: a label beside the controller picture. Screen follows you.
+action-short-follow = Follow
 # What a thumbstick direction does.
 action-seek = Seek
 action-frames = Frame by frame
@@ -1386,13 +1526,27 @@ local-folders = Folders
 local-scanning = Looking for videos
 local-scanning-desc = They appear here as they are found.
 local-not-inserted-title = Not inserted
+# In place of the line above on a PC.
+local-not-inserted-title-pc = Not connected
 local-not-inserted-desc = Insert the card or drive to see its videos.
+# In place of the line above on a PC.
+local-not-inserted-desc-pc = Connect the drive to see its videos.
 local-empty = No videos here yet
 local-empty-usb-desc = Copy some into this folder from a USB drive.
+# In place of the line above on a PC.
+local-empty-usb-desc-pc = Copy some into this folder.
+# Under local-empty, for a server's folders.
+local-empty-share-desc = None were found in its folders.
 local-no-drives = None inserted
+# In place of the line above on a PC.
+local-no-drives-pc = None connected
 source-not-available = That source is not available
 source-not-inserted = The microSD card or USB drive this is on is not inserted.
+# In place of the line above on a PC.
+source-not-inserted-pc = The drive this is on is not connected.
 source-no-drives = No microSD card or USB drive is inserted.
+# In place of the line above on a PC.
+source-no-drives-pc = No other drive is connected.
 source-not-feed = Not a DeoVR feed or HereSphere API
 source-not-scene-feed = not a scene feed
 # Short: a button.
@@ -1460,14 +1614,16 @@ controller-same-as-press = Same as press
 scan-starting = Scanning…
 crash-sent = Crash report sent. Thank you!
 quick-connect-authorized-toast = Quick Connect authorized!
-# Shown with a count: Preparing thumbnails 3/40.
-worker-thumbnails = Preparing thumbnails
-# Shown with a count: Reading videos 3/40.
-worker-reading = Reading videos
+# A message that goes away by itself. The count is always 2 or more.
+toast-thumbnails = Preparing thumbnails for { $count } videos
+# The same, with thumbnails turned off: only their length and format are read.
+toast-reading-videos = Reading { $count } videos
 # The whole page when an older copy of the app is started after a newer one
 # changed the library. The update settings are under it.
 outdated-title = Update FramePlayerX to use your library
 outdated-desc = A newer version was used on this headset, and this one can't open the library it saved. Nothing is lost: update here, or start the newer copy instead.
+# In place of the line above on a PC.
+outdated-desc-pc = A newer version was used on this PC, and this one can't open the library it saved. Nothing is lost: update here, or start the newer copy instead.
 crash-title = FramePlayerX stopped unexpectedly
 crash-desc = It crashed the last time it ran. A crash report tells its developers what went wrong so that they can fix it. Sending one is up to you: nothing is sent unless you choose Send report.
 crash-sending = Sending…
@@ -1494,10 +1650,14 @@ whats-new-close = Got it
 # The page Send diagnostics opens, in Settings › About.
 diagnostics-title = Send diagnostics
 diagnostics-desc = Diagnostics show FramePlayerX's developers what the headset was doing, so that they can find what went wrong. Nothing is sent unless you choose Send.
+# In place of the line above on a PC.
+diagnostics-desc-pc = Diagnostics show FramePlayerX's developers what your PC was doing, so that they can find what went wrong. Nothing is sent unless you choose Send.
 diagnostics-what = What went wrong?
 diagnostics-what-hint = For example: the picture stutters a few minutes into a video
 diagnostics-contains-words = What you write above.
 diagnostics-contains-versions = The versions of FramePlayerX and of the headset's system software, and what About lists under This headset.
+# In place of the line above on a PC.
+diagnostics-contains-versions-pc = The versions of FramePlayerX and of your PC's system, and what About lists under This PC.
 diagnostics-contains-video = For the video that is open: its format, size, frame rate and decoder, and how many frames were dropped.
 diagnostics-contains-settings = Your settings, and which kinds of sources you have.
 diagnostics-contains-logs = FramePlayerX's log of this session and the end of the one before: what it was doing, and the errors it met.
@@ -1528,7 +1688,11 @@ queue-save-as-playlist = Save as playlist
 
 # $card is the microSD card or USB drive's name.
 local-not-inserted = { $card } is not inserted
+# In place of the line above on a PC.
+local-not-inserted-pc = { $card } is not connected
 scan-insert-card = Insert { $card } to scan { $name }
+# In place of the line above on a PC.
+scan-insert-card-pc = Connect { $card } to scan { $name }
 scan-busy = { $name } is being scanned
 source-added = Added { $name }
 source-saved = Saved { $name }
@@ -1563,6 +1727,8 @@ open-timeout = { $title }: the server sent no video in { $seconds } seconds
 crash-contains = What a report contains
 crash-goes = Where it goes
 crash-contains-versions = The versions of FramePlayerX and of the headset's system software.
+# In place of the line above on a PC.
+crash-contains-versions-pc = The versions of FramePlayerX and of your PC's system.
 crash-contains-log = What went wrong, and FramePlayerX's log of that session: what it was doing, such as the formats and decoders it used and the errors it met.
 crash-contains-not = Not the names of your videos or files, your folders, your servers' addresses or any password: the report has placeholders such as <video 1> in their place.
 crash-goes-developers = Only to FramePlayerX's developers, as a private issue on GitHub that only they can read.
@@ -1604,14 +1770,23 @@ queue-loop = Loop
 ## Libraries, the performance overlay, decoders, About
 
 library-error-no-folder = There is no such folder
+library-error-full-path = Enter the folder's full path
 library-error-choose-folder = Choose a folder on the headset or on a card
+# In place of the line above on a PC.
+library-error-choose-folder-pc = Choose a folder on your PC
 library-error-no-id = This drive has no ID to tell it apart from other cards
+# In place of the line above on a PC.
+library-error-no-id-pc = This drive has no ID to tell it apart from other drives
 library-error-name = The folder's name can't be read
 
 ## Libraries, the performance overlay, decoders, About: more
 
 location-card-out = On a card that is not inserted
+# In place of the line above on a PC.
+location-card-out-pc = On a drive that is not connected
 location-on-card-out = { $path }, on a card that is not inserted
+# In place of the line above on a PC.
+location-on-card-out-pc = { $path }, on a drive that is not connected
 # The performance overlay: keep Hz, fps, CPU, GPU and GB. Short: these sit in one row.
 perf-display = Display
 # Frames drawn per second, of the display's rate.
@@ -1691,13 +1866,29 @@ notice-pill-transcoding = Transcoding
 notice-pill-not-saved = Not saved
 notice-pill-damaged = Damaged video
 player-error-pill = Playback error
+# The two are the pill's hint: a playing video that ended early.
+player-stopped-reading = The video stopped: { $error }
+player-stopped-jump = Couldn't go to { $time }: { $error }
 decoder-notice-refused = The hardware decoder can't play this { $stream } ({ $size }), so it stutters in software
 open-not-inserted = This video is on a microSD card or USB drive that is not inserted.
+# In place of the line above on a PC.
+open-not-inserted-pc = This video is on a drive that is not connected.
 error-too-large = larger than { $mb } MB
 # The headset's own folders, as a source's name.
 sources-this-device = This device
+# Beside "This device" under On this device: the drives put in.
+sources-removable = microSD and USB drives
+# In place of the line above on a PC.
+sources-removable-pc = Drives
 remote-error-deovr = DeoVR remote API: { $error }
 remote-error-web = web remote: { $error }
+remote-error-cast = casting: { $error }
+# Asked over the video or library, above the video's title.
+cast-ask = A new device ({ $address }) wants to play
+cast-ask-allow = Allow
+cast-ask-refuse = Don't allow
+# While a cast video opens slowly.
+cast-waiting = Waiting for the casting app to send { $title }
 # A video format: a fisheye lens and its field of view.
 format-short-fisheye = Fisheye { $fov }°
 error-save-settings = Settings couldn't be saved: { $error }
@@ -1717,14 +1908,21 @@ about-controllers = Controllers
 error-io = I/O error: { $error }
 error-http-status = HTTP { $status } from { $url }
 error-http = request to { $url } failed: { $error }
+error-unreachable = no answer from { $server }. That device may be off or on another network, or a firewall is in the way.
+error-silent = { $server } was reached, but sent no video in { $seconds } seconds. Another video or app may work.
 error-auth = authentication failed for { $server }
 # It isn't tried again, as servers lock an account after a few wrong passwords.
 error-sign-in-refused = { $server } refused the sign-in. FramePlayerX won't try it again by itself, as that could lock the account: correct it under Sources, or open the source to try once more.
 error-signed-out = { $server } has signed this headset out: edit the source under Sources and sign in again
+# In place of the line above on a PC.
+error-signed-out-pc = { $server } has signed this PC out: edit the source under Sources and sign in again
 error-not-found = not found: { $what }
 error-not-inserted = the microSD card or USB drive it is on is not inserted
+# In place of the line above on a PC.
+error-not-inserted-pc = the drive it is on is not connected
 error-invalid-location = invalid location { $location }: { $reason }
 error-parse = cannot parse { $what }: { $error }
+error-protected = the video is copy-protected and only plays in its own app or website
 error-unsupported = not supported: { $what }
 error-smb = SMB error: { $error }
 error-smb-unavailable = SMB unavailable: { $error }
@@ -1745,6 +1943,17 @@ error-hardware-busy = hardware decoder busy: { $error }
 error-hardware-too-big = too big for the hardware decoder: { $error }
 error-audio = audio output: { $error }
 error-interrupted = interrupted
+# After the name of what failed, as the others here.
+error-library = library error: { $error }
+error-library-gone = it is no longer in the library
+error-update = the update can't be installed: { $error }
+error-update-no-build = version { $version } has no build for this device
+# After the haptic device's name.
+error-haptics-connection = the connection failed: { $error }
+error-haptics-not-connected = not connected: { $what }
+error-haptics-config = check its settings: { $error }
+# $address is the headset's or PC's own address and port.
+error-remote-port = { $address } can't be used: { $error }
 open-no-source = no source can open this location
 
 ## Video formats, as the format panels name them
@@ -1835,6 +2044,12 @@ plex-link-desc = Get a code, then enter it at plex.tv/link on your phone or comp
 plex-link-waiting = On your phone or computer, visit this address and enter the code:
 plex-link-expired = This code has expired. Get another code and try again.
 plex-server-select = Choose a server
+# A heading and a row: which member of the Plex account's Plex Home the source signs in as.
+plex-home-user = Plex Home user
+plex-home-user-desc = The source signs in as this person: their servers, watch history and limits.
+plex-home-pin = { $name }'s Plex PIN
+# Short: a button.
+plex-home-switch = Switch
 plex-server-owned = Your server
 plex-server-shared = Shared with you
 plex-no-servers = No accessible servers were found.
@@ -1915,6 +2130,8 @@ download-ended-early = the server stopped sending it before the end
 download = Download
 # A tooltip on Download.
 download-tip = Keep it on the headset or a card, to watch with no connection
+# In place of the line above on a PC.
+download-tip-pc = Keep it on your PC, to watch with no connection
 # Short: a button, greyed out while the server is asked whether it may be downloaded.
 download-starting = Starting…
 # Short: a button and a line under a download: $percent is how much has come, 0 to 100.
@@ -1959,6 +2176,8 @@ toast-download-failed = Couldn't download { $title }: { $error }
 downloads = Downloads
 # Under Downloads in Sources, until something is downloaded.
 downloads-desc = Videos from your sources kept on the headset or a card, to watch with no connection
+# In place of the line above on a PC.
+downloads-desc-pc = Videos from your sources kept on your PC, to watch with no connection
 downloads-none = No downloads
 downloads-count = { $count ->
     [one] { $count } download
@@ -1971,18 +2190,26 @@ downloads-unfinished = { $count ->
 }
 # Under the Downloads title: where new downloads go (Settings › General › Download to).
 downloads-to-headset = New downloads go to the headset
+# In place of the line above on a PC.
+downloads-to-headset-pc = New downloads go to this PC
 # Under the Downloads title: $card is the microSD card's or USB drive's name.
 downloads-to-card = New downloads go to { $card }
 # After where new downloads go: $size is how much room is left there.
 downloads-free = { $size } free
 # After where new downloads go, starting in lower case: the card chosen is out.
 downloads-card-missing = the card isn't inserted
+# In place of the line above on a PC.
+downloads-card-missing-pc = the drive isn't connected
 # Under a download: where it is kept.
 downloads-on-headset = On the headset
+# In place of the line above on a PC.
+downloads-on-headset-pc = On this PC
 # Under a download: $card is the microSD card's or USB drive's name.
 downloads-on-card = On { $card }
 # Under a download kept on a card that is out.
 downloads-card-out = On a card that isn't inserted
+# In place of the line above on a PC.
+downloads-card-out-pc = On a drive that isn't connected
 # Short: a button that opens a source's downloads.
 downloads-open = Open
 downloads-no-sources = No network sources
@@ -1994,20 +2221,33 @@ settings-download-to = Download to
 settings-download-to-desc = Where new downloads go. Those already downloaded stay where they are.
 # Short: a chip under Download to. $size is how much room is left.
 settings-download-headset = Headset · { $size } free
+# In place of the line above on a PC.
+settings-download-headset-pc = This PC · { $size } free
 # Short: a chip under Download to: $card is the card's name, $size how much room is left.
 settings-download-card = { $card } · { $size } free
 # Short: a chip under Download to: the card chosen before, now out.
 settings-download-card-out = { $card } · not inserted
-## Settings › Bluetooth and USB
+# In place of the line above on a PC.
+settings-download-card-out-pc = { $card } · not connected
+## Settings › Input devices
 
-# Short: a settings tab for keyboards, mice, trackpads and media remotes plugged in by USB or paired over Bluetooth.
-settings-bluetooth-usb = Bluetooth and USB
-# Heading over the connected keyboards, mice and remotes.
+# Short: a settings tab for keyboards, mice, trackpads, media remotes, gamepads and the VR controllers of other headsets.
+settings-input-devices = Input devices
+# Heading over the connected keyboards, mice, remotes and gamepads.
 settings-km-devices = Devices
 settings-km-connected = Connected · { $devices }
 settings-km-none = None connected · Pair one in Steam Settings › Bluetooth, or plug it in by USB
 # The devices are connected, but the system doesn't let FramePlayerX read them.
 settings-km-permission = Connected · { $devices }, but FramePlayerX isn't allowed to read them
+# Heading over the switch for pointing with the head.
+settings-km-keys = Keyboard and gamepad
+# A switch: the head moves the dot, as with hands-free navigation, but holding
+# it still presses nothing.
+settings-km-head = Point with your head
+# "Click" is what the shortcut is called (action-click).
+settings-km-head-desc = The dot follows your head, and a key or gamepad button set to Click presses what it is on. The screen and menus stay where they are.
+# In place of the line above while the switch can't be used.
+settings-km-head-hands-free = Hands-free navigation is on, and already points with your head.
 # Heading over the mouse and trackpad settings.
 settings-km-mouse = Mouse and trackpad
 settings-km-pointer-speed = Pointer speed
@@ -2023,14 +2263,42 @@ settings-km-alt-drag = Hold Alt + left drag
 settings-km-alt-drag-desc = Move a panel, or swing a flat screen round you
 # Heading over the view and panel shortcuts.
 settings-km-view-panels = View and panels
-# Short: a button to add a key or mouse button for an action.
-settings-km-bind = Add key
-# Shown on a shortcut row while waiting for a key or mouse button.
-settings-km-press-input = Press a key or mouse button…
-# Shown when an action has no keys or mouse buttons assigned.
+# Shown on a shortcut row while waiting for a key or a button of a mouse, gamepad or VR controller.
+settings-km-press-any = Press a key or button…
+# Shown when an action has no keys or buttons assigned.
 settings-km-unbound = None
 # Toast when assigning $input removes it from $action.
 toast-km-rebound = Moved { $input } from { $action }
+
+# Short: the buttons of a PlayStation gamepad, by the shape on them.
+pad-cross = Cross
+pad-circle = Circle
+pad-square = Square
+pad-triangle = Triangle
+# Short: a gamepad's sticks; an arrow after it says which way one is pushed.
+pad-left-stick = Left stick
+pad-right-stick = Right stick
+# Short: a VR controller's A or B button, where both controllers have one ($button).
+hand-left-button = Left { $button }
+hand-right-button = Right { $button }
+# Short: the menu button of a Vive controller.
+hand-left-menu = Left menu
+hand-right-menu = Right menu
+# Short: pressing a VR controller's thumbstick in.
+hand-left-stick-press = Left stick press
+hand-right-stick-press = Right stick press
+# Short: a Vive controller's touchpad; an arrow after it says which edge is pressed.
+hand-left-pad = Left pad
+hand-right-pad = Right pad
+# Short: pressing the middle of a Vive controller's touchpad.
+hand-left-pad-press = Left pad press
+hand-right-pad-press = Right pad press
+# Short: a VR controller's button pressed with its grip held.
+hand-grip = Grip + { $button }
+# In the list of what is connected: $name is Touch, Index or Vive.
+hand-controllers = { $name } controllers
+# Short: a button of a gamepad FramePlayerX has no name for, by its number.
+pad-button = Button { $number }
 # Toast when changing playback speed ($speed is 0.5, 1, 1.25…).
 toast-speed = Speed { $speed }×
 
@@ -2084,3 +2352,26 @@ key-mute = Media Mute
 key-browser-back = Browser Back
 key-browser-forward = Browser Fwd
 key-browser-home = Browser Home
+
+## The app's window on a PC
+
+# The big line in the window on the PC's screen, and the line under it.
+window-starting = Starting SteamVR…
+window-starting-desc = Put on your headset once it's ready.
+window-waiting = Waiting for your headset
+# Steam Link is an app of Steam's, on the headset.
+window-waiting-desc = Connect it by cable or Steam Link, and FramePlayerX opens in it.
+window-running = FramePlayerX is in your headset
+window-running-desc = While this window is in front, your keyboard and mouse control the player. Press Alt+Tab to use them elsewhere, or take the headset off. Close this window to quit.
+# A message box on the PC's screen, with what went wrong under it.
+window-failed = FramePlayerX had to close.
+window-no-steamvr = Check that SteamVR is installed, that it starts, and that it is the current OpenXR runtime in its settings.
+# Shown in that window first on a PC with several graphics chips (a
+# processor's own, a graphics card), over a list of their names.
+window-chip = Graphics chip
+window-chip-desc = SteamVR and FramePlayerX run on the one you pick.
+# The button under the list.
+window-start = Start
+# Listed under Devices on a PC (settings-km-connected).
+window-devices = Keyboard and mouse, while FramePlayerX's window is in front on your PC
+window-gamepad = Xbox gamepad

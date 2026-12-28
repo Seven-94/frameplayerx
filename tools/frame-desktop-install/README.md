@@ -43,6 +43,11 @@ The entry, app id, `VR` tag and artwork names match
 `crates/frameplayerx-install/src/shortcut.rs`, so the two installers update
 each other's entry.
 
+On a Linux PC (`x86_64`) the same script installs the PC version, from the
+`-linux.zip`. Steps 1, 2 and 5 are the same, but the folder is
+`~/.local/opt/frameplayerx`, and instead of the Steam library it adds an entry to
+the app menu, `~/.local/share/applications/frameplayerx.desktop`.
+
 From a terminal:
 
 ```sh

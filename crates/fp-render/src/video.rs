@@ -168,6 +168,7 @@ impl VideoPlanes {
                 || s.desc.height != frame.height
                 || s.desc.layout != frame.layout
                 || (storage && !s.storage)
+                || s.staging.is_none()
         });
         if needs_new {
             if let Some(old) = slot.take() {
@@ -482,6 +483,63 @@ impl VideoPlanes {
             q10c: None,
             q10c_right: None,
             storage: true,
+        });
+        Ok(true)
+    }
+
+    /// Makes sure the set has planes for the shared frame `frame` to be
+    /// copied into on the GPU, which compute shaders can write if `storage`.
+    /// True when they were recreated (descriptor sets must be rewritten).
+    #[cfg(target_arch = "x86_64")]
+    pub(crate) fn copied_outputs(
+        slot: &mut Option<VideoPlanes>,
+        gpu: &Gpu,
+        frame: &VideoFrame,
+        storage: bool,
+        garbage: &mut Vec<Image>,
+    ) -> Result<bool> {
+        let fits = slot.as_ref().is_some_and(|s| {
+            s.staging.is_none()
+                && s.desc.layout == frame.layout
+                && (s.desc.width, s.desc.height) == (frame.width, frame.height)
+                && (s.storage || !storage)
+        });
+        if fits {
+            return Ok(false);
+        }
+        if let Some(old) = slot.take() {
+            old.release(gpu, garbage);
+        }
+        let mut usage = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST;
+        if storage {
+            usage |= vk::ImageUsageFlags::STORAGE;
+        }
+        let formats = plane_formats(frame.layout)
+            .ok_or_else(|| Error::Unsupported(format!("copies of {:?} frames", frame.layout)))?;
+        let mut images = Vec::new();
+        for (format, step) in formats.into_iter().zip([1, 2, 2]) {
+            let (w, h) = (frame.width.div_ceil(step), frame.height.div_ceil(step));
+            match Image::new(gpu, w, h, &[format], usage, 1, "video plane") {
+                Ok(i) => images.push(i),
+                Err(e) => {
+                    garbage.append(&mut images);
+                    return Err(e);
+                }
+            }
+        }
+        *slot = Some(VideoPlanes {
+            images,
+            desc: FrameDesc {
+                width: frame.width,
+                height: frame.height,
+                layout: frame.layout,
+                color: frame.color,
+            },
+            key: None,
+            staging: None,
+            q10c: None,
+            q10c_right: None,
+            storage,
         });
         Ok(true)
     }

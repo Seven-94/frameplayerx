@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "When thumbnails are made for new videos, a short message says so, instead of text that covered the Settings tab.",
+  "de": "Wenn Vorschaubilder für neue Videos erstellt werden, sagt das eine kurze Meldung, statt eines Textes, der den Tab „Einstellungen“ verdeckte.",
+  "es": "Cuando se crean miniaturas para vídeos nuevos, lo indica un mensaje breve, en lugar de un texto que tapaba la pestaña Ajustes.",
+  "fr": "Quand des miniatures sont créées pour de nouvelles vidéos, un court message l’indique, au lieu d’un texte qui recouvrait l’onglet Paramètres.",
+  "pl": "Gdy dla nowych filmów powstają miniatury, informuje o tym krótki komunikat zamiast tekstu, który zasłaniał kartę Ustawienia.",
+  "ja": "新しい映像のサムネイルを作成するときは、短いメッセージでお知らせします。「設定」タブに重なっていた文字はなくなりました。",
+  "zh-CN": "为新视频生成缩略图时，会显示一条简短的提示，不再有文字遮挡“设置”标签。",
+  "zh-TW": "為新影片製作縮圖時，會顯示一則簡短的訊息，不再有文字遮住「設定」分頁。"
+}

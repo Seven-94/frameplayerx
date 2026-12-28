@@ -11,5 +11,14 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+quick-xml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_NetworkManagement_WNet",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_WindowsProgramming",
+] }

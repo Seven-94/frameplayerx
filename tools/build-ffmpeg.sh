@@ -7,11 +7,19 @@
 # subtitles, with FreeType and HarfBuzz built into it and FriBidi (LGPL)
 # as its own library; fonts come from the app, so no fontconfig.
 #
-# Usage: tools/build-ffmpeg.sh [aarch64|x86_64]...   (default: both)
+# Usage: tools/build-ffmpeg.sh [aarch64|x86_64|x86_64-windows]...
+#        (default: aarch64 and x86_64)
 # Output: third_party/ffmpeg/<arch>/{include,lib}
 #
-# aarch64 is cross-compiled with zig against glibc 2.28, like the app.
-# x86_64 is built with the host compiler for development and tests only.
+# aarch64 is the Frame's and x86_64 the PC version's for Linux, which the
+# tests run with too. Both are compiled with zig against glibc 2.28, like
+# the app; the PC's has Vulkan's hardware decoders as well.
+# x86_64-windows is the PC version's for Windows, cross-compiled with
+# MinGW-w64: the DLLs, and import libraries for MSVC's linker, with Vulkan's
+# and Direct3D 11's hardware decoders in place of V4L2's.
+#
+# FP_BUILD_DIR moves the work off a slow drive (third_party/build
+# otherwise), and JOBS limits how many compilers run at once.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 FFMPEG_VER=7.1.1
@@ -21,7 +29,10 @@ FREETYPE_VER=2.15.0
 FRIBIDI_VER=1.0.18
 HARFBUZZ_VER=15.2.0
 LIBASS_VER=0.17.5
+VULKAN_VER=1.4.304
 src="$root/third_party/src"
+build="${FP_BUILD_DIR:-$root/third_party/build}"
+jobs="${JOBS:-$(nproc)}"
 mkdir -p "$src"
 
 # The upstream release tarballs (ffmpeg.org, VideoLAN), which Ubuntu's
@@ -36,6 +47,7 @@ FREETYPE_SHA256=93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5
 FRIBIDI_SHA256=1de5e8073d035388b71d0b2d452b1da1f8caeea8a7702997b401fe1b6250727f
 HARFBUZZ_SHA256=e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb
 LIBASS_SHA256=2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc
+VULKAN_SHA256=5e1a06b3f27e7581b55d1dea176fd97ee0a2f299406db2f437c1d2f297ceba5b
 
 fetch() { # url dest sha256 [url...]: the first that downloads and matches
   local dest=$2 sum=$3 url
@@ -67,7 +79,7 @@ fetch "https://github.com/libass/libass/releases/download/$LIBASS_VER/libass-$LI
 # zig from PATH, else the pip package (tools/requirements.txt).
 if command -v zig >/dev/null; then zig="$(command -v zig)"; else zig="python3 -m ziglang"; fi
 
-zig_wrappers() { # dir
+zig_wrappers() { # dir arch
   mkdir -p "$1"
   # zig rejects a glibc-versioned target for preprocess-only runs (-E), used
   # by meson to read compiler defines and by FFmpeg's configure for header
@@ -77,8 +89,8 @@ zig_wrappers() { # dir
   for tool in cc c++; do
     cat > "$1/${tool/c++/cxx}" <<WRAP
 #!/bin/sh
-target=aarch64-linux-gnu.2.28
-for a in "\$@"; do [ "\$a" = -E ] && target=aarch64-linux-gnu; done
+target=$2-linux-gnu.2.28
+for a in "\$@"; do [ "\$a" = -E ] && target=$2-linux-gnu; done
 exec $zig $tool -target "\$target" "\$@"
 WRAP
   done
@@ -89,8 +101,26 @@ WRAP
   "$1/cc" --version >/dev/null || { echo "zig does not work: install it or the tools in tools/requirements.txt" >&2; exit 1; }
 }
 
+# Puts the DLLs in lib/, each with an import library MSVC's linker takes.
+import_libraries() { # out work
+  local out="$1" work="$2" dll name
+  mv "$out"/bin/*.dll "$out/lib/"
+  rm -rf "${out:?}/bin" "$out"/lib/*.a "$out"/lib/*.lib
+  for dll in "$out"/lib/*.dll; do
+    name="$(basename "$dll" .dll)"
+    { echo "LIBRARY $name.dll"; echo EXPORTS
+      x86_64-w64-mingw32-objdump -p "$dll" |
+        awk '/^\[Ordinal\/Name Pointer\] Table/ {t=1; next} t && /\[ *[0-9]+\]/ {print "  " $NF} t && !NF {t=0}'
+    } > "$work/$name.def"
+    [ "$(wc -l < "$work/$name.def")" -gt 2 ] || { echo "$name.dll exports nothing" >&2; exit 1; }
+    # avcodec-61 is linked as avcodec, libass-9 as ass.
+    name="${name%-*}"
+    $zig dlltool -m i386:x86-64 -d "$work/$(basename "$dll" .dll).def" -l "$out/lib/${name#lib}.lib"
+  done
+}
+
 build_arch() {
-  local arch="$1" out="$root/third_party/ffmpeg/$1" work="$root/third_party/build/$1"
+  local arch="$1" out="$root/third_party/ffmpeg/$1" work="$build/$1"
   rm -rf "$work"; mkdir -p "$work" "$out"
   tar -xf "$src/dav1d-$DAV1D_VER.tar.xz" -C "$work"
   tar -xf "$src/ffmpeg-$FFMPEG_VER.tar.xz" -C "$work"
@@ -104,8 +134,28 @@ build_arch() {
   local zlib_dir; zlib_dir="$(ls -d "$work"/zlib-*/)"
 
   local cc=cc ar=ar ranlib=ranlib cross_args=() meson_cross=()
-  if [ "$arch" = aarch64 ]; then
-    zig_wrappers "$work/zig"
+  local windows=; [ "$arch" = x86_64-windows ] && windows=1
+  # The PC version decodes with Vulkan.
+  local vulkan=()
+  if [ "$arch" != aarch64 ]; then
+    fetch "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v$VULKAN_VER.tar.gz" "$src/vulkan-headers-$VULKAN_VER.tar.gz" "$VULKAN_SHA256"
+    tar -xf "$src/vulkan-headers-$VULKAN_VER.tar.gz" -C "$work"
+    patch -s -p1 -d "$ff_dir" <"$root/tools/ffmpeg-vulkan.patch"
+    # shellcheck disable=SC2054 # the commas are FFmpeg's
+    vulkan=(--enable-vulkan "--extra-cflags=-I$work/Vulkan-Headers-$VULKAN_VER/include"
+            --enable-hwaccel=h264_vulkan,hevc_vulkan,av1_vulkan)
+  fi
+  # What only one system has: its hardware decoders, and how its libraries
+  # find each other.
+  # shellcheck disable=SC2016 # $ORIGIN is literal: FriBidi is found beside it
+  local ass_link='-Wl,-rpath,$ORIGIN'
+  # shellcheck disable=SC2054 # the commas are FFmpeg's
+  local system_args=(
+    --enable-v4l2-m2m
+    --enable-decoder=h264_v4l2m2m,hevc_v4l2m2m,vp8_v4l2m2m,vp9_v4l2m2m,mpeg4_v4l2m2m
+    --extra-ldflags="-Wl,-rpath,\\\$\$ORIGIN")
+  if [ -z "$windows" ]; then
+    zig_wrappers "$work/zig" "$arch"
     cc="$work/zig/cc"; ar="$work/zig/ar"; ranlib="$work/zig/ranlib"
     cat > "$work/cross.ini" <<INI
 [binaries]
@@ -116,30 +166,59 @@ strip = 'true'
 pkg-config = 'pkg-config'
 [host_machine]
 system = 'linux'
-cpu_family = 'aarch64'
-cpu = 'aarch64'
+cpu_family = '$arch'
+cpu = '$arch'
 endian = 'little'
 INI
     meson_cross=(--cross-file "$work/cross.ini")
-    cross_args=(--enable-cross-compile --arch=aarch64 --target-os=linux
+    cross_args=(--enable-cross-compile --arch="$arch" --target-os=linux
                 --cc="$cc" --cxx="$work/zig/cxx" --ar="$ar" --ranlib="$ranlib"
                 --nm="$work/zig/nm" --strip=true --host-cc=cc)
+  else
+    local mingw=x86_64-w64-mingw32
+    command -v "$mingw-gcc" >/dev/null || { echo "$mingw-gcc not found: install mingw-w64" >&2; exit 1; }
+    cc="$mingw-gcc"; ar="$mingw-ar"; ranlib="$mingw-ranlib"
+    cat > "$work/cross.ini" <<INI
+[binaries]
+c = '$mingw-gcc'
+cpp = '$mingw-g++'
+ar = '$mingw-ar'
+strip = '$mingw-strip'
+windres = '$mingw-windres'
+pkg-config = 'pkg-config'
+[host_machine]
+system = 'windows'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'
+INI
+    meson_cross=(--cross-file "$work/cross.ini")
+    cross_args=(--enable-cross-compile --arch=x86_64 --target-os=mingw32
+                --cross-prefix="$mingw-" --host-cc=cc)
+    ass_link='-static-libgcc'
+    # The code the d3d11va2 ones share is only built with the older ones.
+    # shellcheck disable=SC2054 # the commas are FFmpeg's
+    system_args=(
+      --enable-d3d11va
+      --enable-hwaccel=h264_d3d11va,hevc_d3d11va,av1_d3d11va,vp9_d3d11va,mpeg2_d3d11va,vc1_d3d11va
+      --enable-hwaccel=h264_d3d11va2,hevc_d3d11va2,av1_d3d11va2,vp9_d3d11va2,mpeg2_d3d11va2,vc1_d3d11va2
+      --extra-ldflags=-static-libgcc)
   fi
 
   echo "== dav1d ($arch)"
   local x86asm=()
-  [ "$arch" = x86_64 ] && ! command -v nasm >/dev/null && x86asm=(-Denable_asm=false)
+  [ "$arch" != aarch64 ] && ! command -v nasm >/dev/null && x86asm=(-Denable_asm=false)
   meson setup "$work/dav1d-build" "$dav1d_dir" "${meson_cross[@]}" \
     --prefix="$work/dav1d-prefix" --libdir=lib --buildtype=release \
     --default-library=static -Db_staticpic=true \
     -Denable_tools=false -Denable_tests=false -Denable_examples=false "${x86asm[@]}" \
     >"$work/dav1d-setup.log" 2>&1 || { tail -40 "$work/dav1d-setup.log"; tail -40 "$work/dav1d-build/meson-logs/meson-log.txt" 2>/dev/null; exit 1; }
-  ninja -C "$work/dav1d-build" install >"$work/dav1d-build.log" 2>&1 || { tail -40 "$work/dav1d-build.log"; exit 1; }
+  ninja -j"$jobs" -C "$work/dav1d-build" install >"$work/dav1d-build.log" 2>&1 || { tail -40 "$work/dav1d-build.log"; exit 1; }
 
   echo "== zlib ($arch)"
   (cd "$zlib_dir" && CC="$cc" AR="$ar" RANLIB="$ranlib" CFLAGS="-O2 -fPIC" \
     ./configure --static --prefix="$work/zlib-prefix" >"$work/zlib-configure.log" 2>&1 &&
-    make -j"$(nproc)" install >"$work/zlib-build.log" 2>&1) ||
+    make -j"$jobs" install >"$work/zlib-build.log" 2>&1) ||
     { tail -40 "$work/zlib-configure.log" "$work/zlib-build.log"; exit 1; }
 
   echo "== libass ($arch)"
@@ -154,7 +233,7 @@ INI
       --default-library="$kind" -Db_staticpic=true \
       --pkg-config-path="$ass/lib/pkgconfig" --wrap-mode=nofallback "$@" \
       >"$work/$name-setup.log" 2>&1 || { tail -40 "$work/$name-setup.log"; tail -40 "$work/$name-build/meson-logs/meson-log.txt" 2>/dev/null; exit 1; }
-    ninja -C "$work/$name-build" install >"$work/$name-build.log" 2>&1 || { tail -40 "$work/$name-build.log"; exit 1; }
+    ninja -j"$jobs" -C "$work/$name-build" install >"$work/$name-build.log" 2>&1 || { tail -40 "$work/$name-build.log"; exit 1; }
   }
   meson_lib freetype static -Dc_args=-g0 -Dbrotli=disabled -Dbzip2=disabled \
     -Dharfbuzz=disabled -Dpng=disabled -Dzlib=disabled -Dtests=disabled
@@ -166,14 +245,17 @@ INI
     -Dsubset=disabled -Dtests=disabled -Dintrospection=disabled -Ddocs=disabled \
     -Dutilities=disabled
   local ass_asm=()
-  [ "$arch" = x86_64 ] && ! command -v nasm >/dev/null && ass_asm=(-Dasm=disabled)
-  # shellcheck disable=SC2016 # $ORIGIN is literal: FriBidi is found beside it
+  [ "$arch" != aarch64 ] && ! command -v nasm >/dev/null && ass_asm=(-Dasm=disabled)
   meson_lib libass shared -Dc_args=-g0 -Dfontconfig=disabled -Ddirectwrite=disabled -Dcoretext=disabled \
     -Dlibunibreak=disabled -Drequire-system-font-provider=false -Dtest=disabled \
     -Dcompare=disabled -Dprofile=disabled -Dfuzz=disabled -Dcheckasm=disabled \
-    "${ass_asm[@]}" -Dc_link_args='-Wl,-rpath,$ORIGIN'
+    "${ass_asm[@]}" -Dc_link_args="$ass_link"
   mkdir -p "$out/lib"
-  cp -a "$ass"/lib/libass.so* "$ass"/lib/libfribidi.so* "$out/lib/"
+  if [ -n "$windows" ]; then
+    cp "$ass"/bin/libass-*.dll "$ass"/bin/libfribidi-*.dll "$out/lib/"
+  else
+    cp -a "$ass"/lib/libass.so* "$ass"/lib/libfribidi.so* "$out/lib/"
+  fi
   mkdir -p "$out/include/ass"
   cp "$ass"/include/ass/*.h "$out/include/ass/"
 
@@ -181,7 +263,7 @@ INI
   # mpegps tells what an MPG's video is by trying the raw demuxers on it;
   # without mpegvideo it takes it for MP3.
   local asm=()
-  [ "$arch" = x86_64 ] && ! command -v nasm >/dev/null && asm=(--disable-x86asm)
+  [ "$arch" != aarch64 ] && ! command -v nasm >/dev/null && asm=(--disable-x86asm)
   (cd "$ff_dir" && PKG_CONFIG_LIBDIR="$work/dav1d-prefix/lib/pkgconfig:$work/zlib-prefix/lib/pkgconfig" ./configure \
     --prefix="$out" "${cross_args[@]}" "${asm[@]}" \
     --pkg-config=pkg-config --pkg-config-flags=--static \
@@ -189,20 +271,18 @@ INI
     --disable-programs --disable-doc --disable-debug \
     --disable-autodetect --disable-network --disable-avdevice --disable-postproc \
     --disable-everything \
-    --enable-libdav1d --enable-zlib --enable-v4l2-m2m \
+    --enable-libdav1d --enable-zlib "${system_args[@]}" "${vulkan[@]}" \
     --enable-swscale --enable-swresample \
     --enable-avfilter --enable-filter=buffer,buffersink,bwdif \
     --enable-protocol=file \
     --enable-demuxer=mov,matroska,mpegts,mpegps,mpegvideo,avi,asf,flv,ogg,mp3,aac,wav,flac,srt,ass,webvtt,sup,hls,image2,mjpeg \
     --enable-decoder=h264,hevc,vp8,vp9,av1,libdav1d,mpeg4,mpeg2video,mpeg1video,vc1,wmv3,wmv2,wmv1,prores,mjpeg,png \
-    --enable-decoder=h264_v4l2m2m,hevc_v4l2m2m,vp8_v4l2m2m,vp9_v4l2m2m,mpeg4_v4l2m2m \
     --enable-decoder=aac,aac_latm,ac3,eac3,mp3,mp3float,mp2,opus,vorbis,flac,alac,dca,truehd \
     --enable-decoder=wmav1,wmav2,wmapro,wmalossless,wmavoice \
     --enable-decoder=pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s16be,pcm_s24be,pcm_bluray,pcm_dvd \
     --enable-decoder=srt,subrip,ass,ssa,webvtt,movtext,pgssub,dvdsub,dvbsub \
     --enable-parser=h264,hevc,vp8,vp9,av1,aac,aac_latm,ac3,mpegaudio,opus,vorbis,flac,mpeg4video,mpegvideo,vc1,dca,mlp,mjpeg,png \
     --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,vp9_superframe_split,extract_extradata,null \
-    --extra-ldflags="-Wl,-rpath,\\\$\$ORIGIN" \
     > "$work/configure.log" 2>&1) || { tail -30 "$work/configure.log"; tail -40 "$ff_dir/ffbuild/config.log"; exit 1; }
   # configure only warns about a component name it doesn't know (the
   # mov_text decoder is "movtext"), which would leave it out unseen.
@@ -214,8 +294,9 @@ INI
   sed -i 's/^#define HAVE_SYSCTL 1$/#define HAVE_SYSCTL 0/' "$ff_dir/config.h"
   grep -q '^#define CONFIG_ZLIB 1$' "$ff_dir/config.h" || { echo "FFmpeg configured without zlib" >&2; exit 1; }
   grep -q '^#define CONFIG_BWDIF_FILTER 1$' "$ff_dir/config_components.h" || { echo "FFmpeg configured without bwdif" >&2; exit 1; }
-  make -C "$ff_dir" -j"$(nproc)" >"$work/make.log" 2>&1 || { tail -40 "$work/make.log"; exit 1; }
+  make -C "$ff_dir" -j"$jobs" >"$work/make.log" 2>&1 || { tail -40 "$work/make.log"; exit 1; }
   make -C "$ff_dir" install >/dev/null
+  [ -z "$windows" ] || import_libraries "$out" "$work"
   rm -rf "$out/share" "$out/lib/pkgconfig"
   grep -E "^(libdav1d|v4l2_m2m|hevc_v4l2m2m_decoder)" "$ff_dir/ffbuild/config.mak" | head -5 || true
 

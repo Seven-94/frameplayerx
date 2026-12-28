@@ -86,6 +86,9 @@ pub(crate) struct SceneParams {
     /// Edge trim: x, y how far in the edge of what the key and the mask keep
     /// is pulled, and z, w a pixel's size, all shares of each eye's picture.
     pub trim: Vec4,
+    /// 3D from a 2D picture ([`crate::depth3d`]): x how much of the shifts
+    /// applies, 0 none; y which shifts they are.
+    pub depth3d: Vec4,
 }
 
 /// Sets `p` up for a Q10C picture of `height` rows sampled where it lies
@@ -103,6 +106,18 @@ pub(crate) fn sample_tp10(
     p.yuv_offset.w = 1.0;
     p.tp10 = bands(luma, height);
     p.tp10_uv = bands(chroma, height.div_ceil(2));
+}
+
+/// Sets `p` up for a picture of size `picture` at the top left of planes of
+/// size `plane` (`planes_part.wgsl`).
+#[cfg(target_arch = "x86_64")]
+pub(crate) fn part_of_planes(p: &mut SceneParams, picture: (u32, u32), plane: (u32, u32)) {
+    let picture = Vec2::new(picture.0 as f32, picture.1 as f32);
+    let share = picture / Vec2::new(plane.0 as f32, plane.1 as f32);
+    let last = 1.0 - 0.5 / picture;
+    let last_uv = 1.0 - 0.5 / (picture / 2.0).ceil();
+    p.tp10 = Vec4::new(share.x, share.y, last.x, last.y);
+    p.tp10_uv = last_uv.extend(0.0).extend(0.0);
 }
 
 /// The shader's `hdr` for `p`'s picture: the brightest it gets once `light`
@@ -756,6 +771,7 @@ pub(crate) fn build(
         } else {
             Vec4::ZERO
         },
+        depth3d: Vec4::ZERO,
     };
     p.hdr = hdr_levels(&p, crate::hdr::DEFAULT_PEAK);
     p

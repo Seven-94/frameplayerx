@@ -17,9 +17,12 @@
 
 use crate::cache::{CacheOptions, CacheStats, CachedSource, RangeBody, RangeFetch};
 use crate::config::Credentials;
+use crate::converted::Converted;
 use crate::error::{Error, Result};
+use crate::hls::{self, HlsStream};
 use crate::media_identity::REGION;
 use crate::sign_in::SignIn;
+use crate::transcode::Streamed;
 use crate::urlutil::{basic_auth_value, redact, same_origin, split_credentials};
 use fp_core::ByteSource;
 use fp_core::sync::lock;
@@ -33,6 +36,10 @@ use ureq::http;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, NextTimeout, Transport};
 
+/// How long the server of a web video may take to answer at all: one on the
+/// same network that hasn't by then is off, or behind a firewall.
+const REACH: Duration = Duration::from_secs(5);
+
 /// Connection, retry and caching settings.
 #[derive(Clone, Debug)]
 pub struct HttpOptions {
@@ -45,6 +52,9 @@ pub struct HttpOptions {
     pub read_timeout: Duration,
     /// Extra attempts after a transient failure.
     pub max_retries: u32,
+    /// Fail at once with [`Error::Unreachable`] when no connection can be
+    /// made, or [`Error::Silent`] when no answer comes, rather than try again.
+    pub reach_once: bool,
     /// Delay before the first retry; doubles on each attempt (max 5 s).
     pub retry_delay: Duration,
     /// Accept invalid TLS certificates (self-signed NAS certificates).
@@ -64,6 +74,7 @@ impl Default for HttpOptions {
             connect_timeout: Duration::from_secs(10),
             read_timeout: Duration::from_secs(30),
             max_retries: 3,
+            reach_once: false,
             retry_delay: Duration::from_millis(250),
             insecure_tls: false,
             user_agent: concat!("FramePlayerX/", env!("CARGO_PKG_VERSION")).to_string(),
@@ -128,6 +139,20 @@ fn is_transient_error(e: &ureq::Error) -> bool {
             | ureq::Error::HostNotFound
             | ureq::Error::Protocol(_)
     )
+}
+
+/// Whether `e` came before there was a connection.
+fn is_connect_error(e: &ureq::Error) -> bool {
+    use io::ErrorKind as K;
+    match e {
+        ureq::Error::Timeout(t) => matches!(t, ureq::Timeout::Resolve | ureq::Timeout::Connect),
+        ureq::Error::ConnectionFailed | ureq::Error::HostNotFound => true,
+        ureq::Error::Io(e) => matches!(
+            e.kind(),
+            K::ConnectionRefused | K::HostUnreachable | K::NetworkUnreachable
+        ),
+        _ => false,
+    }
 }
 
 /// Outcome of one attempt.
@@ -214,6 +239,12 @@ impl AddressFallback {
             format!("advertised address {} failed: {error}", self.address),
         ))
     }
+}
+
+/// Whether reading a body failed because nothing came in time.
+fn timed_out(e: &io::Error) -> bool {
+    let inner = e.get_ref().and_then(|e| e.downcast_ref::<ureq::Error>());
+    e.kind() == io::ErrorKind::TimedOut || matches!(inner, Some(ureq::Error::Timeout(_)))
 }
 
 #[derive(Debug)]
@@ -699,6 +730,13 @@ impl HttpClient {
             }
         };
         let response = result.map_err(|e| {
+            if self.opts.reach_once && is_connect_error(&e) {
+                log::warn!("no connection: {e}");
+                return Failure::Fatal(Error::Unreachable(origin(&clean_url)));
+            }
+            if self.opts.reach_once && matches!(e, ureq::Error::Timeout(_)) {
+                return Failure::Fatal(self.silent(&clean_url));
+            }
             let err = Error::Http {
                 url: redact(&clean_url),
                 message: e.to_string(),
@@ -986,6 +1024,128 @@ impl HttpClient {
         HttpFile::open(self, url)
     }
 
+    /// Opens the video at a web address: a file, a stream of no known length,
+    /// or one in pieces, whose playlist it is (HLS).
+    pub fn open_video(&self, url: &str) -> Result<Arc<dyn ByteSource>> {
+        let first = HttpClient::new(
+            HttpOptions {
+                connect_timeout: REACH,
+                reach_once: true,
+                ..self.opts.clone()
+            },
+            None,
+        );
+        let (probe, at, converted) = ask(&first, url, self.block(), true)?;
+        let (size, mut body) = match probe {
+            Probe::Ranged(_, ref first) if hls::is_playlist(first) => {
+                let (at, text) = self.get_page(url, hls::MAX_PLAYLIST)?;
+                return HlsStream::open(self, &at, &String::from_utf8_lossy(&text));
+            }
+            Probe::Plain(Some(size), body) if converted => {
+                log::info!("{}: converted as it is sent", redact(url));
+                return Ok(Arc::new(Converted::new(self, url, size, body)));
+            }
+            Probe::Plain(size, body) => (size, body),
+            probe => return Ok(Arc::new(HttpFile::probed(self, url, probe)?)),
+        };
+        // No more than that, as a live stream takes long to fill a block.
+        let mut start = Vec::new();
+        body.by_ref()
+            .take(16)
+            .read_to_end(&mut start)
+            .map_err(|e| match timed_out(&e) {
+                true => self.silent(url),
+                false => e.into(),
+            })?;
+        let mut body = Box::new(io::Cursor::new(start.clone()).chain(body));
+        if hls::is_playlist(&start) {
+            let text = read_body(&mut body, hls::MAX_PLAYLIST)?;
+            return HlsStream::open(self, &at, &String::from_utf8_lossy(&text));
+        }
+        if size.is_some() {
+            let probe = Probe::Plain(size, body);
+            return Ok(Arc::new(HttpFile::probed(self, url, probe)?));
+        }
+        log::info!("{}: a stream of unknown length", redact(url));
+        Ok(Streamed::web(body, redact(url)))
+    }
+
+    fn silent(&self, url: &str) -> Error {
+        Error::Silent {
+            server: origin(url),
+            seconds: self.opts.read_timeout.as_secs(),
+        }
+    }
+
+    /// The first block a file is opened with.
+    fn block(&self) -> u64 {
+        self.opts.cache.block_size.max(4096) as u64
+    }
+
+    /// The body at `url` (at most `limit` bytes), and the address it came
+    /// from after redirects.
+    pub(crate) fn get_page(&self, url: &str, limit: u64) -> Result<(String, Vec<u8>)> {
+        self.retrying(url, || {
+            let resp = self.send_once("GET", url, &[], None, false)?;
+            let resp = answered(resp, url)?;
+            let at = resp.get_uri().to_string();
+            let body = read_body(resp.into_body().into_reader(), limit).map_err(|e| {
+                Failure::Retry(
+                    Error::Http {
+                        url: redact(url),
+                        message: format!("reading body: {e}"),
+                    },
+                    None,
+                )
+            })?;
+            Ok((at, body))
+        })
+    }
+
+    /// GETs the file at `url` from byte `start` on, all of it or `len` bytes,
+    /// to read as it arrives, and how many bytes come if the server says.
+    pub(crate) fn get_part(
+        &self,
+        url: &str,
+        start: u64,
+        len: Option<u64>,
+    ) -> Result<(Box<dyn Read + Send>, Option<u64>)> {
+        let range = match len {
+            Some(len) => Some(format!(
+                "bytes={start}-{}",
+                start.saturating_add(len.max(1) - 1)
+            )),
+            None => (start > 0).then(|| format!("bytes={start}-")),
+        };
+        let headers: Vec<_> = range.iter().map(|r| ("Range", r.as_str())).collect();
+        let resp = self.retrying(url, || {
+            answered(self.send_once("GET", url, &headers, None, true)?, url)
+        })?;
+        let header = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok());
+        let mut size: Option<u64> = header("content-length").and_then(|v| v.trim().parse().ok());
+        let from = match header("content-range").and_then(parse_content_range) {
+            Some(ContentRange {
+                range: Some((from, _)),
+                ..
+            }) if resp.status().as_u16() == 206 => from,
+            // The whole file, whatever was asked.
+            _ => 0,
+        };
+        let Some(before) = start.checked_sub(from) else {
+            return Err(Error::Http {
+                url: redact(url),
+                message: format!("asked for byte {start}, server sent bytes from {from}"),
+            });
+        };
+        let mut body = resp.into_body().into_reader();
+        io::copy(&mut body.by_ref().take(before), &mut io::sink())?;
+        size = size.map(|s| s.saturating_sub(before));
+        Ok(match len {
+            Some(len) => (Box::new(body.take(len)), Some(len)),
+            None => (Box::new(body), size),
+        })
+    }
+
     /// Opens `url` to read it whole, in order, for a download: pieces
     /// fetched well ahead over several connections, whatever the source's
     /// parallel downloads switch says (that is for playback).
@@ -1174,24 +1334,33 @@ impl HttpClient {
     /// encodes. A read waits only for the next bytes the server sends.
     pub fn get_stream(&self, url: &str) -> Result<Box<dyn Read + Send>> {
         let resp = self.retrying(url, || {
-            let resp = self.send_once("GET", url, &[], None, true)?;
-            let status = resp.status().as_u16();
-            if is_transient_status(status) {
-                return Err(Failure::Retry(
-                    Error::HttpStatus {
-                        status,
-                        url: redact(url),
-                    },
-                    retry_after(&resp),
-                ));
-            }
-            if let Some(e) = status_error(status, url) {
-                return Err(Failure::Fatal(e));
-            }
-            Ok(resp)
+            answered(self.send_once("GET", url, &[], None, true)?, url)
         })?;
         Ok(Box::new(resp.into_body().into_reader()))
     }
+}
+
+/// The server of `url`, without the rest of the address.
+fn origin(url: &str) -> String {
+    match url::Url::parse(url) {
+        Ok(u) => u.origin().ascii_serialization(),
+        Err(_) => redact(url),
+    }
+}
+
+/// `resp`, unless its status means failure.
+fn answered(resp: Response, url: &str) -> std::result::Result<Response, Failure> {
+    let status = resp.status().as_u16();
+    if is_transient_status(status) {
+        return Err(Failure::Retry(
+            Error::HttpStatus {
+                status,
+                url: redact(url),
+            },
+            retry_after(&resp),
+        ));
+    }
+    status_error(status, url).map_or(Ok(resp), |e| Err(Failure::Fatal(e)))
 }
 
 fn retry_after(resp: &Response) -> Option<Duration> {
@@ -1556,21 +1725,42 @@ pub struct HttpFile {
     src: CachedSource<HttpFetcher>,
 }
 
+/// How a server answered the first request for a file.
+enum Probe {
+    /// It sends parts of files: the size, and the first part.
+    Ranged(Option<u64>, Vec<u8>),
+    /// It sends the file from the start, with its size if it says so.
+    Plain(Option<u64>, Box<dyn Read + Send>),
+}
+
 /// Opens `url` with one request (`Range: bytes=0-<bs>`) that learns the
 /// size and whether ranges work, and reads the first `bs` bytes: the fetcher
 /// for the rest, and those bytes.
 fn probe(client: &HttpClient, url: &str, bs: u64) -> Result<(HttpFetcher, Vec<u8>)> {
+    let (probe, ..) = ask(client, url, bs, false)?;
+    probed(client, url, bs, probe)
+}
+
+/// The first request of [`probe`]: the answer, the address it came from after
+/// redirects, and whether it is converted as it is sent.
+///
+/// `whole` asks for all of the file, as DLNA players do: the answer to that
+/// can be read on, where a second request would start a second conversion.
+fn ask(client: &HttpClient, url: &str, bs: u64, whole: bool) -> Result<(Probe, String, bool)> {
     // Embedded `user:pass@` stays in the URL: `send_once` strips it into
     // an Authorization header on every request.
-    let url = url.to_string();
-    let range = format!("bytes=0-{}", bs - 1);
-    let display = redact(&url);
-    enum Probe {
-        Ranged(Option<u64>, Vec<u8>),
-        Plain(Option<u64>, Response),
+    let range = match whole {
+        true => "bytes=0-".to_owned(),
+        false => format!("bytes=0-{}", bs - 1),
+    };
+    let mut headers = vec![("Range", range.as_str())];
+    if whole {
+        headers.push(("getcontentFeatures.dlna.org", "1"));
     }
-    let probe = client.retrying(&url, || {
-        let resp = client.send_once("GET", &url, &[("Range", range.as_str())], None, true)?;
+    let display = redact(url);
+    client.retrying(url, || {
+        let resp = client.send_once("GET", url, &headers, None, true)?;
+        let at = resp.get_uri().to_string();
         let status = resp.status().as_u16();
         let cr = resp
             .headers()
@@ -1580,6 +1770,15 @@ fn probe(client: &HttpClient, url: &str, bs: u64) -> Result<(HttpFetcher, Vec<u8
         match status {
             206 => {
                 let total = cr.and_then(|c| c.total);
+                let converted = resp
+                    .headers()
+                    .get("contentfeatures.dlna.org")
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|v| v.contains("DLNA.ORG_CI=1"));
+                if whole && converted && total.is_some() {
+                    let body = Box::new(resp.into_body().into_reader());
+                    return Ok((Probe::Plain(total, body), at, true));
+                }
                 let want = total.map_or(bs, |t| t.min(bs));
                 let data = read_body(resp.into_body().into_reader(), want).map_err(|e| {
                     Failure::Retry(
@@ -1590,12 +1789,12 @@ fn probe(client: &HttpClient, url: &str, bs: u64) -> Result<(HttpFetcher, Vec<u8
                         None,
                     )
                 })?;
-                Ok(Probe::Ranged(total, data))
+                Ok((Probe::Ranged(total, data), at, false))
             }
             416 => {
                 let total = cr.and_then(|c| c.total).unwrap_or(0);
                 let _ = read_body(resp.into_body().into_reader(), 64 << 10);
-                Ok(Probe::Ranged(Some(total), Vec::new()))
+                Ok((Probe::Ranged(Some(total), Vec::new()), at, false))
             }
             200 => {
                 let len = resp
@@ -1603,7 +1802,8 @@ fn probe(client: &HttpClient, url: &str, bs: u64) -> Result<(HttpFetcher, Vec<u8
                     .get("content-length")
                     .and_then(|v| v.to_str().ok())
                     .and_then(|v| v.trim().parse().ok());
-                Ok(Probe::Plain(len, resp))
+                let body = Box::new(resp.into_body().into_reader());
+                Ok((Probe::Plain(len, body), at, false))
             }
             s if is_transient_status(s) => Err(Failure::Retry(
                 Error::HttpStatus {
@@ -1612,14 +1812,20 @@ fn probe(client: &HttpClient, url: &str, bs: u64) -> Result<(HttpFetcher, Vec<u8
                 },
                 retry_after(&resp),
             )),
-            s => Err(Failure::Fatal(status_error(s, &url).unwrap_or(
+            s => Err(Failure::Fatal(status_error(s, url).unwrap_or(
                 Error::HttpStatus {
                     status: s,
                     url: display.clone(),
                 },
             ))),
         }
-    })?;
+    })
+}
+
+/// The rest of [`probe`].
+fn probed(client: &HttpClient, url: &str, bs: u64, probe: Probe) -> Result<(HttpFetcher, Vec<u8>)> {
+    let url = url.to_string();
+    let display = redact(&url);
     Ok(match probe {
         Probe::Ranged(size, first) => (
             HttpFetcher {
@@ -1631,9 +1837,8 @@ fn probe(client: &HttpClient, url: &str, bs: u64) -> Result<(HttpFetcher, Vec<u8
             },
             first,
         ),
-        Probe::Plain(size, resp) => {
+        Probe::Plain(size, mut reader) => {
             log::info!("{display}: server ignores range requests; streaming sequentially");
-            let mut reader: Box<dyn Read + Send> = Box::new(resp.into_body().into_reader());
             let mut first = Vec::new();
             (&mut reader)
                 .take(bs)
@@ -1677,8 +1882,13 @@ impl HttpFile {
     /// Opens `url` with one probe request (`Range: bytes=0-<block>`) that
     /// learns the size, whether ranges work, and fills the first block.
     pub fn open(client: &HttpClient, url: &str) -> Result<HttpFile> {
-        let bs = client.opts.cache.block_size.max(4096) as u64;
-        let (fetcher, first) = probe(client, url, bs)?;
+        let (probe, ..) = ask(client, url, client.block(), false)?;
+        HttpFile::probed(client, url, probe)
+    }
+
+    fn probed(client: &HttpClient, url: &str, probe: Probe) -> Result<HttpFile> {
+        let bs = client.block();
+        let (fetcher, first) = probed(client, url, bs, probe)?;
         let whole = whole_start(&fetcher, &first, bs);
         let src = CachedSource::new(fetcher, &client.opts.cache);
         if whole {

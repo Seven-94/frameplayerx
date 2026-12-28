@@ -1186,8 +1186,10 @@ dependencies = [
 name = "fp-core"
 version = "0.1.0"
 dependencies = [
+ "quick-xml",
  "serde",
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1206,6 +1208,7 @@ dependencies = [
  "tiny_http",
  "tungstenite",
  "ureq",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1228,6 +1231,7 @@ dependencies = [
 name = "fp-media"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "chardetng",
  "encoding_rs",
  "fp-core",
@@ -1236,6 +1240,7 @@ dependencies = [
  "libloading",
  "log",
  "thiserror 2.0.21",
+ "windows",
 ]
 
 [[package]]
@@ -1249,8 +1254,10 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "socket2",
  "thiserror 2.0.21",
  "tiny_http",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1265,6 +1272,8 @@ dependencies = [
  "glam",
  "gpu-allocator",
  "image",
+ "libc",
+ "libloading",
  "log",
  "naga",
  "png",
@@ -1277,14 +1286,15 @@ dependencies = [
 name = "fp-sources"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "base64",
+ "cbc",
  "fp-core",
  "libc",
  "log",
  "nfs3_client",
  "nfs3_server",
  "percent-encoding",
- "quick-xml",
  "ring",
  "russh",
  "russh-sftp",
@@ -1340,6 +1350,7 @@ dependencies = [
  "openxr",
  "serde",
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1358,6 +1369,7 @@ dependencies = [
 name = "frameplayerx"
 version = "0.0.0-dev"
 dependencies = [
+ "ab_glyph",
  "ash",
  "cosmic-text",
  "crossbeam-channel",
@@ -1383,6 +1395,10 @@ dependencies = [
  "rust-embed",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
+ "windows",
+ "windows-sys 0.61.2",
+ "winresource",
  "x11rb",
  "zbus",
 ]
@@ -2156,12 +2172,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "lz4_flex"
-version = "0.14.0"
+name = "lz4rip"
+version = "0.12.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ecbdfe44b1bd960b68170b417450a628c43f7cf56bb3c5317e61cb230ee7f226"
+checksum = "e4bd0ac349a999d173cca458fb99bb9c52da6914a157a02e4ff66d484529fb6a"
 dependencies = [
- "twox-hash",
+ "lz4rip-core",
+ "lz4rip-decode",
+ "lz4rip-encode",
+]
+
+[[package]]
+name = "lz4rip-core"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c906b1ea9131b65d6f8140041729fd62cd6603fdac6ee72a3f57ff605afb28fc"
+
+[[package]]
+name = "lz4rip-decode"
+version = "0.11.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a80f3ca1fa2716bd8f8c329d8f4fae6d841a27af7424dd6d149a02c50d0c2f44"
+dependencies = [
+ "lz4rip-core",
+]
+
+[[package]]
+name = "lz4rip-encode"
+version = "0.10.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "428186dd22a207a31aeb2323da9409ff746dd3bf82393588d7e2396f4d2d9f57"
+dependencies = [
+ "lz4rip-core",
 ]
 
 [[package]]
@@ -3563,13 +3605,14 @@ checksum = "f9395f0f0eee849a9b707b2f06bb92a6a422090e2123bb2ef8e87a0e61892a8e"
 
 [[package]]
 name = "smb2"
-version = "0.36.2"
+version = "0.45.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5d07b2991986726d6e4d24467a3258fbeb1e59a3b39059e10420594a44c7c221"
+checksum = "ac4440f9a4a59a8a8690b6b68d243bbf1a99808533e63408ba94327f3fbf6a72"
 dependencies = [
  "aes",
  "aes-gcm",
  "async-trait",
+ "bytes",
  "ccm",
  "cmac",
  "ctutils",
@@ -3578,7 +3621,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hmac",
  "log",
- "lz4_flex",
+ "lz4rip",
  "md-5",
  "md4",
  "num_enum",
@@ -3989,12 +4032,6 @@ dependencies = [
  "thiserror 2.0.21",
  "utf-8",
 ]
-
-[[package]]
-name = "twox-hash"
-version = "2.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
 
 [[package]]
 name = "type-map"
@@ -4488,6 +4525,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23b97319f7b8343df12cc98938e5c3eb436064524c8d2b4e30a1d3a36eecdf81"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "winresource"
+version = "0.1.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2bc6d36480b829272a5bdabf08e6dca8004761c1da7e35efef800540c66221b"
+dependencies = [
+ "version_check",
 ]
 
 [[package]]

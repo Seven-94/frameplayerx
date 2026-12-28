@@ -1,4 +1,4 @@
-//! Settings > Controller: both Frame controllers face-on, every remappable
+//! Settings › Frame controller: both Frame controllers face-on, every remappable
 //! button glowing, a label beside each saying what it does, pressed alone
 //! or (switched over above them) with the grip held. Pointing at a button
 //! and pulling the trigger opens its choices below.
@@ -8,13 +8,47 @@
 //! centres come from the same renders, in units of the round head's radius
 //! from its centre.
 
+use super::View;
 use super::theme::{self, Weight};
 use super::widgets;
-use super::{RemapSlot, View};
-use crate::bindings::{Axis, AxisAction, Button, ButtonAction, HandBindings, LEFT, RIGHT};
+use crate::input::bindings::{Axis, AxisAction, Button, ButtonAction, HandBindings, LEFT, RIGHT};
 use egui::{Align2, Color32, CornerRadius, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2};
 use std::sync::Arc;
 use std::time::Duration;
+
+/// Settings › Frame controller.
+#[derive(Default)]
+pub struct State {
+    /// The input whose choices are open.
+    pub open: Option<RemapSlot>,
+    /// It shows what the buttons do with the grip held.
+    pub grip: bool,
+}
+
+/// A remappable controller input, by hand (see [`crate::input::bindings`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemapSlot {
+    Button(usize, Button),
+    /// The button pressed with its controller's grip held.
+    Grip(usize, Button),
+    Axis(usize, Axis),
+}
+
+impl RemapSlot {
+    /// The same input, pressed or pushed alone or with the grip held.
+    pub fn with_grip(self, grip: bool) -> RemapSlot {
+        match (self, grip) {
+            (RemapSlot::Button(h, b) | RemapSlot::Grip(h, b), false) => RemapSlot::Button(h, b),
+            (RemapSlot::Button(h, b) | RemapSlot::Grip(h, b), true) => RemapSlot::Grip(h, b),
+            (RemapSlot::Axis(h, Axis::StickX | Axis::GripX), g) => {
+                RemapSlot::Axis(h, if g { Axis::GripX } else { Axis::StickX })
+            }
+            (RemapSlot::Axis(h, Axis::StickY | Axis::GripY), g) => {
+                RemapSlot::Axis(h, if g { Axis::GripY } else { Axis::StickY })
+            }
+        }
+    }
+}
 
 /// The bumper band's colour: the controllers' light grey.
 const KEY: Color32 = Color32::from_rgb(168, 172, 178);
@@ -223,14 +257,14 @@ pub fn controller_map(ui: &mut egui::Ui, v: &mut View) {
             (false, tr!("controller-press-view")),
             (true, tr!("controller-grip-view")),
         ] {
-            if widgets::chip(ui, label, v.state.remap_grip == grip).clicked() {
-                v.state.remap_grip = grip;
-                v.state.remap_open = v.state.remap_open.map(|s| s.with_grip(grip));
+            if widgets::chip(ui, label, v.state.controller.grip == grip).clicked() {
+                v.state.controller.grip = grip;
+                v.state.controller.open = v.state.controller.open.map(|s| s.with_grip(grip));
             }
         }
     });
     ui.add_space(4.0);
-    let grip = v.state.remap_grip;
+    let grip = v.state.controller.grip;
     let avail = ui.available_width();
     // The label columns' real widths decide how big the controllers can be.
     let cols = [LEFT, RIGHT].map(|hand| {
@@ -311,8 +345,8 @@ fn draw_hand(ui: &mut egui::Ui, v: &mut View, hand: usize, c: Pos2, r: f32, t: f
     }
 
     let map = v.settings.controls.hand(hand).clone();
-    let open = v.state.remap_open;
-    let grip = v.state.remap_grip;
+    let open = v.state.controller.open;
+    let grip = v.state.controller.grip;
     let mut labels: Vec<(f32, Pos2, Vec<String>, f32)> = Vec::new();
     for (k, spot) in spots(hand).into_iter().enumerate() {
         let (sx, sy) = spot.centre();
@@ -338,7 +372,7 @@ fn draw_hand(ui: &mut egui::Ui, v: &mut View, hand: usize, c: Pos2, r: f32, t: f
         let strength = (0.5 + 0.3 * pulse + 0.4 * hover).min(1.0).max(sel);
         draw_spot(&p, spot, pos, r, strength, sel, hand);
         if resp.clicked() {
-            v.state.remap_open = if selected {
+            v.state.controller.open = if selected {
                 None
             } else {
                 Some(spot.slot(hand, grip))
@@ -493,9 +527,9 @@ fn draw_spot(
 
 /// The open input's choices, or a hint.
 fn chooser(ui: &mut egui::Ui, v: &mut View) {
-    let Some(open) = v.state.remap_open else {
+    let Some(open) = v.state.controller.open else {
         ui.label(
-            egui::RichText::new(if v.state.remap_grip {
+            egui::RichText::new(if v.state.controller.grip {
                 tr!("controller-grip-hint")
             } else {
                 tr!("controller-hint")
@@ -557,7 +591,7 @@ fn chooser(ui: &mut egui::Ui, v: &mut View) {
                         for (slot, label) in parts {
                             let slot = slot.with_grip(grip);
                             if widgets::chip(ui, label, slot == open).clicked() {
-                                v.state.remap_open = Some(slot);
+                                v.state.controller.open = Some(slot);
                             }
                         }
                     });

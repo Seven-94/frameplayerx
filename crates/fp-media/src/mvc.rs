@@ -580,10 +580,11 @@ impl MvcDecoder {
 }
 
 /// `left` and `right` side by side in `out`, one picture twice as wide.
+/// Those only the GPU reads stay as they are, for it to put together.
 ///
 /// # Safety
 /// `left` and `right` are decoded frames of the same size and planar (or
-/// semi-planar) format; `out` is a valid frame.
+/// semi-planar) format, or both for the GPU; `out` is a valid frame.
 pub(crate) unsafe fn side_by_side(
     out: *mut ff::AVFrame,
     left: *const ff::AVFrame,
@@ -594,6 +595,12 @@ pub(crate) unsafe fn side_by_side(
         let (l, r) = (&*left, &*right);
         if (l.width, l.height, l.format) != (r.width, r.height, r.format) {
             return Err(Error::Unsupported("eyes of different sizes".into()));
+        }
+        if matches!(
+            l.format,
+            crate::frame::PIX_FMT_Q10C | crate::frame::PIX_FMT_SHARED
+        ) {
+            return crate::frame::set_pair(out, left, right);
         }
         let desc = ff::av_pix_fmt_desc_get(l.format);
         if desc.is_null() {

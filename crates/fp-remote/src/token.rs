@@ -2,8 +2,8 @@
 
 use crate::RemoteError;
 use std::fs;
-use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 /// Random bytes in a token (hex-encoded to twice as many characters).
@@ -32,7 +32,8 @@ fn valid_token(t: &str) -> bool {
 }
 
 /// Loads the token at `path`, or creates and persists a new one (mode 0600)
-/// when the file is missing or does not hold a valid token.
+/// when the file is missing or does not hold a valid token. On Windows the
+/// folder it is in, the user's own, keeps others out.
 pub fn load_or_create(path: &Path) -> Result<String, RemoteError> {
     let err = |source| RemoteError::TokenFile {
         path: path.to_path_buf(),
@@ -41,6 +42,7 @@ pub fn load_or_create(path: &Path) -> Result<String, RemoteError> {
     match fs::read_to_string(path) {
         Ok(s) if valid_token(s.trim()) => {
             // Tighten permissions left loose by hand edits or old versions.
+            #[cfg(unix)]
             if let Ok(meta) = fs::metadata(path)
                 && meta.permissions().mode() & 0o077 != 0
             {
@@ -59,33 +61,12 @@ pub fn load_or_create(path: &Path) -> Result<String, RemoteError> {
 
 /// Writes `token` to `path` atomically with owner-only permissions.
 pub fn store(path: &Path, token: &str) -> Result<(), RemoteError> {
-    let err = |source| RemoteError::TokenFile {
-        path: path.to_path_buf(),
-        source,
-    };
-    if let Some(dir) = path.parent()
-        && !dir.as_os_str().is_empty()
-    {
-        fs::create_dir_all(dir).map_err(err)?;
-    }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = std::path::PathBuf::from(tmp);
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)
-        .map_err(err)?;
-    // The file may have pre-existed with other permissions.
-    f.set_permissions(fs::Permissions::from_mode(0o600))
-        .map_err(err)?;
-    f.write_all(token.as_bytes()).map_err(err)?;
-    f.write_all(b"\n").map_err(err)?;
-    f.sync_all().map_err(err)?;
-    drop(f);
-    fs::rename(&tmp, path).map_err(err)
+    fp_core::files::write_private(path, format!("{token}\n").as_bytes()).map_err(|source| {
+        RemoteError::TokenFile {
+            path: path.to_path_buf(),
+            source,
+        }
+    })
 }
 
 /// Compares two byte strings in time that depends only on their lengths,
@@ -121,6 +102,7 @@ mod tests {
         assert!(constant_time_eq(b"", b""));
     }
 
+    #[cfg(unix)]
     #[test]
     fn persists_with_owner_only_permissions() {
         let dir = std::env::temp_dir().join(format!("fp-remote-token-{}", std::process::id()));

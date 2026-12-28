@@ -261,6 +261,9 @@ const SKIP: u64 = 256 << 20;
 /// end of the video.
 pub(crate) struct Streamed {
     what: String,
+    /// A stream from the web rather than a server's transcode: it may come
+    /// faster than it plays.
+    web: bool,
     read: Mutex<Reading>,
     stop: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
@@ -279,8 +282,23 @@ impl Streamed {
         what: String,
         stop: Option<Box<dyn FnOnce() + Send>>,
     ) -> Arc<dyn ByteSource> {
+        Streamed::source(body, format!("transcode {what}"), stop, false)
+    }
+
+    /// What a web address sends without saying how long it is.
+    pub(crate) fn web(body: Box<dyn Read + Send>, what: String) -> Arc<dyn ByteSource> {
+        Streamed::source(body, what, None, true)
+    }
+
+    fn source(
+        body: Box<dyn Read + Send>,
+        what: String,
+        stop: Option<Box<dyn FnOnce() + Send>>,
+        web: bool,
+    ) -> Arc<dyn ByteSource> {
         Arc::new(Streamed {
             what,
+            web,
             read: Mutex::new(Reading {
                 body,
                 pos: 0,
@@ -319,10 +337,7 @@ impl ByteSource for Streamed {
         if offset < from {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                format!(
-                    "{}: can't go back to byte {offset} of a transcode",
-                    self.what
-                ),
+                format!("{}: can't go back to byte {offset}", self.what),
             ));
         }
         if offset < r.pos {
@@ -336,7 +351,7 @@ impl ByteSource for Streamed {
         if offset - r.pos > SKIP {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                format!("{}: can't skip to byte {offset} of a transcode", self.what),
+                format!("{}: can't skip to byte {offset}", self.what),
             ));
         }
         // Forward: what lies between is read through (and kept).
@@ -351,11 +366,15 @@ impl ByteSource for Streamed {
     }
 
     fn describe(&self) -> String {
-        format!("transcode {}", self.what)
+        self.what.clone()
     }
 
     fn streamed(&self) -> bool {
         true
+    }
+
+    fn remote(&self) -> bool {
+        self.web
     }
 }
 

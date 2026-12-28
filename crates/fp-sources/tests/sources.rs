@@ -24,6 +24,7 @@ fn http_config(url: String, credentials: Option<Credentials>) -> HttpConfig {
         credentials,
         insecure_tls: false,
         parallel_downloads: false,
+        library: false,
     }
 }
 
@@ -409,7 +410,7 @@ fn deovr_feed_groups_scenes_details_and_open() {
     assert_eq!(lib.groups.len(), 2);
     assert!(lib.scenes.iter().all(|s| !s.bare));
     assert!(feed.scan().is_none());
-    assert!(src.as_media_browser().is_none());
+    assert!(src.as_catalog().is_none());
     assert_eq!(
         scenes[1].format.unwrap().projection,
         Projection::EQUIRECT_360

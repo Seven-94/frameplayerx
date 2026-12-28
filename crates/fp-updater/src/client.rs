@@ -55,7 +55,7 @@ pub struct Updater {
 impl Updater {
     /// An updater trusting the release key compiled into this build
     /// ([`crate::RELEASE_PUBLIC_KEY`]), downloading builds for the running
-    /// CPU architecture. Fails with [`Error::NoPublicKey`] when the build
+    /// system. Fails with [`Error::NoPublicKey`] when the build
     /// has no key.
     pub fn new() -> Result<Self> {
         Ok(Self::with_key(crate::release_key()?))
@@ -66,7 +66,7 @@ impl Updater {
         Updater {
             key,
             agent: default_agent(),
-            arch: std::env::consts::ARCH.to_string(),
+            arch: crate::manifest::THIS_SYSTEM.to_string(),
         }
     }
 
@@ -257,13 +257,13 @@ pub fn clear_downloads(dir: &Path, current: &Version) -> Result<u64> {
 }
 
 /// The version a release's zip, or a part of it, is named for:
-/// `frameplayerx-0.25.0-beta.4-aarch64.zip`.
+/// `frameplayerx-0.25.0-beta.4-aarch64.zip`, or a PC's
+/// `frameplayerx-pc-1.0.0-windows.zip`.
 fn downloaded_version(name: &str) -> Option<Version> {
     let name = name.strip_suffix(".part").unwrap_or(name);
-    let (version, _arch) = name
-        .strip_prefix("frameplayerx-")?
-        .strip_suffix(".zip")?
-        .rsplit_once('-')?;
+    let name = name.strip_prefix("frameplayerx-")?.strip_suffix(".zip")?;
+    let name = name.strip_prefix("pc-").unwrap_or(name);
+    let (version, _system) = name.rsplit_once('-')?;
     Version::parse(version).ok()
 }
 
@@ -1060,7 +1060,7 @@ mod tests {
             "frameplayerx-0.9.0-beta.8-aarch64.zip",
             "frameplayerx-0.24.0-aarch64.zip",
             "frameplayerx-0.25.0-beta.3-aarch64.zip.part",
-            "frameplayerx-0.25.0-beta.4-aarch64.zip",
+            "frameplayerx-pc-0.25.0-beta.4-windows.zip",
         ];
         let kept = [
             "frameplayerx-0.25.0-aarch64.zip",

@@ -34,7 +34,7 @@ The description has to cover:
 
 The checks in [Build and test](docs/DEVELOPMENT.md#build-and-test) have to pass, and CI runs them. That is where testing starts, not where it ends:
 
-- **Test on a Steam Frame** anything that touches playback, decoding, rendering or controls; see [On the headset](docs/DEVELOPMENT.md#on-the-headset). If you can't, say so, and expect the change to wait until someone can.
+- **Test on a Steam Frame** anything that touches playback, decoding, rendering or controls; see [On the headset](docs/DEVELOPMENT.md#on-the-headset). If you can't, say so, and expect the change to wait until someone can. What only the [PC version](docs/DEVELOPMENT.md#the-pc-version) does is tested on a PC, with a headset connected.
 - **Test beyond your own setup.** One file on one server shows that a change can work, not that it does. Try what it could make worse: slow connections as well as fast ones, small videos as well as 8K, the other kinds of source.
 - **Test what people do around it.** Opening, skipping, pausing and going back, and what happens when something fails or is refused, not only the path you set out to fix.
 - **Give before-and-after numbers for performance changes,** from the real player on the headset, and say how you measured them. Playback there is limited by the GPU, so a headless benchmark can look fine while the player gets worse.

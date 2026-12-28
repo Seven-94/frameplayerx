@@ -387,6 +387,94 @@ class ReleaseDiscovery(unittest.TestCase):
         self.assertIsNone(fai.published_digest(found, 'frameplayerx-0.1.0-aarch64.zip'))
 
 
+@unittest.skipIf(sys.platform == 'win32', 'the installer runs on Linux only')
+class OnAPc(unittest.TestCase):
+    """The PC version: its own zip, ~/.local/opt and the app menu."""
+
+    make_zip = Unzip.make_zip
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        # As awkward as a home folder's name can be in a menu entry.
+        self.home = os.path.join(folder.name, 'a $b "c" 100%')
+        self.app = os.path.join(self.home, '.local/opt/frameplayerx')
+        self.entry = os.path.join(self.home, '.local/share/applications/frameplayerx.desktop')
+        self.library = os.path.join(self.home, '.local/share/frameplayerx/library.sqlite3')
+        os.makedirs(os.path.dirname(self.library))
+        open(self.library, 'w').close()
+
+    def release(self, version):
+        from pathlib import Path
+
+        assets = []
+        for kind in ('aarch64', 'linux', 'windows'):
+            path = os.path.join(self.home, f'frameplayerx-{version}-{kind}.zip')
+            self.make_zip(path, [('frameplayerx/frameplayerx.sh', 0o100755, b'#!/bin/sh\n'),
+                                 ('frameplayerx/icon.png', 0o100644, b'icon'),
+                                 ('frameplayerx/VERSION', 0o100644, f'{version} {kind}'.encode())])
+            assets.append({'name': os.path.basename(path), 'browser_download_url': Path(path).as_uri(),
+                           'size': os.path.getsize(path), 'digest': 'sha256:' + fai.sha256(path)})
+        return {'tag_name': f'v{version}', 'assets': assets}
+
+    def run_installer(self, *options, version='1.0.0'):
+        from unittest.mock import patch
+
+        env = {'HOME': self.home, 'XDG_CONFIG_HOME': '', 'XDG_DATA_HOME': '', 'XDG_CACHE_HOME': '',
+               'FRAMEPLAYERX_INSTALL_YES': '1', 'DISPLAY': '', 'WAYLAND_DISPLAY': ''}
+        with patch.object(fai, 'HOME', self.home), patch.object(sys, 'argv', ['install', *options]), \
+                patch.dict(os.environ, env), patch.object(fai, 'on_a_pc', lambda: True), \
+                patch.object(fai, 'releases', lambda repo: [self.release(version)]), \
+                patch.object(fai.sys.stdin, 'isatty', return_value=False), \
+                patch.object(fai, 'library_entries', side_effect=AssertionError('looked in Steam')), \
+                patch.object(fai, 'close_steam', side_effect=AssertionError('closed Steam')), \
+                patch.object(fai, 'say'):
+            fai.main()
+
+    def installed(self):
+        with open(os.path.join(self.app, 'VERSION')) as f:
+            return f.read()
+
+    def test_installs_updates_and_removes_the_pc_version(self):
+        self.run_installer()
+        self.assertEqual(self.installed(), '1.0.0 linux')
+        with open(self.entry) as f:
+            entry = f.read().splitlines()
+        self.assertEqual(entry[0], '[Desktop Entry]')
+        self.assertIn(f'Icon={self.app}/icon.png', entry)
+        # What a desktop runs: the file's escapes undone, then the quotes'.
+        line = next(v[len('Exec='):] for v in entry if v.startswith('Exec='))
+        self.assertEqual(line.count('$'), line.count('\\\\$'))
+        shell = line.replace('\\\\', '\\').replace('%%', '%')
+        run = subprocess.run(['sh', '-c', f'printf %s {shell}'], capture_output=True, text=True)
+        self.assertEqual(run.stdout, os.path.join(self.app, 'frameplayerx.sh'))
+
+        self.run_installer(version='1.1.0')
+        self.assertEqual(self.installed(), '1.1.0 linux')
+        self.assertEqual(os.listdir(os.path.dirname(self.app)), ['frameplayerx'])
+
+        self.run_installer('--remove')
+        self.assertFalse(os.path.exists(self.app))
+        self.assertFalse(os.path.exists(self.entry))
+        self.assertTrue(os.path.exists(self.library))
+
+    def test_a_named_copy_has_an_entry_of_its_own(self):
+        self.run_installer()
+        self.run_installer('--name-suffix', ' (test)', '--dir', os.path.join(self.home, 'Apps'))
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.entry))),
+                         ['frameplayerx-test.desktop', 'frameplayerx.desktop'])
+        self.run_installer('--remove', '--name-suffix', ' (test)', '--dir', os.path.join(self.home, 'Apps'))
+        self.assertEqual(os.listdir(os.path.dirname(self.entry)), ['frameplayerx.desktop'])
+        self.assertTrue(os.path.exists(self.app))
+
+    def test_never_goes_where_the_library_is(self):
+        share = os.path.join(self.home, '.local/share')
+        for options in ([], ['--remove']):
+            with self.assertRaises(fai.Fail):
+                self.run_installer('--dir', share, *options)
+        self.assertEqual(os.listdir(os.path.dirname(self.library)), ['library.sqlite3'])
+
+
 class DesktopLauncher(unittest.TestCase):
     def exec_line(self, launcher):
         here = os.path.dirname(os.path.abspath(__file__))
@@ -513,6 +601,29 @@ class Uninstall(unittest.TestCase):
         with patch.dict(os.environ, env), patch.object(fai.sys.stdin, 'isatty', return_value=False):
             self.assertTrue(fai.ask('Close Steam?'))
             self.assertFalse(fai.ask('Delete your data?', assume=False))
+
+    def test_enter_never_deletes_data(self):
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {'FRAMEPLAYERX_INSTALL_YES': '', 'DISPLAY': ':0'}), \
+                patch.object(fai.shutil, 'which', return_value='/usr/bin/x'), \
+                patch.object(fai.subprocess, 'run') as run:
+            fai.ask('Close Steam?')
+            self.assertEqual(run.call_args.args[0][0], 'kdialog')
+            fai.ask('Delete your data?', assume=False)
+            self.assertEqual(run.call_args.args[0][0], 'zenity')
+            self.assertIn('--default-cancel', run.call_args.args[0])
+
+        # kdialog starts on Yes: without zenity it is asked in the terminal.
+        only_kdialog = lambda cmd: '/usr/bin/kdialog' if cmd == 'kdialog' else None  # noqa: E731
+        with patch.dict(os.environ, {'FRAMEPLAYERX_INSTALL_YES': '', 'DISPLAY': ':0'}), \
+                patch.object(fai.shutil, 'which', side_effect=only_kdialog), \
+                patch.object(fai.subprocess, 'run') as run, \
+                patch.object(fai.sys.stdin, 'isatty', return_value=True), \
+                patch('builtins.input', return_value='') as typed:
+            self.assertFalse(fai.ask('Delete your data?', assume=False))
+            run.assert_not_called()
+            typed.assert_called_once()
 
 
 if __name__ == '__main__':

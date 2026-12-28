@@ -22,10 +22,10 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use url::Url;
 
-use auth::{PlexAuthClient, PlexConnection};
+use auth::{PlexAuthClient, PlexConnection, PlexCredentials};
 
 const JSON_LIMIT: u64 = 32 << 20;
 const PAGE_LIMIT: usize = 200;
@@ -176,7 +176,7 @@ impl PlexSource {
         let Some(auth) = &before.auth else {
             return Ok(());
         };
-        let now = unix_now();
+        let now = auth::now();
         if !force
             && auth
                 .expires_at
@@ -583,6 +583,16 @@ impl Source for PlexSource {
     fn id(&self) -> &str {
         &self.id
     }
+
+    fn account_picture(&self) -> Result<Option<Vec<u8>>> {
+        let credentials = {
+            let config = lock(&self.config);
+            config.auth.clone().unwrap_or_else(|| {
+                PlexCredentials::manual(config.access_token.clone(), config.id.clone())
+            })
+        };
+        self.auth_api.account_picture(&credentials)
+    }
     fn name(&self) -> &str {
         &self.name
     }
@@ -637,6 +647,10 @@ impl Source for PlexSource {
     }
     fn open_playback(&self, location: &str, session: &WatchSession) -> Result<Arc<dyn ByteSource>> {
         self.open_resource(location, Some(session))
+            .map_err(|e| match e {
+                Error::Unsupported(why) => Error::NeedsTranscode(why),
+                e => e,
+            })
     }
     fn picture_request(&self, location: &str) -> Option<(HttpClient, String)> {
         let location = self.parse_location(location).ok()?;
@@ -669,6 +683,16 @@ impl Source for PlexSource {
     }
     fn report_watch(&self, session: &WatchSession, event: WatchEvent) -> Result<()> {
         self.timeline(session, event)
+    }
+    /// Plex doesn't count a play that starts and stops near its end.
+    fn report_offline(&self, video: &Entry, position: f64, watched: bool) -> Result<()> {
+        match self.id_of(&video.location) {
+            Some(id) if watched => self.set_played(&id, true),
+            _ => crate::watch::report_start_and_stop(self, video, position),
+        }
+    }
+    fn track_choice(&self) -> crate::TrackChoice {
+        crate::TrackChoice::ServerIds
     }
     fn playback_tracks(&self, video: &Entry) -> Result<Vec<crate::PlaybackTrack>> {
         self.source_tracks(video)
@@ -783,11 +807,6 @@ impl fmt::Debug for PlexSource {
     }
 }
 
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
 fn container(value: &Value) -> &Value {
     get(value, "MediaContainer").unwrap_or(value)
 }

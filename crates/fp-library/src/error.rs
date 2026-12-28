@@ -36,6 +36,10 @@ pub enum Error {
     /// A [`MediaProber`](crate::MediaProber) could not read the media.
     #[error("probe failed: {0}")]
     Probe(String),
+    /// A [`MediaProber`](crate::MediaProber) could not read the media because
+    /// its source doesn't answer for now; the video stays pending.
+    #[error("its source doesn't answer: {0}")]
+    Unreachable(String),
     #[error("could not start worker thread: {0}")]
     Spawn(#[source] std::io::Error),
     /// The prober gave up on a video for now (it is busy with something
@@ -50,6 +54,15 @@ impl Error {
         Error::Io {
             path: path.into(),
             source,
+        }
+    }
+
+    /// What to keep of it with a video: what the prober said, in the words
+    /// it said it in.
+    pub(crate) fn said(&self) -> String {
+        match self {
+            Error::Probe(said) | Error::Unreachable(said) => said.clone(),
+            e => e.to_string(),
         }
     }
 }

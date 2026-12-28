@@ -30,6 +30,15 @@ fn allowed_v6(ip: Ipv6Addr) -> bool {
 /// Non-loopback IPv4 addresses of interfaces that are up, private ranges
 /// first, for building the pairing URL. Empty when none or on error.
 pub fn lan_addresses() -> Vec<Ipv4Addr> {
+    let mut out = interface_addresses();
+    out.retain(|ip| !ip.is_loopback() && !ip.is_unspecified());
+    // Stable sort: private/link-local (reachable from a phone) first.
+    out.sort_by_key(|ip| !allowed_v4(*ip));
+    out
+}
+
+#[cfg(unix)]
+fn interface_addresses() -> Vec<Ipv4Addr> {
     let mut out = Vec::new();
     let mut ifap: *mut libc::ifaddrs = std::ptr::null_mut();
     // SAFETY: getifaddrs writes a linked list it allocates into `ifap`; we
@@ -52,7 +61,7 @@ pub fn lan_addresses() -> Vec<Ipv4Addr> {
                 // SAFETY: AF_INET addresses are sockaddr_in.
                 let sin = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
                 let ip = Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
-                if !ip.is_loopback() && !ip.is_unspecified() && !out.contains(&ip) {
+                if !out.contains(&ip) {
                     out.push(ip);
                 }
             }
@@ -61,9 +70,118 @@ pub fn lan_addresses() -> Vec<Ipv4Addr> {
     }
     // SAFETY: `ifap` came from a successful getifaddrs and is freed once.
     unsafe { libc::freeifaddrs(ifap) };
-    // Stable sort: private/link-local (reachable from a phone) first.
-    out.sort_by_key(|ip| !allowed_v4(*ip));
     out
+}
+
+/// The network adapter's address of a device this PC has just heard from.
+#[cfg(windows)]
+pub(crate) fn adapter_of(ip: IpAddr) -> Option<String> {
+    use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GetIpNetTable, MIB_IPNETROW_LH, MIB_IPNETTABLE,
+    };
+
+    let IpAddr::V4(ip) = ip else {
+        return None;
+    };
+    // In u64s, for the alignment the records need.
+    let mut buffer = vec![0u64; 1024];
+    let mut result = ERROR_INSUFFICIENT_BUFFER;
+    for _ in 0..3 {
+        let mut bytes = size_of_val(buffer.as_slice()) as u32;
+        // SAFETY: a writable buffer with its length, which the call sets to
+        // the one it needs.
+        result = unsafe { GetIpNetTable(buffer.as_mut_ptr().cast(), &mut bytes, 0) };
+        if result != ERROR_INSUFFICIENT_BUFFER {
+            break;
+        }
+        // Room for a few more, as the table can grow between the calls.
+        buffer.resize(bytes as usize / 8 + 64, 0);
+    }
+    if result != ERROR_SUCCESS {
+        return None;
+    }
+    let table = buffer.as_ptr().cast::<MIB_IPNETTABLE>();
+    // SAFETY: the call filled the buffer with a count and that many records.
+    let rows = unsafe {
+        let first = (&raw const (*table).table).cast();
+        std::slice::from_raw_parts::<MIB_IPNETROW_LH>(first, (*table).dwNumEntries as usize)
+    };
+    rows.iter()
+        .filter(|row| row.dwAddr == u32::from_ne_bytes(ip.octets()))
+        .filter_map(|row| row.bPhysAddr.get(..row.dwPhysAddrLen as usize))
+        // Another of the PC's networks can list it without one.
+        .find(|address| address.iter().any(|&b| b != 0))
+        .map(|address| {
+            let hex: Vec<String> = address.iter().map(|b| format!("{b:02x}")).collect();
+            hex.join(":")
+        })
+}
+
+/// Those of adapters with a way out come first: a PC often has more for
+/// virtual machines, which a phone can't reach.
+#[cfg(windows)]
+fn interface_addresses() -> Vec<Ipv4Addr> {
+    use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER,
+        GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+
+    let flags = GAA_FLAG_INCLUDE_GATEWAYS
+        | GAA_FLAG_SKIP_ANYCAST
+        | GAA_FLAG_SKIP_DNS_SERVER
+        | GAA_FLAG_SKIP_MULTICAST;
+    // In u64s, for the alignment the records need.
+    let mut buffer = vec![0u64; 2048];
+    let mut result = ERROR_BUFFER_OVERFLOW;
+    for _ in 0..3 {
+        let mut bytes = size_of_val(buffer.as_slice()) as u32;
+        // SAFETY: a writable buffer with its length, which the call sets to
+        // the one it needs.
+        result = unsafe {
+            GetAdaptersAddresses(
+                u32::from(AF_INET),
+                flags,
+                std::ptr::null(),
+                buffer.as_mut_ptr().cast(),
+                &mut bytes,
+            )
+        };
+        if result != ERROR_BUFFER_OVERFLOW {
+            break;
+        }
+        buffer.resize(bytes as usize / 8 + 1, 0);
+    }
+    if result != ERROR_SUCCESS {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    let mut next = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+    // SAFETY: the call filled the buffer with a list of records linked by
+    // pointers into it, whose last has a null one. With AF_INET asked for,
+    // every address is a SOCKADDR_IN.
+    unsafe {
+        while let Some(adapter) = next.as_ref() {
+            next = adapter.Next;
+            if adapter.OperStatus != IfOperStatusUp {
+                continue;
+            }
+            let mut unicast = adapter.FirstUnicastAddress;
+            while let Some(address) = unicast.as_ref() {
+                unicast = address.Next;
+                let Some(sin) = address.Address.lpSockaddr.cast::<SOCKADDR_IN>().as_ref() else {
+                    continue;
+                };
+                let ip = Ipv4Addr::from(u32::from_be(sin.sin_addr.S_un.S_addr));
+                found.push((adapter.FirstGatewayAddress.is_null(), ip));
+            }
+        }
+    }
+    found.sort_by_key(|(isolated, _)| *isolated);
+    found.into_iter().map(|(_, ip)| ip).collect()
 }
 
 #[cfg(test)]

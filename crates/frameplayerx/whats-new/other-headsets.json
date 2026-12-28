@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "The PC version is now set up for other SteamVR headsets too, such as a Valve Index, Meta Quest, HTC Vive or Pico. What their buttons do is listed in Settings › Input devices, the new name of Bluetooth and USB, and you can change it there. The Steam Frame's own buttons are under Settings › Frame controller, which used to be called Controller.",
+  "de": "Die PC-Version ist jetzt auch für andere SteamVR-Headsets eingerichtet, etwa Valve Index, Meta Quest, HTC Vive oder Pico. Was deren Tasten tun, steht unter Einstellungen › Eingabegeräte, dem neuen Namen von „Bluetooth und USB“, und lässt sich dort ändern. Die Tasten des Steam Frame finden Sie unter Einstellungen › Frame-Controller, bisher „Controller“.",
+  "es": "La versión para PC ahora también está preparada para otros visores de SteamVR, como Valve Index, Meta Quest, HTC Vive o Pico. Lo que hacen sus botones está en Ajustes › Dispositivos de entrada, el nuevo nombre de «Bluetooth y USB», y puedes cambiarlo allí. Los botones de Steam Frame están en Ajustes › Mando de Frame, que antes se llamaba «Mando».",
+  "fr": "La version PC est désormais aussi prévue pour d’autres casques SteamVR, comme le Valve Index, le Meta Quest, le HTC Vive ou le Pico. Ce que font leurs boutons est indiqué dans Paramètres › Périphériques d’entrée, le nouveau nom de « Bluetooth et USB », et vous pouvez le changer là. Les boutons du Steam Frame sont dans Paramètres › Manette du Frame, qui s’appelait « Manette ».",
+  "pl": "Wersja na komputer jest teraz przygotowana także na inne gogle SteamVR, takie jak Valve Index, Meta Quest, HTC Vive czy Pico. Działanie ich przycisków znajdziesz i zmienisz w Ustawieniach › Urządzenia wejściowe, jak teraz nazywa się „Bluetooth i USB”. Przyciski Steam Frame są w Ustawieniach › Kontroler Frame, wcześniej „Kontroler”.",
+  "ja": "PC 版が、Valve Index、Meta Quest、HTC Vive、Pico など、ほかの SteamVR ヘッドセットにも対応しました。ボタンの動作は設定 › 入力デバイス（旧「Bluetooth と USB」）で確認・変更できます。Steam Frame のボタンは設定 › Frame コントローラー（旧「コントローラー」）にあります。",
+  "zh-CN": "电脑版现在也适配其他 SteamVR 头显，例如 Valve Index、Meta Quest、HTC Vive 或 Pico。它们的按钮功能列在“设置 › 输入设备”（原“蓝牙和 USB”）中，也可以在那里更改。Steam Frame 自己的按钮在“设置 › Frame 控制器”（原“控制器”）中。",
+  "zh-TW": "電腦版現在也適用於其他 SteamVR 頭戴顯示器，例如 Valve Index、Meta Quest、HTC Vive 或 Pico。其按鈕的功能列在「設定 › 輸入裝置」（原「藍牙與 USB」）中，也可以在那裡變更。Steam Frame 自己的按鈕在「設定 › Frame 控制器」（原「控制器」）中。"
+}

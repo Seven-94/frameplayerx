@@ -993,6 +993,7 @@ mod tests {
     /// What making one video's pictures costs, as the library worker does
     /// it: a probe, a 640 px thumbnail at 20 % and a 1280 px frame where it
     /// was left off (here at half way). Prints wall and CPU time.
+    #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "a benchmark: THUMB_BENCH=video"]
     fn thumbnail_cost() {

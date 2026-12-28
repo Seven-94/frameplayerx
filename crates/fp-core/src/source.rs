@@ -41,11 +41,56 @@ pub trait ByteSource: Send + Sync {
     fn remote(&self) -> bool {
         false
     }
+    /// Every reader makes the app that sends it do its work again, so nothing
+    /// but the player should read it.
+    fn one_reader(&self) -> bool {
+        false
+    }
     /// How reading it over the network is going; `None` when it isn't read
     /// through the block cache.
     fn net(&self) -> Option<Arc<NetCounters>> {
         None
     }
+    /// What opens the pieces it names, when it is the playlist of a stream
+    /// that comes in pieces (HLS). Such a playlist is read by FFmpeg's `hls`
+    /// demuxer.
+    fn pieces(&self) -> Option<&dyn Pieces> {
+        None
+    }
+}
+
+/// Opens what the playlist of a stream in pieces names: more playlists, and
+/// the pieces. The playlist holds one [`Run`] of the stream.
+pub trait Pieces: Send + Sync {
+    /// Opens `name`, as the playlist has it. Its reads wait for the network,
+    /// and fail once `stop` is set.
+    fn open(&self, name: &str, stop: Arc<AtomicBool>) -> io::Result<Arc<dyn ByteSource>>;
+    /// Why no more of the stream can be read. Told of a piece it can't open,
+    /// FFmpeg goes on to the next, and so to the end.
+    fn failure(&self) -> Option<String>;
+    /// The whole video's length in seconds; `None` for a live one, which can't
+    /// skip either.
+    fn duration(&self) -> Option<f64>;
+    /// The clock of this run: see [`Run::clock`].
+    fn clock(&self) -> u64;
+    /// What a sound track beside the picture is called. The playlist names
+    /// each by its number; 0 is the picture's own.
+    fn track_name(&self, track: usize) -> Option<String>;
+    /// The stream from the piece that shows at `seconds` on, with these sound
+    /// tracks.
+    fn at(&self, seconds: f64, tracks: &[usize]) -> Option<Run>;
+    /// What comes after this run.
+    fn after(&self, tracks: &[usize]) -> Option<Run>;
+}
+
+/// Pieces whose timestamps go on from each other. An advert put into a
+/// stream has a clock of its own.
+pub struct Run {
+    pub playlist: Arc<dyn ByteSource>,
+    /// Where in the video its first piece starts, seconds.
+    pub start: f64,
+    /// Runs of the same number share a clock.
+    pub clock: u64,
 }
 
 /// Running totals of a network file's reads, counted as they happen.

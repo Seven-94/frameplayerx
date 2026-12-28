@@ -10,6 +10,85 @@ use serde_json::json;
 use crate::test_server::{TestServer, resp};
 
 #[test]
+fn the_account_picture_comes_from_plex_tv() {
+    let token = format!("account-{}", std::process::id());
+    let expected = token.clone();
+    let account = TestServer::start(move |r| match r.path() {
+        "/user" => {
+            assert_eq!(r.header("X-Plex-Token"), Some(expected.as_str()));
+            let base = r.header("Host").unwrap_or_default().to_string();
+            let body = json!({"title": "Sam", "thumb": format!("http://{base}/avatar?c=1")});
+            resp(
+                200,
+                serde_json::to_vec(&body).unwrap(),
+                &[("Content-Type", "application/json")],
+            )
+        }
+        "/avatar" => resp(200, b"picture".to_vec(), &[("Content-Type", "image/png")]),
+        _ => resp(404, Vec::new(), &[]),
+    });
+    let api = PlexAuthClient::with_test_endpoint(&account.base).unwrap();
+    let creds = PlexCredentials::manual(token, "client".into());
+    assert_eq!(
+        api.account_picture(&creds).unwrap(),
+        Some(b"picture".to_vec())
+    );
+}
+
+#[test]
+fn plex_home_members_are_listed_and_switched_to_with_their_pin() {
+    let mine = format!("account-{}", std::process::id());
+    let theirs = format!("member-{}", std::process::id());
+    let pin = (std::process::id() % 10_000).to_string();
+    let (mine2, theirs2, pin2) = (mine.clone(), theirs.clone(), pin.clone());
+    let account = TestServer::start(move |r| {
+        assert_eq!(r.header("X-Plex-Token"), Some(mine2.as_str()));
+        let body = match r.url.as_str() {
+            // Bea linked her own account, in the Home of Sam's.
+            "/user" => r#"{"id":22,"title":"Bea"}"#.to_string(),
+            "/home/users" => r#"<?xml version="1.0" encoding="UTF-8"?>
+<MediaContainer friendlyName="myPlex" size="3">
+<User id="1" uuid="a" admin="1" guest="0" restricted="0" protected="1" title="Sam" username="sam"/>
+<User id="22" uuid="b" admin="0" guest="0" restricted="1" protected="0" title="Bea &amp; Co" username=""/>
+<User id="3" uuid="c" admin="0" guest="0" restricted="1" protected="1" title="Kai" username=""/>
+</MediaContainer>"#
+                .to_string(),
+            p if p == format!("/home/users/3/switch?pin={pin2}") => {
+                format!(r#"<user id="3" title="Kai" authenticationToken="{theirs2}"/>"#)
+            }
+            _ => return resp(401, Vec::new(), &[]),
+        };
+        resp(
+            200,
+            body.into_bytes(),
+            &[("Content-Type", "application/xml")],
+        )
+    });
+    let api = PlexAuthClient::with_test_endpoint(&account.base).unwrap();
+    let creds = PlexCredentials::manual(mine, "client".into());
+    let users = api.home_users(&creds).unwrap();
+    assert_eq!(users.len(), 3);
+    assert!(users[0].protected);
+    assert_eq!(
+        users.iter().map(|u| u.own).collect::<Vec<_>>(),
+        [false, true, false],
+        "the account linked, not the Home's owner"
+    );
+    assert_eq!(
+        (users[1].id.as_str(), users[1].name.as_str()),
+        ("22", "Bea & Co")
+    );
+    let kai = api.switch_home_user(&creds, "3", &pin).unwrap();
+    assert_eq!(kai.access_token, theirs);
+    assert_eq!(kai.client_identifier, "client");
+    assert!(matches!(
+        api.switch_home_user(&creds, "3", "0"),
+        Err(Error::Auth(_))
+    ));
+    assert!(api.switch_home_user(&creds, "../x", "").is_err());
+}
+
+#[test]
 fn rejected_saved_credentials_renew_at_handshake_or_on_a_later_request() {
     for reject_at_handshake in [true, false] {
         let server = TestServer::start(move |r| {
@@ -52,7 +131,7 @@ fn rejected_saved_credentials_renew_at_handshake_or_on_a_later_request() {
         });
         let api = PlexAuthClient::with_test_endpoint(&account.base).unwrap();
         let private = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
-        let auth = serde_json::from_value::<auth::PlexCredentials>(json!({
+        let auth = serde_json::from_value::<PlexCredentials>(json!({
             "access_token":"account-old", "client_identifier":"saved-client",
             "device_key":{"id":"saved-key", "pkcs8":URL_SAFE_NO_PAD.encode(private.as_ref())},
             "expires_at":4_000_000_000_u64,
@@ -208,10 +287,7 @@ fn a_listed_remote_address_has_to_be_encrypted() {
     assert_eq!(tried(&c), [plain]);
     // A linked source's list can come back empty: that doesn't make it typed.
     let mut c = config(plain, Vec::new());
-    c.auth = Some(auth::PlexCredentials::manual(
-        "account".into(),
-        "client".into(),
-    ));
+    c.auth = Some(PlexCredentials::manual("account".into(), "client".into()));
     assert!(tried(&c).is_empty());
 }
 
@@ -491,4 +567,62 @@ fn display_location_is_the_servers_address_then_the_items() {
     );
     assert_eq!(other.display_location(Some(&item)), None);
     assert!(!s.display_location(Some(&item)).unwrap().contains("secret"));
+}
+
+#[test]
+fn a_letter_starts_after_the_items_plex_counts_before_it() {
+    use crate::catalog::{Catalog, CatalogFilter, CatalogQuery, CatalogSort};
+
+    let server = TestServer::start(|r| {
+        let count = |title: &str, size: u32| json!({"title": title, "size": size});
+        let body = match r.path() {
+            "/identity" => json!({"MediaContainer":{"machineIdentifier":"machine"}}),
+            "/library/sections/4/firstCharacter" => {
+                assert!(r.url.contains("unwatched=1"), "{}", r.url);
+                json!({"MediaContainer":{"Directory":[
+                    count("#", 7), count("A", 26), count("E", 3), count("T", 2), count("Ω", 1),
+                ]}})
+            }
+            _ => json!({"MediaContainer":{}}),
+        };
+        resp(
+            200,
+            serde_json::to_vec(&body).unwrap(),
+            &[("Content-Type", "application/json")],
+        )
+    });
+    let source = PlexSource::new(&PlexConfig {
+        id: "source".into(),
+        name: "Plex".into(),
+        url: server.base.clone(),
+        machine_identifier: "machine".into(),
+        access_token: std::process::id().to_string(),
+        connections: Vec::new(),
+        auth: None,
+        insecure_tls: false,
+        parallel_downloads: false,
+        folders_library: false,
+        max_height: None,
+        local_only: false,
+        allow_relay: false,
+    })
+    .unwrap();
+    let mut query = CatalogQuery {
+        parent: Some("section:4".into()),
+        filter: CatalogFilter::Unplayed,
+        start: 60,
+        ..CatalogQuery::default()
+    };
+    assert!(source.has_letters(&query));
+    for (letter, at) in [('#', 0), ('A', 7), ('C', 33), ('T', 36), ('Z', 38)] {
+        assert_eq!(source.letter_start(&query, letter).unwrap(), at, "{letter}");
+    }
+    query.descending = true;
+    for (letter, at) in [('Z', 1), ('T', 1), ('E', 3), ('#', 32)] {
+        assert_eq!(source.letter_start(&query, letter).unwrap(), at, "{letter}");
+    }
+    query.sort = CatalogSort::Added;
+    assert!(!source.has_letters(&query));
+    // An actor's films are in no one library.
+    assert!(!source.has_letters(&CatalogQuery::default()));
 }

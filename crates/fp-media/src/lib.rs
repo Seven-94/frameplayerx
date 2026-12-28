@@ -3,10 +3,12 @@
 //! - `io`: FFmpeg reads through [`fp_core::ByteSource`], so all network
 //!   access stays in Rust.
 //! - [`info`]: stream inspection, including spherical/stereo metadata and HDR.
-//! - `decode`: video (hardware V4L2 first, software fallback), audio and
+//! - `decode`: video (in hardware first, software fallback), audio and
 //!   subtitle decoders.
 //! - `v4l2`: the native V4L2 stateful decoder for H.264/HEVC (10-bit HEVC as
 //!   Q10C), with the Steam Frame's admission-check workaround.
+//! - `gpu`: hardware decoding on a PC, with `vulkan`, on the renderer's own
+//!   device, or on Windows `d3d11`, its pictures shared with Vulkan.
 //! - `mvc`: 3D Blu-ray video (H.264 MVC) on a plain H.264 decoder;
 //! - `frame_seq`: frame sequential 3D, its eyes paired into one picture;
 //!   `second_view`: its second view read from transport streams.
@@ -22,16 +24,21 @@ pub mod audio;
 pub mod bench;
 pub(crate) mod bluray;
 pub mod clock;
+#[cfg(windows)]
+pub(crate) mod d3d11;
 pub(crate) mod decode;
 pub(crate) mod deinterlace;
 pub mod dovi;
 pub mod frame;
 pub(crate) mod frame_seq;
+#[cfg(target_arch = "x86_64")]
+pub(crate) mod gpu;
 pub mod info;
 pub(crate) mod input;
 pub(crate) mod io;
 pub(crate) mod mv_hevc;
 pub(crate) mod mvc;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) mod nal;
 pub mod player;
 pub(crate) mod second_view;
@@ -41,17 +48,26 @@ pub mod thumb;
 #[cfg(test)]
 pub(crate) mod ts_fixture;
 pub(crate) mod unlisted_keys;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) mod v4l2;
+#[cfg(target_arch = "x86_64")]
+pub(crate) mod vulkan;
 
+#[cfg(windows)]
+pub use d3d11::set_decoder_gpu;
 pub use decode::{
-    HwDecode, av1_hardware, hardware_sessions, hevc_10bit_hardware, set_hevc_10bit_hardware,
-    set_shared_frames, shared_frames,
+    HwDecode, av1_hardware, hardware_sessions, hevc_10bit_hardware, pc_hardware,
+    set_hevc_10bit_hardware, set_shared_frames, shared_frames,
 };
 pub use frame::{ColorInfo, PixelLayout, Q10cPicture, SharedPicture, VideoFrame};
 pub use info::{MediaInfo, StreamInfo, StreamKind};
-pub use player::{LastJump, Player, PlayerConfig, PlayerState, Restart, Stats, Timeline, Tracks};
+pub use player::{
+    LastJump, Player, PlayerConfig, PlayerState, Restart, Stats, Stopped, Timeline, Tracks,
+};
 pub use subtitle::Cue;
 pub use v4l2::free_steam_browser_decoder;
+#[cfg(target_arch = "x86_64")]
+pub use vulkan::{RendererDevice, set_decoder_device};
 
 use fp_ffmpeg_sys as ff;
 
@@ -79,6 +95,18 @@ pub enum Error {
     /// even with nothing else open.
     #[error("too big for the hardware decoder: {0}")]
     HardwareTooBig(String),
+    /// The Frame lists no hardware decoder for the codec.
+    #[error("{0}")]
+    NoHardwareDecoder(String),
+    /// The hardware decoder's driver ran out of memory.
+    #[error("{0}")]
+    HardwareMemory(String),
+    /// The hardware decoder's driver had no session or buffer to spare.
+    #[error("{0}")]
+    HardwareTaken(String),
+    /// Why the server didn't send its transcoding stream from another time.
+    #[error(transparent)]
+    Refused(std::io::Error),
     #[error("audio output: {0}")]
     Audio(String),
     #[error("I/O: {0}")]
@@ -86,6 +114,10 @@ pub enum Error {
     #[error("interrupted")]
     Interrupted,
 }
+
+/// Linux's and Windows' C runtime's numbers for them, as FFmpeg passes them on.
+const ENOMEM: i32 = 12;
+const EBUSY: i32 = 16;
 
 impl Error {
     /// The file was read but can't play here: a codec or container this
@@ -97,13 +129,33 @@ impl Error {
             Error::NoStream(_)
             | Error::Unsupported(_)
             | Error::HardwareBusy(..)
-            | Error::HardwareTooBig(_) => true,
+            | Error::HardwareTooBig(_)
+            | Error::NoHardwareDecoder(_)
+            | Error::HardwareMemory(_)
+            | Error::HardwareTaken(_)
+            | Error::Refused(_) => true,
             Error::Ffmpeg { code, .. } => {
                 *code == ff::AVERROR_INVALIDDATA_
                     || *code == ff::AVERROR_DECODER_NOT_FOUND_
                     || *code == ff::AVERROR_DEMUXER_NOT_FOUND_
             }
             Error::Disc(_) | Error::Audio(_) | Error::Io(_) | Error::Interrupted => false,
+        }
+    }
+
+    /// Whether the hardware decoder had no memory, session or buffer left for
+    /// the video, which it may take once others let go of it.
+    pub fn out_of_room(&self) -> bool {
+        matches!(self, Error::HardwareBusy(..) | Error::HardwareTaken(_))
+            || self.out_of_memory()
+            || matches!(self, Error::Ffmpeg { code, .. } if *code == ff::averror(EBUSY))
+    }
+
+    pub(crate) fn out_of_memory(&self) -> bool {
+        match self {
+            Error::HardwareMemory(_) => true,
+            Error::Ffmpeg { code, .. } => *code == ff::averror(ENOMEM),
+            _ => false,
         }
     }
 

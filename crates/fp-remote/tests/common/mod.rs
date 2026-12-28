@@ -15,6 +15,7 @@ pub fn hub() -> RemoteHub {
         bind_address: IpAddr::V4(Ipv4Addr::LOCALHOST),
         deovr_port: 0,
         web_port: 0,
+        cast_port: 0,
         ..RemoteConfig::default()
     })
     .unwrap()
@@ -28,7 +29,7 @@ pub fn playing(location: &str, position: f64) -> PlaybackStatus {
         position,
         speed: 1.0,
         playing: true,
-        sampled_at_ms: fp_core::playback::now_ms(),
+        sampled_at_ms: fp_core::time::now_ms(),
     }
 }
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generates FramePlayerX's Steam library artwork into assets/steam/.
+"""Generates FramePlayerX's Steam library artwork into assets/steam/, and the
+Windows setup program's picture into assets/windows/.
 
 Sizes follow Steam's non-Steam-game artwork: portrait capsule 600x900,
 hero 3840x1240, logo 1280x720 (transparent), wide capsule 920x430 and a
@@ -95,6 +96,15 @@ def wordmark(img, x, y, height, centered=False):
     img.paste(fill, (0, 0), mask)
 
 
+def setup():
+    """The picture beside the setup program's last page: 164x314, three times
+    as large for sharp screens."""
+    s = canvas(492, 942)
+    place(s, mark(380), 246, 400)
+    wordmark(s, 246, 690, 58, centered=True)
+    return s.convert("RGB")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     p = canvas(600, 900)
@@ -121,6 +131,7 @@ def main():
     logo.save(OUT / "logo.png")
 
     icon(256).save(OUT / "icon.png")
+    setup().save(ROOT / "assets" / "windows" / "setup.png")
     for f in sorted(OUT.iterdir()):
         print(f, Image.open(f).size)
 

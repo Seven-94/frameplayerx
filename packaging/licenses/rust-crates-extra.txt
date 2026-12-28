@@ -477,7 +477,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-Crates: russh, russh-cryptovec, russh-util
+Crates: pageant, russh, russh-cryptovec, russh-util
 Licence: Apache-2.0; the text names no holder, Cargo.toml names Pierre-Étienne Meunier <pe@pijul.org> and Eugeny <e@ajenti.org>
 Source: https://github.com/Eugeny/russh (LICENSE.txt)
 ==============================================================================

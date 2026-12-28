@@ -115,6 +115,16 @@ fn vc1_field_coded(extradata: &[u8]) -> bool {
 }
 
 impl StreamInfo {
+    /// Its picture's width and height, one eye's where the two decode side by
+    /// side.
+    pub fn shown_size(&self) -> (u32, u32) {
+        if self.mvc || self.mv_hevc || self.frame_sequential {
+            (self.width / 2, self.height)
+        } else {
+            (self.width, self.height)
+        }
+    }
+
     /// A stream nothing else is known of yet.
     pub fn new(index: usize, kind: StreamKind) -> StreamInfo {
         StreamInfo {

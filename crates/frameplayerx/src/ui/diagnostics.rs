@@ -4,8 +4,20 @@
 
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea};
-use super::{Action, View, icons, page};
+use super::{Actions, View, icons, page};
 use egui::RichText;
+
+/// Reports sent to us.
+#[derive(Clone, Debug)]
+pub enum ReportAction {
+    /// Send the crash report the start offered, or don't.
+    SendCrash,
+    DismissCrash,
+    /// Settings › About › Send diagnostics, and its page's Send and close.
+    OpenDiagnostics,
+    SendDiagnostics,
+    CloseDiagnostics,
+}
 
 #[derive(Default)]
 pub struct Form {
@@ -40,7 +52,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
         return;
     };
     if page::header(ui, tr!("diagnostics-title"), None, |_| {}) {
-        actions.push(Action::CloseDiagnostics);
+        actions.push(ReportAction::CloseDiagnostics);
         return;
     }
     egui::ScrollArea::vertical()
@@ -87,7 +99,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
         });
 }
 
-fn buttons(ui: &mut egui::Ui, f: &mut Form, actions: &mut Vec<Action>) {
+fn buttons(ui: &mut egui::Ui, f: &mut Form, actions: &mut Actions) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         if f.sending {
@@ -107,7 +119,7 @@ fn buttons(ui: &mut egui::Ui, f: &mut Form, actions: &mut Vec<Action>) {
             })
             .inner;
         if send.clicked() {
-            actions.push(Action::SendDiagnostics);
+            actions.push(ReportAction::SendDiagnostics);
         }
         let label = if f.shown.is_some() {
             tr!("crash-hide-report")
@@ -126,7 +138,7 @@ fn buttons(ui: &mut egui::Ui, f: &mut Form, actions: &mut Vec<Action>) {
             };
         }
         if widgets::button(ui, None, tr!("common-cancel"), Kind::Ghost).clicked() {
-            actions.push(Action::CloseDiagnostics);
+            actions.push(ReportAction::CloseDiagnostics);
         }
         if !gathered {
             ui.spinner();
@@ -159,7 +171,7 @@ fn report(ui: &mut egui::Ui, f: &mut Form) {
         });
 }
 
-fn sent(ui: &mut egui::Ui, f: &Form, actions: &mut Vec<Action>) {
+fn sent(ui: &mut egui::Ui, f: &Form, actions: &mut Actions) {
     ui.add_space(18.0);
     ui.horizontal(|ui| {
         ui.label(
@@ -183,6 +195,6 @@ fn sent(ui: &mut egui::Ui, f: &Form, actions: &mut Vec<Action>) {
     }
     ui.add_space(16.0);
     if widgets::button(ui, Some(icons::CHECK), tr!("common-done"), Kind::Primary).clicked() {
-        actions.push(Action::CloseDiagnostics);
+        actions.push(ReportAction::CloseDiagnostics);
     }
 }

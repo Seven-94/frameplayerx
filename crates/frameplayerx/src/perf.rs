@@ -367,11 +367,18 @@ struct Counters {
 
 impl Counters {
     fn read(heat: &HeatFiles) -> Counters {
+        #[cfg(not(windows))]
         let file = |p: &str| std::fs::read_to_string(p).ok();
         Counters {
             at: Instant::now(),
+            #[cfg(windows)]
+            cpu: crate::platform::win::system::cpu_times(),
+            #[cfg(not(windows))]
             cpu: file("/proc/stat").as_deref().and_then(cpu_times),
             gpu: gpu_clients(),
+            #[cfg(windows)]
+            mem: crate::platform::win::system::memory(),
+            #[cfg(not(windows))]
             mem: file("/proc/meminfo").as_deref().and_then(meminfo),
             asked_mhz: asked_clock(),
             cpu_heat: heat.read(Chip::Cpu),
@@ -411,6 +418,7 @@ impl Counters {
 
 /// From /proc/stat: busy and total time of all cores (ticks). Waiting for I/O
 /// counts as idle; guest time is already in user time.
+#[cfg_attr(windows, allow(dead_code))]
 fn cpu_times(stat: &str) -> Option<(u64, u64)> {
     let first = stat.lines().next()?.strip_prefix("cpu ")?;
     let v: Vec<u64> = first
@@ -424,6 +432,7 @@ fn cpu_times(stat: &str) -> Option<(u64, u64)> {
 }
 
 /// A `Key:   123 kB` value from /proc/meminfo, bytes.
+#[cfg_attr(windows, allow(dead_code))]
 fn kb_field(text: &str, key: &str) -> Option<u64> {
     let line = text.lines().find(|l| l.starts_with(key))?;
     let kb: u64 = line[key.len()..]
@@ -436,6 +445,7 @@ fn kb_field(text: &str, key: &str) -> Option<u64> {
 }
 
 /// Total and available memory, bytes.
+#[cfg_attr(windows, allow(dead_code))]
 fn meminfo(text: &str) -> Option<(u64, u64)> {
     Some((kb_field(text, "MemTotal")?, kb_field(text, "MemAvailable")?))
 }

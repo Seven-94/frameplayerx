@@ -434,6 +434,14 @@ pub struct CatalogQuery {
     pub playlist: bool,
 }
 
+impl CatalogQuery {
+    /// Whether the listing comes in the order of its titles, which a search
+    /// (best match first) and a playlist don't.
+    pub(crate) fn by_title(&self) -> bool {
+        self.sort == CatalogSort::Name && self.search.trim().is_empty() && !self.playlist
+    }
+}
+
 impl Default for CatalogQuery {
     fn default() -> CatalogQuery {
         CatalogQuery {
@@ -648,6 +656,16 @@ pub trait Catalog: Send + Sync {
     fn items(&self, query: &CatalogQuery) -> Result<CatalogPage>;
     fn shuffled(&self, query: &CatalogQuery) -> Result<Vec<String>>;
     fn facets(&self, query: &CatalogQuery) -> Result<CatalogFacets>;
+    /// Whether [`Catalog::letter_start`] can find letters in this listing.
+    /// Performs no I/O.
+    fn has_letters(&self, _query: &CatalogQuery) -> bool {
+        false
+    }
+    /// Where `letter` starts (see [`fp_core::letters`]) in a listing sorted
+    /// by title, whatever page `query` is of.
+    fn letter_start(&self, _query: &CatalogQuery, _letter: char) -> Result<usize> {
+        Err(Error::Unsupported("letters of a listing".into()))
+    }
     fn item(&self, id: &str) -> Result<CatalogItem>;
     fn seasons(&self, series: &str) -> Result<Vec<CatalogItem>>;
     fn next_up(&self, series: Option<&str>, limit: usize) -> Result<Vec<CatalogItem>>;

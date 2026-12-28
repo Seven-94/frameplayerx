@@ -1,8 +1,12 @@
 //! An opened container: format context over our I/O context.
 
+mod runs;
+
+pub(crate) use runs::begins_anew;
+
 use crate::bluray::Title;
 use crate::decode::Packet;
-use crate::io::IoContext;
+use crate::io::{IoContext, PieceOpener, close_piece, open_piece};
 use crate::nal::{NalReader, Packing};
 use crate::second_view::{BASE_PID, ENHANCEMENT_PID, SECOND_PID, SecondView};
 use crate::{Result, check};
@@ -30,6 +34,8 @@ const UNLISTED_MISSES: u8 = 2;
 pub struct Input {
     pub(crate) fmt: *mut ff::AVFormatContext,
     _io: IoContext,
+    /// Opens the pieces of a stream that comes in pieces; FFmpeg points to it.
+    _pieces: Option<Box<PieceOpener>>,
     _interrupt: Arc<AtomicBool>,
     pub name: String,
     origin: f64,
@@ -52,6 +58,8 @@ pub struct Input {
     pair: Option<Pair>,
     /// A Blu-ray title, of which this input reads the first clip itself.
     title: Option<Box<Playing>>,
+    /// A stream in pieces, of which it reads the first run.
+    runs: Option<Box<runs::Runs>>,
     /// The video stream being played, once chosen ([`Input::play_video`]).
     video: Option<usize>,
     unlisted: Unlisted,
@@ -140,6 +148,15 @@ struct Pair {
 // SAFETY: an Input is owned and used by one thread at a time.
 unsafe impl Send for Input {}
 
+/// What kept a stream in pieces from being read, which FFmpeg takes for its
+/// end.
+fn stream_failed(src: &dyn ByteSource) -> Result<()> {
+    match src.pieces().and_then(fp_core::source::Pieces::failure) {
+        Some(e) => Err(crate::Error::Io(std::io::Error::other(e))),
+        None => Ok(()),
+    }
+}
+
 unsafe extern "C" fn interrupt_cb(opaque: *mut c_void) -> c_int {
     // SAFETY: opaque points at the AtomicBool kept alive by Input's Arc.
     let flag = unsafe { &*(opaque as *const AtomicBool) };
@@ -196,8 +213,37 @@ impl Input {
         name: &str,
         interrupt: Arc<AtomicBool>,
     ) -> Result<Input> {
+        let mut input = Input::open_format(src.clone(), name, interrupt)?;
+        // SAFETY: the format is open.
+        let found = unsafe { ff::avformat_find_stream_info(input.fmt, std::ptr::null_mut()) };
+        check(found, "find stream info")?;
+        input.find_wmv_length()?;
+        // MPEG-TS streams appear while probing.
+        input.pair_views(src.clone());
+        input.origin = input.timeline_start();
+        input.read_first_packets();
+        if let Some(p) = &input.pair {
+            input.mvc_in_band.push(p.base);
+        }
+        input.start_runs(src);
+        Ok(input)
+    }
+
+    /// Opens `src` without looking into its streams.
+    fn open_format(
+        src: Arc<dyn ByteSource>,
+        name: &str,
+        interrupt: Arc<AtomicBool>,
+    ) -> Result<Input> {
         let io = IoContext::new(src.clone(), interrupt.clone())?;
         let cname = CString::new(name.replace('\0', "")).unwrap_or_default();
+        let pieces = src.pieces().map(|_| {
+            Box::new(PieceOpener {
+                playlist: src.clone(),
+                interrupt: interrupt.clone(),
+            })
+        });
+        let mut options = std::ptr::null_mut();
         // SAFETY: standard FFmpeg open sequence with a custom pb; on failure
         // avformat_open_input frees the context itself.
         unsafe {
@@ -213,18 +259,32 @@ impl Input {
                 callback: Some(interrupt_cb),
                 opaque: Arc::as_ptr(&interrupt) as *mut c_void,
             };
-            check(
-                ff::avformat_open_input(
-                    &mut fmt,
-                    cname.as_ptr(),
-                    std::ptr::null(),
-                    std::ptr::null_mut(),
-                ),
-                "open input",
-            )?;
-            let mut input = Input {
+            let mut format = std::ptr::null();
+            if let Some(opener) = &pieces {
+                (*fmt).opaque = &raw const **opener as *mut c_void;
+                (*fmt).io_open = Some(open_piece);
+                (*fmt).io_close2 = Some(close_piece);
+                format = ff::av_find_input_format(c"hls".as_ptr());
+                // Our names say nothing of what a piece is, and only we open
+                // them.
+                for (key, value) in [
+                    (c"allowed_extensions", c"ALL"),
+                    (c"extension_picky", c"0"),
+                    (c"http_persistent", c"0"),
+                    // The playlist starts where to start.
+                    (c"live_start_index", c"0"),
+                ] {
+                    ff::av_dict_set(&mut options, key.as_ptr(), value.as_ptr(), 0);
+                }
+            }
+            let opened = ff::avformat_open_input(&mut fmt, cname.as_ptr(), format, &mut options);
+            ff::av_dict_free(&mut options);
+            stream_failed(&*src)?;
+            check(opened, "open input")?;
+            Ok(Input {
                 fmt,
                 _io: io,
+                _pieces: pieces,
                 _interrupt: interrupt,
                 name: name.to_string(),
                 origin: 0.0,
@@ -235,22 +295,20 @@ impl Input {
                 deinterlace: None,
                 pair: None,
                 title: None,
+                runs: None,
                 video: None,
                 unlisted: Unlisted::default(),
-            };
-            check(
-                ff::avformat_find_stream_info(fmt, std::ptr::null_mut()),
-                "find stream info",
-            )?;
-            input.find_wmv_length()?;
-            // MPEG-TS streams appear while probing.
-            input.pair_views(src);
-            input.origin = input.timeline_start();
-            input.read_first_packets();
-            if let Some(p) = &input.pair {
-                input.mvc_in_band.push(p.base);
-            }
-            Ok(input)
+            })
+        }
+    }
+
+    /// Whether it can go to another place. A stream read as it arrives can't,
+    /// nor can a live one in pieces, whose old pieces go.
+    pub(crate) fn seekable(&self) -> bool {
+        match &self.runs {
+            Some(runs) => runs.seekable(),
+            // SAFETY: our I/O context lives as long as the input.
+            None => unsafe { (*self._io.as_ptr()).seekable != 0 },
         }
     }
 
@@ -422,6 +480,7 @@ impl Input {
             // SAFETY: streams are valid while the input is open.
             unsafe { (*st).discard = discard };
         }
+        self.keep_in_runs(kept);
     }
 
     /// Reads up to the second packet of each H.264 and HEVC video stream,
@@ -544,6 +603,9 @@ impl Input {
     /// Seeks so the next packets start at or before `seconds` on the media's
     /// timeline (see [`Input::origin`]).
     pub fn seek(&mut self, seconds: f64) -> Result<()> {
+        if self.runs.is_some() {
+            return self.seek_runs(seconds, false);
+        }
         match self.title.as_ref().map(|t| t.locate(seconds)) {
             Some((k, at)) => self.seek_clip(k, at, false),
             None => self.seek_file(seconds),
@@ -766,6 +828,9 @@ impl Input {
     /// Seeks so the next packets start at the first keyframe after
     /// `seconds`.
     pub(crate) fn seek_after(&mut self, seconds: f64) -> Result<()> {
+        if self.runs.is_some() {
+            return self.seek_runs(seconds, true);
+        }
         match self.title.as_ref().map(|t| t.locate(seconds)) {
             Some((k, at)) => self.seek_clip(k, at, true),
             None => self.seek_after_file(seconds),
@@ -887,7 +952,7 @@ impl Input {
         after_dts: i64,
         after_pos: i64,
     ) -> Vec<i64> {
-        if self.title.is_some() {
+        if self.title.is_some() || self.runs.is_some() {
             return Vec::new();
         }
         let Some(&st) = self.streams().get(stream_index) else {
@@ -985,6 +1050,9 @@ impl Input {
 
     /// Reads the next packet into `pkt`. Returns false at the end.
     pub fn read(&mut self, pkt: *mut ff::AVPacket) -> Result<bool> {
+        if self.runs.is_some() {
+            return self.read_runs(pkt);
+        }
         if self.title.is_none() {
             return self.read_file(pkt);
         }
@@ -1110,6 +1178,7 @@ impl Input {
         // SAFETY: pkt is a valid allocated packet owned by the caller.
         let r = unsafe { ff::av_read_frame(self.fmt, pkt) };
         if r == ff::AVERROR_EOF_ {
+            stream_failed(&*self._io.source())?;
             return Ok(false);
         }
         check(r, "read packet")?;

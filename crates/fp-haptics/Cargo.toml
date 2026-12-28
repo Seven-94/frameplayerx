@@ -12,7 +12,6 @@ workspace = true
 
 [dependencies]
 fp-core.workspace = true
-libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -20,6 +19,16 @@ thiserror.workspace = true
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 # The Handy cloud API (HTTPS).
 ureq = { workspace = true, features = ["rustls", "platform-verifier"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Devices_Communication",
+    "Win32_Foundation",
+    "Win32_System_Registry",
+] }
 
 [dev-dependencies]
 tiny_http.workspace = true

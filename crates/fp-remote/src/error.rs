@@ -14,10 +14,11 @@ pub enum RemoteError {
         #[source]
         source: std::io::Error,
     },
-    /// The pairing token file could not be read or written.
-    #[error("pairing token file {path}: {source}")]
+    /// A file with random digits (the pairing token, what casting apps know
+    /// the receiver by) could not be read or written.
+    #[error("{path}: {source}")]
     TokenFile {
-        /// Path the app configured for the token.
+        /// The file's path.
         path: PathBuf,
         #[source]
         source: std::io::Error,

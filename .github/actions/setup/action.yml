@@ -69,5 +69,5 @@ runs:
       uses: actions/cache/restore@v6
       with:
         path: third_party/ffmpeg
-        key: ffmpeg-${{ hashFiles('tools/build-ffmpeg.sh', 'tools/requirements.txt') }}
+        key: ffmpeg-${{ hashFiles('tools/build-ffmpeg.sh', 'tools/ffmpeg-vulkan.patch', 'tools/requirements.txt') }}
         fail-on-cache-miss: true

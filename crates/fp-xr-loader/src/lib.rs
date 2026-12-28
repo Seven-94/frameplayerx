@@ -9,9 +9,13 @@
 //! `$XR_RUNTIME_JSON`, then `$XDG_CONFIG_HOME` (default `~/.config`), then each
 //! entry of `$XDG_CONFIG_DIRS` (default `/etc/xdg`), then `/etc`; in each,
 //! `openxr/1/active_runtime.<arch>.json` before `openxr/1/active_runtime.json`.
+//! Without any of them, as before SteamVR has made itself the active one, it is
+//! the SteamVR installed.
+//! On Windows it is `$XR_RUNTIME_JSON`, then the registry's `ActiveRuntime`.
 
 use openxr::sys;
 use serde::Serialize;
+use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -31,20 +35,87 @@ pub struct SearchEnv {
     pub xdg_config_home: Option<String>,
     pub home: Option<String>,
     pub xdg_config_dirs: Option<String>,
+    /// The manifest the Windows registry names.
+    pub registry: Option<String>,
+    /// `openvrpaths.vrpath`, in which SteamVR on Linux says where it is.
+    pub openvr_paths: Option<String>,
     pub arch: &'static str,
 }
 
 impl SearchEnv {
     pub fn from_process() -> Self {
         let get = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        let (xdg_config_home, home) = (get("XDG_CONFIG_HOME"), get("HOME"));
+        let config = config_home(xdg_config_home.as_ref(), home.as_ref());
         SearchEnv {
             xr_runtime_json: get("XR_RUNTIME_JSON"),
-            xdg_config_home: get("XDG_CONFIG_HOME"),
-            home: get("HOME"),
+            xdg_config_home,
+            home,
             xdg_config_dirs: get("XDG_CONFIG_DIRS"),
+            registry: registry_runtime(),
+            openvr_paths: config
+                .and_then(|c| std::fs::read_to_string(c.join("openvr/openvrpaths.vrpath")).ok()),
             arch: std::env::consts::ARCH,
         }
     }
+}
+
+fn config_home(xdg_config_home: Option<&String>, home: Option<&String>) -> Option<PathBuf> {
+    match (xdg_config_home, home) {
+        (Some(c), _) => Some(c.into()),
+        (None, Some(h)) => Some(Path::new(h).join(".config")),
+        _ => None,
+    }
+}
+
+/// The manifests of the SteamVR installed on Linux: where it says it is, then
+/// where Steam puts it.
+fn steamvr_manifests(env: &SearchEnv) -> Vec<PathBuf> {
+    let json = env.openvr_paths.as_deref();
+    let paths: serde_json::Value = json
+        .and_then(|t| serde_json::from_str(t).ok())
+        .unwrap_or_default();
+    let said = paths["runtime"].as_array().into_iter().flatten();
+    let mut folders: Vec<PathBuf> = said.filter_map(|p| p.as_str().map(PathBuf::from)).collect();
+    if let Some(home) = &env.home {
+        for steam in [".local/share/Steam", ".steam/steam"] {
+            folders.push(Path::new(home).join(steam).join("steamapps/common/SteamVR"));
+        }
+    }
+    folders
+        .into_iter()
+        .map(|f| f.join("steamxr_linux64.json"))
+        .collect()
+}
+
+#[cfg(not(windows))]
+fn registry_runtime() -> Option<String> {
+    None
+}
+
+/// `HKLM\SOFTWARE\Khronos\OpenXR\1`, `ActiveRuntime`.
+#[cfg(windows)]
+fn registry_runtime() -> Option<String> {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    use windows_sys::w;
+
+    let mut text = [0u16; 1024];
+    let mut bytes = size_of_val(&text) as u32;
+    // SAFETY: NUL-terminated names and a buffer with its length.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!("SOFTWARE\\Khronos\\OpenXR\\1"),
+            w!("ActiveRuntime"),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            text.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    let len = text.iter().position(|&c| c == 0)?;
+    (read == ERROR_SUCCESS && len > 0).then(|| String::from_utf16_lossy(&text[..len]))
 }
 
 /// Every candidate manifest path, in loader search order.
@@ -52,12 +123,11 @@ pub fn candidate_paths(env: &SearchEnv) -> Vec<PathBuf> {
     if let Some(p) = &env.xr_runtime_json {
         return vec![PathBuf::from(p)];
     }
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    match (&env.xdg_config_home, &env.home) {
-        (Some(c), _) => dirs.push(c.into()),
-        (None, Some(h)) => dirs.push(Path::new(h).join(".config")),
-        _ => {}
+    if cfg!(windows) {
+        return env.registry.iter().map(PathBuf::from).collect();
     }
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    dirs.extend(config_home(env.xdg_config_home.as_ref(), env.home.as_ref()));
     let config_dirs = env
         .xdg_config_dirs
         .clone()
@@ -76,6 +146,7 @@ pub fn candidate_paths(env: &SearchEnv) -> Vec<PathBuf> {
         out.push(d.join("openxr/1").join(&arch_name));
         out.push(d.join("openxr/1/active_runtime.json"));
     }
+    out.extend(steamvr_manifests(env));
     out
 }
 
@@ -91,18 +162,21 @@ pub fn parse_manifest(manifest_path: &Path, json: &str) -> Result<RuntimeManifes
         .filter(|l| !l.is_empty())
         .ok_or("no runtime.library_path")?
         .to_string();
-    let canonical =
-        std::fs::canonicalize(manifest_path).unwrap_or_else(|_| manifest_path.to_path_buf());
+    let canonical = real_path(manifest_path).unwrap_or_else(|_| manifest_path.to_path_buf());
     let lib = Path::new(&library_path);
     let resolved = if lib.is_absolute() {
         lib.to_path_buf()
-    } else if library_path.contains('/') {
+    } else if library_path.contains('/') || cfg!(windows) && library_path.contains('\\') {
         canonical.parent().unwrap_or(Path::new("/")).join(lib)
     } else {
         // A bare file name goes through the dynamic linker search path.
         lib.to_path_buf()
     };
-    let resolved = std::fs::canonicalize(&resolved).unwrap_or(resolved);
+    // A bare name is for the system to find.
+    let resolved = match resolved.parent() {
+        Some(p) if !p.as_os_str().is_empty() => real_path(&resolved).unwrap_or(resolved),
+        _ => resolved,
+    };
     Ok(RuntimeManifest {
         manifest_path: manifest_path.display().to_string(),
         canonical_manifest_path: canonical.display().to_string(),
@@ -118,6 +192,16 @@ pub fn parse_manifest(manifest_path: &Path, json: &str) -> Result<RuntimeManifes
             .and_then(|f| f.as_str())
             .map(str::to_string),
     })
+}
+
+/// `path` with its links followed. Windows would write it as `\\?\C:\...`,
+/// which not every runtime takes for its own folder, and has no links here.
+fn real_path(path: &Path) -> std::io::Result<PathBuf> {
+    if cfg!(windows) {
+        std::path::absolute(path)
+    } else {
+        std::fs::canonicalize(path)
+    }
 }
 
 /// Finds and parses the active runtime manifest.
@@ -147,17 +231,50 @@ pub struct LoadedRuntime {
     pub entry: openxr::Entry,
     pub runtime_interface_version: u32,
     pub runtime_api_version: String,
+    library: ManuallyDrop<libloading::Library>,
+}
+
+impl LoadedRuntime {
+    /// Unloads a runtime that made no instance, as the OpenXR loader does:
+    /// SteamVR looks for a headset once each time it is loaded.
+    ///
+    /// # Safety
+    /// Nothing made from `entry` may be left.
+    pub unsafe fn unload(self) {
+        let LoadedRuntime { entry, library, .. } = self;
+        drop(entry);
+        drop(ManuallyDrop::into_inner(library));
+    }
+}
+
+#[cfg(not(windows))]
+fn open_library(path: &str) -> Result<libloading::Library, libloading::Error> {
+    // SAFETY: the active runtime's own library; its initialisers are meant
+    // to run in any OpenXR app.
+    unsafe { libloading::Library::new(path) }
+}
+
+/// Finds the libraries the runtime needs beside it, as the OpenXR loader
+/// does.
+#[cfg(windows)]
+fn open_library(path: &str) -> Result<libloading::Library, libloading::Error> {
+    use libloading::os::windows::{
+        LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, Library,
+    };
+    let flags = LOAD_LIBRARY_SEARCH_DEFAULT_DIRS | LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR;
+    // SAFETY: as above.
+    unsafe { Library::load_with_flags(path, flags) }.map(Into::into)
 }
 
 /// Loads the runtime library and performs loader/runtime negotiation.
 ///
-/// The library stays loaded for the life of the process: runtimes start
-/// threads and register atexit handlers that must not outlive their code.
+/// The library stays loaded for the life of the process, unless
+/// [`LoadedRuntime::unload`]ed: runtimes start threads and register atexit
+/// handlers that must not outlive their code.
 pub fn load_runtime(manifest: &RuntimeManifest) -> Result<LoadedRuntime, String> {
-    // SAFETY: the active runtime's own library; its initialisers are meant
-    // to run in any OpenXR app.
-    let lib = unsafe { libloading::Library::new(&manifest.resolved_library_path) }
-        .map_err(|e| format!("dlopen {}: {e}", manifest.resolved_library_path))?;
+    let lib = open_library(&manifest.resolved_library_path)
+        .map(ManuallyDrop::new)
+        .map_err(|e| format!("loading {}: {e}", manifest.resolved_library_path))?;
     // SAFETY: the OpenXR loader interface fixes this symbol's signature.
     let negotiate: NegotiateFn = unsafe {
         *lib.get::<NegotiateFn>(b"xrNegotiateLoaderRuntimeInterface\0")
@@ -188,16 +305,16 @@ pub fn load_runtime(manifest: &RuntimeManifest) -> Result<LoadedRuntime, String>
     let gipa = req
         .get_instance_proc_addr
         .ok_or("runtime returned no xrGetInstanceProcAddr")?;
-    // SAFETY: gipa comes from the runtime, which stays loaded (forgotten
-    // below).
+    // SAFETY: gipa comes from the runtime, which stays loaded for as long as
+    // the entry.
     let entry = unsafe { openxr::Entry::from_get_instance_proc_addr(gipa, &()) }
         .map_err(|e| format!("resolving core entry points: {e}"))?;
-    std::mem::forget(lib);
     let v = req.runtime_api_version;
     Ok(LoadedRuntime {
         entry,
         runtime_interface_version: req.runtime_interface_version,
         runtime_api_version: format!("{}.{}.{}", v.major(), v.minor(), v.patch()),
+        library: lib,
     })
 }
 
@@ -211,6 +328,8 @@ mod tests {
             xdg_config_home: None,
             home: Some("/home/deck".into()),
             xdg_config_dirs: None,
+            registry: None,
+            openvr_paths: None,
             arch: "aarch64",
         }
     }
@@ -224,6 +343,25 @@ mod tests {
         assert_eq!(candidate_paths(&e), vec![PathBuf::from("/x/rt.json")]);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_runtimes_come_from_the_registry() {
+        let e = SearchEnv {
+            registry: Some(r"C:\SteamVR\steamxr_win64.json".into()),
+            ..env()
+        };
+        let path = PathBuf::from(r"C:\SteamVR\steamxr_win64.json");
+        assert_eq!(candidate_paths(&e), std::slice::from_ref(&path));
+        // As SteamVR writes it.
+        let json = r#"{"file_format_version" : "1.0.0", "runtime" : {
+            "library_path" : "bin\\vrclient_x64.dll", "name": "SteamVR",
+            "VALVE_runtime_is_steamvr" : true}}"#;
+        let m = parse_manifest(&path, json).unwrap();
+        assert!(m.is_steamvr);
+        assert_eq!(m.resolved_library_path, r"C:\SteamVR\bin\vrclient_x64.dll");
+    }
+
+    #[cfg(not(windows))]
     #[test]
     fn default_search_order() {
         let got: Vec<String> = candidate_paths(&env())
@@ -239,10 +377,35 @@ mod tests {
                 "/etc/xdg/openxr/1/active_runtime.json",
                 "/etc/openxr/1/active_runtime.aarch64.json",
                 "/etc/openxr/1/active_runtime.json",
+                "/home/deck/.local/share/Steam/steamapps/common/SteamVR/steamxr_linux64.json",
+                "/home/deck/.steam/steam/steamapps/common/SteamVR/steamxr_linux64.json",
             ]
         );
     }
 
+    #[test]
+    fn steamvr_says_where_it_is() {
+        let e = SearchEnv {
+            // As SteamVR writes it, cut short.
+            openvr_paths: Some(
+                r#"{"config":["/home/me/.local/share/Steam/config"],"external_drivers":null,
+                "runtime":["/games/steamapps/common/SteamVR"],"version":1}"#
+                    .into(),
+            ),
+            home: None,
+            ..env()
+        };
+        let expected = PathBuf::from("/games/steamapps/common/SteamVR/steamxr_linux64.json");
+        assert_eq!(steamvr_manifests(&e), [expected]);
+        let broken = SearchEnv {
+            openvr_paths: Some("nope".into()),
+            home: None,
+            ..env()
+        };
+        assert!(steamvr_manifests(&broken).is_empty());
+    }
+
+    #[cfg(not(windows))]
     #[test]
     fn xdg_dirs_respected() {
         let e = SearchEnv {
@@ -257,9 +420,10 @@ mod tests {
         assert_eq!(got[0], "/cfg/openxr/1/active_runtime.aarch64.json");
         assert_eq!(got[2], "/a/openxr/1/active_runtime.aarch64.json");
         assert_eq!(got[4], "/b/openxr/1/active_runtime.aarch64.json");
-        assert_eq!(got.len(), 8);
+        assert_eq!(got.len(), 10, "and Steam's two folders");
     }
 
+    #[cfg(unix)]
     #[test]
     fn parses_steamvr_manifest_with_relative_library() {
         let dir = std::env::temp_dir().join(format!("fp-xr-{}", std::process::id()));

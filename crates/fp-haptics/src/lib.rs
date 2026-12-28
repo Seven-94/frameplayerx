@@ -43,6 +43,7 @@ pub mod funscript;
 pub mod handy;
 pub mod heatmap;
 pub mod script;
+pub mod serial;
 pub mod settings;
 pub mod tcode;
 

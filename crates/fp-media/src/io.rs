@@ -3,7 +3,7 @@
 use crate::{Error, Result};
 use fp_core::ByteSource;
 use fp_ffmpeg_sys as ff;
-use std::ffi::{c_int, c_void};
+use std::ffi::{CStr, c_char, c_int, c_void};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -64,6 +64,11 @@ impl IoContext {
         }
     }
 
+    /// Hands the context to FFmpeg, which gives it back to [`close_piece`].
+    fn into_raw(self) -> *mut ff::AVIOContext {
+        std::mem::ManuallyDrop::new(self).ctx
+    }
+
     pub fn as_ptr(&self) -> *mut ff::AVIOContext {
         self.ctx
     }
@@ -89,6 +94,62 @@ impl Drop for IoContext {
     }
 }
 
+/// What opens the pieces of a stream that comes in pieces, as FFmpeg's `hls`
+/// demuxer asks for them: the format context's `opaque`.
+pub(crate) struct PieceOpener {
+    pub(crate) playlist: Arc<dyn ByteSource>,
+    pub(crate) interrupt: Arc<AtomicBool>,
+}
+
+impl PieceOpener {
+    fn open(&self, name: &CStr) -> std::result::Result<IoContext, c_int> {
+        let name = name.to_string_lossy();
+        let pieces = self.playlist.pieces().ok_or(ff::averror(38))?; // ENOSYS
+        let piece = pieces
+            .open(&name, self.interrupt.clone())
+            .inspect_err(|e| log::warn!("opening {name}: {e}"))
+            .map_err(|_| ff::averror(5))?; // EIO
+        IoContext::new(piece, self.interrupt.clone()).map_err(|_| ff::averror(12)) // ENOMEM
+    }
+}
+
+/// `AVFormatContext::io_open` of a stream in pieces.
+pub(crate) unsafe extern "C" fn open_piece(
+    s: *mut ff::AVFormatContext,
+    pb: *mut *mut ff::AVIOContext,
+    url: *const c_char,
+    _flags: c_int,
+    _options: *mut *mut ff::AVDictionary,
+) -> c_int {
+    // SAFETY: `opaque` is the PieceOpener the input keeps until it closes the
+    // context, and FFmpeg passes a string and where to put the result.
+    unsafe {
+        let opener = &*((*s).opaque as *const PieceOpener);
+        match opener.open(CStr::from_ptr(url)) {
+            Ok(io) => {
+                *pb = io.into_raw();
+                0
+            }
+            Err(code) => code,
+        }
+    }
+}
+
+/// `AVFormatContext::io_close2` of a stream in pieces.
+pub(crate) unsafe extern "C" fn close_piece(
+    _: *mut ff::AVFormatContext,
+    pb: *mut ff::AVIOContext,
+) -> c_int {
+    // SAFETY: FFmpeg gives back a context `open_piece` made, once.
+    drop(unsafe {
+        IoContext {
+            ctx: pb,
+            state: (*pb).opaque as *mut State,
+        }
+    });
+    0
+}
+
 unsafe extern "C" fn read_cb(opaque: *mut c_void, buf: *mut u8, size: c_int) -> c_int {
     // SAFETY: opaque is the State pointer passed to avio_alloc_context.
     let st = unsafe { &mut *(opaque as *mut State) };
@@ -103,6 +164,7 @@ unsafe extern "C" fn read_cb(opaque: *mut c_void, buf: *mut u8, size: c_int) -> 
             st.pos += n as u64;
             n as c_int
         }
+        Err(_) if st.interrupt.load(Ordering::Relaxed) => ff::AVERROR_EXIT_,
         Err(e) => {
             log::warn!("read {} at {}: {e}", st.src.describe(), st.pos);
             ff::averror(5) // EIO

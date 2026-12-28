@@ -19,13 +19,14 @@ use crate::http::{HttpClient, HttpOptions};
 use crate::sidecar::subtitle_file;
 use crate::sidecar::{Sidecars, match_sidecars};
 use crate::timeutil::parse_duration;
-use crate::urlutil::{encode_segment, last_segment, percent_decode, redact, resolve};
-use crate::xml::{self, Element};
+use crate::urlutil::{encode_segment, is_http_url, last_segment, percent_decode, redact, resolve};
 use crate::{Source, dir_entry, sort_entries};
 use fp_core::source::{
     ByteSource, Entry, EntryKind, is_script_name, is_subtitle_name, is_video_name,
 };
 use fp_core::sync::lock;
+use fp_core::text::natural_cmp;
+use fp_core::xml::{self, Element};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
@@ -291,7 +292,10 @@ pub fn discover(timeout: Duration) -> Result<Vec<DlnaDevice>> {
             .filter_map(|h| h.join().ok().flatten())
             .collect()
     });
-    devices.sort_by(|a, b| crate::urlutil::natural_cmp(&a.friendly_name, &b.friendly_name));
+    devices.sort_by(|a, b| {
+        natural_cmp(&a.friendly_name, &b.friendly_name)
+            .then_with(|| a.friendly_name.cmp(&b.friendly_name))
+    });
     Ok(devices)
 }
 
@@ -477,6 +481,36 @@ fn item_entry(item: &Element, base: &str) -> Option<(Entry, Option<String>)> {
     Some((e, item.attr("parentID").map(str::to_string)))
 }
 
+/// The video at `uri` as the DIDL-Lite a casting app sends with it says:
+/// its title, subtitles, picture and format. `None` when it says nothing.
+pub fn cast_video(didl: &str, uri: &str) -> Option<Entry> {
+    let doc = xml::parse(didl).ok()?;
+    let mut item = doc.find("item")?.clone();
+    // Some apps leave the file out, as they send its address apart.
+    if item.child("res").is_none() {
+        item.children.push(Element {
+            name: "res".into(),
+            text: uri.to_owned(),
+            ..Element::default()
+        });
+    }
+    let title = item.child_text("title")?;
+    let (mut e, _) = item_entry(&item, uri)?;
+    if e.kind != EntryKind::Video {
+        return None;
+    }
+    // Often the file's name; anything else may have a dot of its own.
+    e.name = match title.rsplit_once('.') {
+        Some((stem, _)) if is_video_name(title) => stem.to_owned(),
+        _ => title.to_owned(),
+    };
+    e.location = uri.to_owned();
+    // They come from another device, so only from the web.
+    e.subtitles.retain(|s| is_http_url(&s.location));
+    e.thumbnail_url.take_if(|u| !is_http_url(u));
+    Some(e)
+}
+
 /// Folder and file locations of one container, as listed by DIDL-Lite.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Didl {
@@ -605,7 +639,7 @@ impl DlnaSource {
     /// Creates the source. The device description is fetched on first use
     /// when the configuration has no control URL.
     pub fn new(config: &DlnaConfig) -> Result<DlnaSource> {
-        if !crate::urlutil::is_http_url(&config.location) {
+        if !is_http_url(&config.location) {
             return Err(Error::invalid(
                 &config.location,
                 "expected an http:// device description URL",
@@ -938,6 +972,10 @@ impl Source for DlnaSource {
         Ok(entries)
     }
 
+    fn learns_locations(&self) -> bool {
+        true
+    }
+
     fn open(&self, location: &str) -> Result<Arc<dyn ByteSource>> {
         Ok(Arc::new(self.client.open(&self.resource_url(location)?)?))
     }
@@ -1192,6 +1230,39 @@ mod tests {
         assert_eq!(v[2].size, Some(99));
         assert_eq!(parents.len(), 2);
         assert_eq!(parents[0].1, "64");
+    }
+
+    #[test]
+    fn what_a_casting_app_says_of_a_video() {
+        let uri = "http://192.168.1.4:8080/play?id=7";
+        let didl = |inside: &str| {
+            format!(
+                "<DIDL-Lite><item id=\"1\"><dc:title>Reef_180_LR</dc:title>\
+                 <upnp:class>object.item.videoItem</upnp:class>{inside}</item></DIDL-Lite>"
+            )
+        };
+        let e = cast_video(
+            &didl(
+                "<res protocolInfo=\"http-get:*:video/mp4:*\">http://other/x.mp4</res>\
+                 <res protocolInfo=\"http-get:*:text/srt:*\">/reef.srt</res>\
+                 <sec:CaptionInfoEx>file:///etc/passwd</sec:CaptionInfoEx>",
+            ),
+            uri,
+        )
+        .unwrap();
+        assert_eq!((e.name.as_str(), e.location.as_str()), ("Reef_180_LR", uri));
+        assert_eq!(e.format.unwrap().projection, Projection::EQUIRECT_180);
+        let subtitles: Vec<_> = e.subtitles.iter().map(|s| s.location.as_str()).collect();
+        assert_eq!(subtitles, ["http://192.168.1.4:8080/reef.srt"]);
+        // Only a title.
+        assert_eq!(cast_video(&didl(""), uri).unwrap().name, "Reef_180_LR");
+        for (title, name) in [("Mr. Reef", "Mr. Reef"), ("Reef.1080p.mkv", "Reef.1080p")] {
+            let didl = didl("").replace("Reef_180_LR", title);
+            assert_eq!(cast_video(&didl, uri).unwrap().name, name);
+        }
+        for nothing in ["", "NOT_IMPLEMENTED", "<DIDL-Lite/>"] {
+            assert_eq!(cast_video(nothing, uri), None);
+        }
     }
 
     #[test]

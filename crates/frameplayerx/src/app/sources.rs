@@ -1,51 +1,40 @@
-//! Browsing sources: folders, scene feeds, server catalogs, and PIN locks.
+//! Opening sources, and adding, changing and removing them.
 
 use super::*;
-use crate::folder_playback::{Incomplete, ScanOptions};
-use std::collections::HashMap;
-use std::sync::atomic::Ordering;
-use std::sync::{Mutex, MutexGuard, PoisonError};
-
-pub(super) type FolderPlayAllResult = Result<(Vec<OpenRequest>, Incomplete), String>;
-
-/// Stars on their way to a feed's server. Several presses in a row are
-/// several jobs, any of which could get there last: they go one at a time,
-/// each with the stars the scene was given most recently.
-#[derive(Default)]
-pub(super) struct FeedRatings {
-    waiting: Mutex<HashMap<String, u8>>,
-    sending: Mutex<()>,
-}
-
-impl FeedRatings {
-    fn waiting(&self) -> MutexGuard<'_, HashMap<String, u8>> {
-        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Hands `send` the scene's stars, unless an earlier call took them.
-    fn send<E>(&self, url: &str, send: impl FnOnce(u8) -> Result<(), E>) -> Result<(), E> {
-        let _one_at_a_time = self.sending.lock().unwrap_or_else(PoisonError::into_inner);
-        let rating = self.waiting().remove(url);
-        rating.map_or(Ok(()), send)
-    }
-}
-
-fn request_source(library: &Library, req: &OpenRequest) -> Option<String> {
-    fp_sources::location_owner(&req.location)
-        .or_else(|| req.source_id.clone())
-        .or_else(|| {
-            library
-                .get_by_location(&req.location)
-                .ok()
-                .flatten()
-                .map(|r| r.source_id)
-        })
-}
+use crate::ui::{CatalogAction, FeedAction, SourceAction};
+use fp_sources::Browsing;
 
 impl App {
-    /// Whether source `id` has a PIN and is not unlocked.
-    pub(super) fn source_locked(&self, id: &str) -> bool {
-        crate::pin::locked(&self.settings.source_pins, &self.ui.unlocked_sources, id)
+    pub(super) fn source_action(&mut self, a: SourceAction) {
+        match a {
+            SourceAction::Open(source) => self.open_source(source),
+            SourceAction::Add(cfg, play_all_limit) => self.add_source(cfg, play_all_limit),
+            SourceAction::Update(cfg, play_all_limit) => self.update_source(cfg, play_all_limit),
+            SourceAction::Remove(id) => self.remove_source(&id),
+            SourceAction::Unlock { source, pin } => self.unlock_source(source, &pin),
+            SourceAction::Lock(id) => self.lock_source(&id),
+            SourceAction::SetPin { source, pin } => self.set_source_pin(&source, pin),
+            SourceAction::Rescan { source, force } => self.rescan(&source, force),
+            SourceAction::RetryFailed(source) => {
+                let n = self
+                    .services
+                    .library
+                    .retry_failed_probes(Some(&source))
+                    .unwrap_or(0);
+                self.services.wake_worker();
+                self.ui.toast(tr!("toast-retrying", count = n));
+            }
+            SourceAction::DiscoverDlna => self.discover_dlna(),
+            SourceAction::QuickConnectInitiate {
+                address,
+                insecure_tls,
+            } => self.quick_connect_initiate(address, insecure_tls),
+            SourceAction::QuickConnectPoll {
+                address,
+                secret,
+                insecure_tls,
+            } => self.quick_connect_poll(address, secret, insecure_tls),
+        }
     }
 
     /// The media library.
@@ -54,7 +43,12 @@ impl App {
     }
 
     /// The downloads, and the sources they come from.
-    pub(crate) fn downloads(&self) -> (&crate::downloads::Downloads, &crate::services::Opener) {
+    pub(crate) fn downloads(
+        &self,
+    ) -> (
+        &crate::services::downloads::Downloads,
+        &crate::services::Opener,
+    ) {
         (&self.services.downloads, &self.services.opener)
     }
 
@@ -69,196 +63,34 @@ impl App {
             .unwrap_or_else(|| id.to_string())
     }
 
-    /// Asks for the PIN of a locked source.
-    pub(super) fn ask_pin(&mut self, source: &str) {
-        self.ui.source = None;
-        self.ui.screen = Screen::Sources;
-        self.show_browser = true;
-        self.ui_visible = true;
-        self.ui.pin_form = Some(ui::PinForm {
-            source: source.to_string(),
-            name: self.source_name(source),
-            ..Default::default()
-        });
-    }
-
-    /// The locked source a video belongs to, if any: the one it was opened
-    /// from, else the one its library entry came from.
-    pub(super) fn locked_source_of(&self, req: &OpenRequest) -> Option<String> {
-        if self.settings.source_pins.is_empty() {
-            return None;
-        }
-        let source = request_source(&self.services.library, req)?;
-        self.source_locked(&source).then_some(source)
-    }
-
-    /// What locked sources hide: their videos.
-    pub(super) fn locked_hidden(&self) -> fp_library::Hidden {
-        fp_library::Hidden {
-            sources: crate::pin::locked_ids(&self.settings.source_pins, &self.ui.unlocked_sources),
+    /// Names the headset's own places in the interface's language, once that
+    /// changed; the others have the names the user gave them.
+    pub(super) fn name_own_places(&mut self) {
+        self.services.opener.name_builtin_sources();
+        if let Some(open) = self.ui.sources.open.as_mut() {
+            open.name = match open.source.as_str() {
+                crate::services::LOCAL_HUB => tr!("sources-local").into(),
+                crate::services::DOWNLOADS_HUB => tr!("downloads").into(),
+                id => match self.services.opener.source(id) {
+                    Some(source) => source.name().to_string(),
+                    None => return,
+                },
+            };
         }
     }
 
-    /// Leaves locked sources' videos out of the library's listings (and the
-    /// remotes'); nothing changes while no source has a PIN.
-    pub(super) fn sync_locks(&mut self) {
-        if self.settings.source_pins.is_empty() && self.services.library.hidden().is_empty() {
-            return;
-        }
-        let hidden = self.locked_hidden();
-        if hidden != self.services.library.hidden() {
-            self.services.library.set_hidden(hidden);
-            self.ui.invalidate();
-            self.ui.delete_checks.clear();
-            // Locking a source stops its video.
-            if self
-                .playback
-                .as_ref()
-                .is_some_and(|p| self.locked_source_of(&p.request).is_some())
-            {
-                self.close_playback();
-            }
-        }
-    }
-
-    pub fn browse(&mut self, source: String, location: Option<String>) {
-        if self.source_locked(&source) {
-            self.ask_pin(&source);
-            return;
-        }
-        let Some(src) = self.services.opener.source(&source) else {
-            self.ui.toast(tr!("source-not-available"));
-            return;
-        };
-        self.cancel_folder_play_all();
-        // Into the listing on screen, else a folder page of its own.
-        if !self.ui.folder_mut().is_some_and(|b| b.source == source) {
-            self.ui.source = Some(SourceView {
-                source: source.clone(),
-                name: src.name().to_string(),
-                page: SourcePage::Folders(Browse {
-                    source: source.clone(),
-                    ..Default::default()
-                }),
-            });
-        }
-        let Some(b) = self.ui.folder_mut() else {
-            return;
-        };
-        b.location = location.clone();
-        b.loading = true;
-        b.error = None;
-        b.new_key = None;
-        let lib = self.services.library.clone();
-        self.jobs.spawn("list", move || {
-            let result = src.list(location.as_deref()).map(|mut e| {
-                // Browsing can teach feeds and DLNA the stable IDs behind
-                // legacy media URLs. Convert those rows before looking them up.
-                if matches!(
-                    src.kind(),
-                    fp_sources::SourceKind::Dlna
-                        | fp_sources::SourceKind::DeoVr
-                        | fp_sources::SourceKind::HereSphere
-                ) && let Err(error) = lib
-                    .rewrite_source_locations(&source, |location| src.canonical_location(location))
-                {
-                    log::warn!("cannot update saved media locations for source {source}: {error}");
-                }
-                // The library's pictures for these videos: where one was
-                // left off, or a thumbnail made for one the server has none
-                // for.
-                for entry in e
-                    .iter_mut()
-                    .filter(|e| e.kind == fp_core::source::EntryKind::Video)
-                {
-                    let Ok(Some(r)) = lib.get_by_location(&entry.location) else {
-                        continue;
-                    };
-                    if (r.partly_watched() || entry.thumbnail_url.is_none())
-                        && let Some(p) = r.picture()
-                    {
-                        entry.thumbnail_url = Some(p);
-                    }
-                    // How far this headset got, where the source keeps none.
-                    if entry.progress.is_none() {
-                        entry.progress = r.progress().map(|p| p as f32);
-                        entry.played = r.play_count > 0;
-                    }
-                }
-                e
-            });
-            let mut new_key = None;
-            let result = result.map_err(|e| {
-                if let fp_sources::Error::HostKeyChanged {
-                    key, fingerprint, ..
-                } = &e
-                {
-                    new_key = Some(ui::ServerKey {
-                        key: key.clone(),
-                        fingerprint: fingerprint.clone(),
-                    });
-                }
-                let removable = source == crate::services::REMOVABLE_SOURCE;
-                match e {
-                    fp_sources::Error::NotInserted => tr!("source-not-inserted").to_string(),
-                    _ if removable && crate::drives::removable_mounts().is_empty() => {
-                        tr!("source-no-drives").to_string()
-                    }
-                    e => ui::errors::source(&e),
-                }
-            });
-            Job::Listed {
-                source,
-                location,
-                result,
-                new_key,
-            }
-        });
-    }
-
-    /// Trusts `key` for SFTP source `source` in place of the one it had, and
-    /// lists the folder on screen again.
-    pub(super) fn trust_key(&mut self, source: String, key: String) {
-        if self.source_locked(&source) {
-            self.ask_pin(&source);
-            return;
-        }
-        let mut list = self.services.source_configs.clone();
-        let Some(fp_sources::SourceConfig::Sftp(c)) = list.iter_mut().find(|c| c.id() == source)
-        else {
-            return;
-        };
-        c.host_key = Some(key);
-        let name = c.name.clone();
-        log::info!("trusting another key for {source}");
-        let change = self.services.set_sources(list);
-        if let Some(e) = change.save_error {
-            self.ui.toast(tr!(
-                "source-changed-unsaved",
-                name = name.as_str(),
-                error = e
-            ));
-        }
-        let location = self
-            .ui
-            .folder_mut()
-            .filter(|b| b.source == source)
-            .and_then(|b| b.location.clone());
-        self.browse(source, location);
-    }
-
-    /// Opens a source at its top in the browser its kind gets: the
-    /// headset's videos and folders, a Jellyfin/Emby client, a feed's
-    /// scenes, or folders. One with filters is as it was left (see
-    /// [`UiState::keep_source`]).
+    /// Opens a source at its top in the browser its kind gets: the videos
+    /// and folders of a library, on the headset or a share, a Jellyfin/Emby
+    /// client, a feed's scenes, or folders. One with filters is as it was
+    /// left (see [`ui::sources::State::keep`]).
     pub(super) fn open_source(&mut self, source: String) {
         self.ui.close_details_on(Screen::Sources);
-        self.ui.pin_form = None;
-        self.ui.source_form = None;
+        self.ui.sources.pin_form = None;
+        self.ui.sources.form = None;
         self.ui.screen = Screen::Sources;
-        self.ui.leave_source();
+        self.ui.sources.leave();
         if source == crate::services::LOCAL_HUB {
-            self.ui.source = Some(SourceView {
+            self.ui.sources.open = Some(SourceView {
                 source,
                 name: tr!("sources-local").into(),
                 page: SourcePage::Local(Default::default()),
@@ -266,7 +98,7 @@ impl App {
             return;
         }
         if source == crate::services::DOWNLOADS_HUB {
-            self.ui.source = Some(SourceView {
+            self.ui.sources.open = Some(SourceView {
                 source,
                 name: tr!("downloads").into(),
                 page: SourcePage::Downloads(Default::default()),
@@ -277,55 +109,65 @@ impl App {
             self.ask_pin(&source);
             return;
         }
-        let Some(kind) = self
+        // Copied from another profile: this person signs in first.
+        if let Some(cfg) = self
             .services
             .source_config(&source)
-            .map(fp_sources::SourceConfig::kind)
+            .filter(|c| crate::profiles::needs_sign_in(c))
+        {
+            self.ui.sources.form = Some(ui::edit_form(cfg));
+            self.ui.toast(tr!("profiles-sign-in", name = cfg.name()));
+            return;
+        }
+        let Some((kind, library)) = self
+            .services
+            .source_config(&source)
+            .map(|c| (c.kind(), c.is_library()))
         else {
             self.ui.toast(tr!("source-not-available"));
             return;
         };
         let name = self.source_name(&source);
-        self.feed_queue.clear();
-        let left = self.ui.left_source(&source).map(|sv| sv.page);
+        self.feeds.forget_waiting();
+        let left = self.ui.sources.take_left(&source).map(|sv| sv.page);
         let view = |page| SourceView {
             source: source.clone(),
             name: name.clone(),
             page,
         };
-        match kind {
-            fp_sources::SourceKind::MediaBrowser | fp_sources::SourceKind::Plex => {
-                let mut j = match left {
-                    Some(SourcePage::Catalog(j)) => j,
-                    _ => ui::catalog::CatalogView::new(self.ui.next_seq()),
-                };
-                let load = j.reload();
-                self.ui.source = Some(view(SourcePage::Catalog(j)));
-                if let Some((seq, load)) = load {
-                    self.apply(Action::Catalog { source, seq, load });
-                }
-            }
-            fp_sources::SourceKind::DeoVr | fp_sources::SourceKind::HereSphere => {
-                let mut f = match left {
-                    Some(SourcePage::Feed(f)) => f,
-                    _ => ui::feeds::FeedView::new(kind),
-                };
-                f.loading = true;
-                self.ui.source = Some(view(SourcePage::Feed(f)));
-                self.apply(Action::FeedLoad { source });
-            }
-            fp_sources::SourceKind::Library => {
+        match kind.browsing() {
+            _ if library => {
                 let mut l = match left {
                     Some(SourcePage::Library(l)) => l,
                     _ => ui::local::LibraryView::new(&source),
                 };
                 l.grid.results = None;
-                self.ui.source = Some(view(SourcePage::Library(l)));
+                self.ui.sources.open = Some(view(SourcePage::Library(l)));
                 // New files show up without a restart.
-                self.scan_libraries(|l| l.id == source, false, false);
+                self.scan_source(&source, false, false);
             }
-            _ => {
-                self.ui.source = Some(view(SourcePage::Folders(Browse {
+            Browsing::Catalog => {
+                let mut j = match left {
+                    Some(SourcePage::Catalog(j)) => j,
+                    _ => ui::catalog::CatalogView::new(self.ui.sources.next_seq()),
+                };
+                let load = j.reload();
+                self.ui.sources.open = Some(view(SourcePage::Catalog(j)));
+                if let Some((seq, load)) = load {
+                    self.apply(CatalogAction::Load { source, seq, load });
+                }
+            }
+            Browsing::Scenes => {
+                let mut f = match left {
+                    Some(SourcePage::Feed(f)) => f,
+                    _ => ui::feeds::FeedView::new(kind),
+                };
+                f.loading = true;
+                self.ui.sources.open = Some(view(SourcePage::Feed(f)));
+                self.apply(FeedAction::Load { source });
+            }
+            Browsing::Folders => {
+                self.ui.sources.open = Some(view(SourcePage::Folders(Browse {
                     source: source.clone(),
                     ..Default::default()
                 })));
@@ -341,391 +183,10 @@ impl App {
         if let Some(SourceView {
             page: SourcePage::Downloads(d),
             ..
-        }) = self.ui.source.as_mut()
+        }) = self.ui.sources.open.as_mut()
         {
             d.source = Some((source, name));
         }
-    }
-
-    /// Fetches waiting feed scenes' details, a few at a time.
-    pub(super) fn pump_feed(&mut self) {
-        const WORKERS: usize = 6;
-        let current = match self.ui.source.as_ref() {
-            Some(SourceView {
-                source,
-                page: SourcePage::Feed(_),
-                ..
-            }) => source.clone(),
-            _ => {
-                self.feed_queue.clear();
-                return;
-            }
-        };
-        while self.feed_busy < WORKERS {
-            let Some((source, url)) = self.feed_queue.pop_front() else {
-                break;
-            };
-            if source != current {
-                continue;
-            }
-            let Some(src) = self.services.opener.source(&source) else {
-                continue;
-            };
-            self.feed_busy += 1;
-            self.jobs.spawn("feed-scene", move || {
-                let result = scene_details(src.as_ref(), &url, false);
-                Job::FeedScene {
-                    source,
-                    url,
-                    full: false,
-                    result: Box::new(result),
-                }
-            });
-        }
-    }
-
-    /// Brings a catalog page, and the server's rows on Home, up to date after
-    /// watching (marks, resume points and "next up" changed on the server).
-    pub(super) fn refresh_source(&mut self) {
-        // After the server has heard that playback stopped.
-        const HEARD: Duration = Duration::from_millis(800);
-        if self.ui.screen == Screen::Home
-            && let Some(h) = &self.ui.home_server
-            && let Some(p) = h.view.pages.first()
-        {
-            let (source, seq) = (h.source.clone(), p.seq);
-            let load = ui::catalog::Load::Front { retry: false };
-            self.catalog_job(source, seq, load, HEARD);
-        }
-        let Some(SourceView {
-            source,
-            page: SourcePage::Catalog(j),
-            ..
-        }) = self.ui.source.as_mut()
-        else {
-            return;
-        };
-        let source = source.clone();
-        if let Some((seq, load)) = j.reload() {
-            self.catalog_job(source, seq, load, HEARD);
-        }
-    }
-
-    /// Asks a media server for a catalog page, after `delay`.
-    pub(super) fn catalog_job(
-        &mut self,
-        source: String,
-        seq: u64,
-        load: ui::catalog::Load,
-        delay: Duration,
-    ) {
-        let Some(src) = self.services.opener.source(&source) else {
-            return;
-        };
-        let request_seq = self.ui.next_seq();
-        let Some(seq) = self
-            .ui
-            .catalog_views(&source)
-            .find_map(|j| j.begin_request(seq, request_seq, &load))
-        else {
-            return;
-        };
-        self.jobs.spawn("catalog", move || {
-            std::thread::sleep(delay);
-            let result = match src.as_catalog() {
-                Some(mb) => {
-                    ui::catalog::run(mb, &load).map_err(|e| ui::catalog::failure(&load, &e))
-                }
-                None => Err(tr!("source-not-available").to_string()),
-            };
-            Job::Catalog {
-                source,
-                seq,
-                result: Box::new(result),
-            }
-        });
-    }
-
-    /// Walks the folder tree without blocking the browser. With `from`, that
-    /// video plays straight away and Up next fills in around it once the
-    /// walk is done.
-    pub(super) fn folder_play_all(
-        &mut self,
-        source: String,
-        location: Option<String>,
-        sort: fp_sources::EntrySort,
-        filter: String,
-        from: Option<OpenRequest>,
-    ) {
-        if self.source_locked(&source) {
-            self.ask_pin(&source);
-            return;
-        }
-        let Some(src) = self.services.opener.source(&source) else {
-            self.ui.toast(tr!("source-not-available"));
-            return;
-        };
-        let from = from.map(|req| {
-            let location = req.location.clone();
-            self.apply(Action::Open(req));
-            location
-        });
-        if self
-            .folder_play_all
-            .as_ref()
-            .is_some_and(|scan| matches!(scan.state, FolderPlayAllState::Scanning(_)))
-        {
-            // The video plays; Up next stays it alone rather than wait.
-            if from.is_none() {
-                self.ui.toast(tr!("folders-play-all-waiting"));
-            }
-            return;
-        }
-        let Some(b) = self.ui.folder_mut().filter(|b| {
-            b.source == source && b.location == location && !b.loading && b.error.is_none()
-        }) else {
-            return;
-        };
-        let entries = b.entries.clone();
-        let max_videos = self.settings.play_all_limit(&source);
-        let cancel = Arc::new(AtomicBool::new(false));
-        let scan = FolderPlayAll {
-            source: source.clone(),
-            location: location.clone(),
-            from,
-            state: FolderPlayAllState::Scanning(cancel.clone()),
-            deleted: Vec::new(),
-        };
-        let updates = self.jobs.sender();
-        let job = self.jobs.try_spawn("folder-play-all", move || {
-            let result = crate::folder_playback::collect(
-                src.as_ref(),
-                location.as_deref(),
-                entries,
-                ScanOptions {
-                    sort,
-                    filter: &filter,
-                    max_videos,
-                },
-                || cancel.load(Ordering::Relaxed),
-                || {
-                    let _ = updates.send(Job::FolderPlayAllLarge(cancel.clone()));
-                },
-            )
-            .map_err(|e| ui::errors::source(&e))
-            .map(|scan| {
-                let requests: Vec<_> = scan
-                    .videos
-                    .into_iter()
-                    .map(|entry| OpenRequest {
-                        location: entry.location.clone(),
-                        source_id: Some(source.clone()),
-                        entry: Some(entry),
-                        ..Default::default()
-                    })
-                    .collect();
-                (requests, scan.incomplete)
-            });
-            Job::FolderPlayAll { cancel, result }
-        });
-        match job {
-            Ok(()) => self.folder_play_all = Some(scan),
-            Err(e) => {
-                log::error!("cannot start folder scan: {e}");
-                self.ui.toast(tr!("error-io", error = e.to_string()));
-            }
-        }
-        self.panels[MAIN].request_repaint();
-    }
-
-    pub(super) fn cancel_folder_play_all(&mut self) {
-        let Some(scan) = self.folder_play_all.as_ref() else {
-            return;
-        };
-        if let FolderPlayAllState::Scanning(cancel) = &scan.state {
-            // Keep the slot occupied until an in-flight listing returns so
-            // repeated cancels and retries cannot pile up network requests.
-            if cancel.swap(true, Ordering::Relaxed) {
-                return;
-            }
-        } else {
-            self.folder_play_all = None;
-        }
-        self.panels[MAIN].request_repaint();
-    }
-
-    /// Leaving the list or locking its source also abandons the request,
-    /// unless it's for a video already playing, which leaves the list.
-    pub(super) fn check_folder_play_all(&mut self) {
-        if let Some(scan) = &self.folder_play_all
-            && scan.state.status().is_some()
-            && ((scan.from.is_none()
-                && ((self.playback.is_some() && (!self.show_browser || !self.ui_visible))
-                    || self.ui.screen != Screen::Sources
-                    || self.ui.picking.is_some()
-                    // A refresh lists the folder anew; what was found was before.
-                    || !self.ui.folder_mut().is_some_and(|b| {
-                        b.source == scan.source && b.location == scan.location && !b.loading
-                    })))
-                || self.source_locked(&scan.source))
-        {
-            self.cancel_folder_play_all();
-        }
-    }
-
-    pub(super) fn folder_play_all_large(&mut self, cancel: &Arc<AtomicBool>) {
-        if !cancel.load(Ordering::Relaxed)
-            && self
-                .folder_play_all
-                .as_ref()
-                .is_some_and(|scan| scan.state.matches_scan(cancel))
-        {
-            self.ui.toast(tr!(
-                "folders-play-all-unlimited-toast",
-                count = crate::settings::DEFAULT_PLAY_ALL_LIMIT
-            ));
-            self.panels[MAIN].request_repaint();
-        }
-    }
-
-    pub(super) fn folder_play_all_done(
-        &mut self,
-        cancel: &Arc<AtomicBool>,
-        result: FolderPlayAllResult,
-    ) {
-        let Some(scan) = self.folder_play_all.as_mut() else {
-            return;
-        };
-        if !scan.state.matches_scan(cancel) {
-            return;
-        }
-        self.panels[MAIN].request_repaint();
-        let result = result.map(|(mut requests, incomplete)| {
-            requests.retain(|r| !scan.deleted.contains(&r.location));
-            (requests, incomplete)
-        });
-        if let Some(from) = scan.from.take() {
-            self.folder_play_all = None;
-            if !cancel.load(Ordering::Relaxed) {
-                match result {
-                    Ok((reqs, incomplete)) => {
-                        self.queue_found_around(reqs, &from, incomplete.limit_reached);
-                    }
-                    Err(e) => self.ui.toast(e),
-                }
-            }
-            return;
-        }
-        // Past a subfolder that couldn't be read, it asks before playing.
-        let result = match result {
-            Ok((requests, incomplete))
-                if incomplete.unavailable && !cancel.load(Ordering::Relaxed) =>
-            {
-                scan.state = FolderPlayAllState::Partial {
-                    requests,
-                    limit: incomplete.limit_reached,
-                };
-                return;
-            }
-            other => other,
-        };
-        self.folder_play_all = None;
-        if cancel.load(Ordering::Relaxed) {
-            return;
-        }
-        match result {
-            Ok((reqs, incomplete)) if !reqs.is_empty() => {
-                self.play_found(reqs, incomplete.limit_reached);
-            }
-            Ok(_) => self.ui.toast(tr!("toast-nothing-to-play")),
-            Err(e) => self.ui.toast(e),
-        }
-    }
-
-    /// Makes what a walk found Up next around `from`.
-    fn queue_found_around(&mut self, requests: Vec<OpenRequest>, from: &str, limit: Option<usize>) {
-        let open = self.playback.is_some() || self.ui.opening.is_some();
-        if let Some(pos) = found_around(open, &self.queue.items, &requests, from) {
-            self.queue.set(requests, pos);
-            if let Some(limit) = limit {
-                self.ui
-                    .toast(tr!("folders-play-all-limited-toast", limit = limit));
-            }
-        }
-    }
-
-    /// Plays what a walk found, saying when its video limit cut it short.
-    fn play_found(&mut self, requests: Vec<OpenRequest>, limit: Option<usize>) {
-        self.apply(Action::PlayAll(requests, 0));
-        if let Some(limit) = limit {
-            self.ui
-                .toast(tr!("folders-play-all-limited-toast", limit = limit));
-        }
-    }
-
-    pub(super) fn play_found_folder_videos(&mut self) {
-        self.check_folder_play_all();
-        if let Some(FolderPlayAll {
-            state: FolderPlayAllState::Partial { requests, limit },
-            ..
-        }) = self.folder_play_all.as_mut()
-        {
-            let (requests, limit) = (std::mem::take(requests), *limit);
-            self.cancel_folder_play_all();
-            self.play_found(requests, limit);
-        }
-    }
-
-    /// A server grid's Play all: the videos among the first of `query`,
-    /// fetched, then played through.
-    pub(super) fn catalog_play_all(
-        &mut self,
-        source: String,
-        query: fp_sources::CatalogQuery,
-        from: usize,
-    ) {
-        let Some(src) = self.services.opener.source(&source) else {
-            self.ui.toast(tr!("source-not-available"));
-            return;
-        };
-        self.jobs.spawn("catalog-play-all", move || {
-            let result = match src.as_catalog() {
-                Some(catalog) => catalog
-                    .items(&query)
-                    .map(|page| {
-                        let reqs: Vec<_> = page
-                            .items
-                            .iter()
-                            .filter(|i| i.kind.playable())
-                            .map(|i| ui::catalog::request(&source, i, false))
-                            .collect();
-                        let from = from.min(reqs.len().saturating_sub(1));
-                        (reqs, from)
-                    })
-                    .map_err(|e| ui::errors::source(&e)),
-                None => Err(tr!("source-not-available").to_string()),
-            };
-            Job::PlayAll(result)
-        });
-    }
-
-    /// Scans library `source` now, saying how it went; `force` makes its
-    /// thumbnails again.
-    pub(super) fn rescan(&mut self, source: &str, force: bool) {
-        let Some(fp_sources::SourceConfig::Library(l)) = self.source_config(source) else {
-            return;
-        };
-        if !crate::libraries::present(l) {
-            let card = l.card.as_ref().map_or("", |c| c.label.as_str());
-            self.ui
-                .toast(tr!("scan-insert-card", card = card, name = l.name.as_str()));
-            return;
-        }
-        if self.ui.scans.contains_key(source) {
-            self.ui.toast(tr!("scan-busy", name = l.name.as_str()));
-            return;
-        }
-        self.scan_libraries(|l| l.id == source, force, true);
     }
 
     // ---- editing sources ----
@@ -753,7 +214,7 @@ impl App {
         }
         let c = c.clone();
         self.jobs.spawn("nfs_root_export", move || {
-            let r = fp_sources::nfs::exports_root(&c).map_err(|e| ui::errors::source(&e));
+            let r = fp_sources::nfs::exports_root(&c).map_err(|e| crate::errors::source(&e));
             Job::NfsRootChecked(Box::new(c), r, saved)
         });
         true
@@ -808,13 +269,17 @@ impl App {
         match change.errors.into_iter().find(|e| e.id == cfg.id()) {
             Some(e) => {
                 self.settings.clear_play_all_limit(cfg.id());
-                self.ui.toast(e.to_string());
+                self.ui.toast(crate::errors::unbuilt(&e));
                 false
             }
             None => {
                 let saved = change.save_error.is_none();
                 self.ui.toast(match change.save_error {
-                    Some(e) => tr!("source-added-unsaved", name = cfg.name(), error = e),
+                    Some(e) => tr!(
+                        "source-added-unsaved",
+                        name = cfg.name(),
+                        error = crate::errors::source(&e)
+                    ),
                     None => tr!("source-added", name = cfg.name()),
                 });
                 self.open_source(cfg.id().to_string());
@@ -858,6 +323,11 @@ impl App {
             ) => old.root() != new.root(),
             _ => false,
         };
+        let scanning = self.stop_share_scan(&id);
+        let before = self
+            .source_config(&id)
+            .filter(|c| c.share_library() == Some(true))
+            .map(fp_sources::SourceConfig::address);
         let list = self
             .services
             .source_configs
@@ -874,17 +344,34 @@ impl App {
             {
                 log::warn!("letting go of the videos of {id}: {e}");
             }
-            self.scan_libraries(|l| l.id == id, false, false);
+            self.scan_source(&id, false, false);
+        }
+        match cfg.share_library() {
+            Some(true) if scanning || before.as_ref().is_none_or(|a| *a != cfg.address()) => {
+                self.scan_source(&id, false, false);
+            }
+            // Nothing its folders show goes with the switch.
+            Some(false) if before.is_some() => {
+                if let Err(e) = self.services.library.forget_waiting(&id) {
+                    log::warn!("letting go of the waiting videos of {id}: {e}");
+                }
+                self.ui.invalidate();
+            }
+            _ => {}
         }
         let saved = match change.errors.into_iter().find(|e| e.id == id) {
             Some(e) => {
-                self.ui.toast(e.to_string());
+                self.ui.toast(crate::errors::unbuilt(&e));
                 false
             }
             None => {
                 let saved = change.save_error.is_none();
                 self.ui.toast(match change.save_error {
-                    Some(e) => tr!("source-changed-unsaved", name = cfg.name(), error = e),
+                    Some(e) => tr!(
+                        "source-changed-unsaved",
+                        name = cfg.name(),
+                        error = crate::errors::source(&e)
+                    ),
                     None => tr!("source-saved", name = cfg.name()),
                 });
                 saved
@@ -893,8 +380,8 @@ impl App {
         // Its browser and saved listing were made with the old details.
         self.close_source_view(&id);
         let _ = std::fs::remove_file(fp_sources::FeedLibrary::cache_path(&id));
-        self.ui.home = None;
-        self.ui.delete_checks.clear();
+        self.ui.home.rows = None;
+        self.ui.delete_file.checks.clear();
         saved
     }
 
@@ -909,7 +396,8 @@ impl App {
         if self.settings.home_server.as_deref() == Some(id) {
             self.settings.home_server = None;
         }
-        self.ui.unlocked_sources.remove(id);
+        self.ui.sources.unlocked.remove(id);
+        self.stop_share_scan(id);
         self.close_source_view(id);
         let _ = std::fs::remove_file(fp_sources::FeedLibrary::cache_path(id));
         // Its downloads are found while their videos still say whose they
@@ -923,12 +411,12 @@ impl App {
         }
         if !folders.is_empty() {
             self.jobs.spawn("remove-downloads", move || {
-                crate::downloads::delete_folders(&folders);
+                crate::services::downloads::delete_folders(&folders);
                 Job::Done
             });
         }
         self.ui.invalidate();
-        self.ui.delete_checks.clear();
+        self.ui.delete_file.checks.clear();
         let list = self
             .services
             .source_configs
@@ -937,367 +425,35 @@ impl App {
             .cloned()
             .collect();
         if let Some(e) = self.services.set_sources(list).save_error {
-            self.ui.toast(tr!("source-removed-unsaved", error = e));
+            self.ui.toast(tr!(
+                "source-removed-unsaved",
+                error = crate::errors::source(&e)
+            ));
         }
     }
 
     /// Leaves source `id`'s browser if it is open, and drops its rows on Home
     /// and what is kept of it.
-    fn close_source_view(&mut self, id: &str) {
-        self.ui.home_server.take_if(|h| h.source == id);
-        if self.ui.source.as_ref().is_some_and(|s| s.source == id) {
-            self.ui.source = None;
-        }
-        self.ui.left.remove(id);
-    }
-
-    // ---- PINs ----
-
-    pub(super) fn unlock_source(&mut self, source: String, pin: &str) {
-        let right = self
-            .settings
-            .source_pins
-            .get(&source)
-            .is_some_and(|h| crate::pin::verify(h, pin));
-        if right {
-            let downloads = self.ui.pin_form.take().is_some_and(|f| f.downloads);
-            self.ui.unlocked_sources.insert(source.clone());
-            self.sync_locks();
-            if downloads {
-                self.open_downloads_of(source);
-            } else {
-                self.open_source(source);
-            }
-        } else if let Some(f) = self.ui.pin_form.as_mut() {
-            f.pin.clear();
-            f.wrong = true;
-        }
-    }
-
-    pub(super) fn lock_source(&mut self, id: &str) {
-        self.ui.unlocked_sources.remove(id);
-        self.close_source_view(id);
+    pub(super) fn close_source_view(&mut self, id: &str) {
+        self.ui.home.server.take_if(|h| h.source == id);
         if self
-            .playback
+            .ui
+            .sources
+            .open
             .as_ref()
-            .is_some_and(|p| self.locked_source_of(&p.request).is_some())
+            .is_some_and(|s| s.source == id)
         {
-            self.close_subtitle_search();
+            self.ui.sources.open = None;
         }
-        let name = self.source_name(id);
-        self.ui.toast(tr!("source-locked-toast", name = name));
-    }
-
-    /// Gives a source a PIN, or takes it away (`None`).
-    pub(super) fn set_source_pin(&mut self, source: &str, pin: Option<String>) {
-        // Changing it needs the source open, as the PIN form only offers it
-        // then.
-        if self.source_locked(source) {
-            self.ask_pin(source);
-            return;
-        }
-        self.ui.pin_form = None;
-        let name = self.source_name(source);
-        match pin {
-            Some(pin) if crate::pin::valid(&pin) => {
-                self.settings
-                    .source_pins
-                    .insert(source.to_string(), crate::pin::hash(&pin));
-                self.ui.unlocked_sources.remove(source);
-                self.close_source_view(source);
-                // Locked now: its details are not for showing.
-                let editing =
-                    |f: &ui::SourceForm| f.editing.as_ref().is_some_and(|c| c.id() == source);
-                if self.ui.source_form.as_ref().is_some_and(editing) {
-                    self.ui.source_form = None;
-                }
-                self.ui.toast(tr!("source-pin-set", name = name.as_str()));
-            }
-            Some(_) => {}
-            None => {
-                self.settings.source_pins.remove(source);
-                self.ui.unlocked_sources.remove(source);
-                self.ui
-                    .toast(tr!("source-pin-removed", name = name.as_str()));
-            }
-        }
-    }
-
-    // ---- Catalogs, feeds, DLNA ----
-
-    /// Marks a catalog item as a favorite, or as watched, on the
-    /// server.
-    pub(super) fn mark_catalog(
-        &mut self,
-        source: &str,
-        id: String,
-        mark: ui::catalog::Mark,
-        on: bool,
-    ) {
-        let Some(src) = self.services.opener.source(source) else {
-            return;
-        };
-        self.jobs.spawn("catalog-mark", move || {
-            let Some(mb) = src.as_catalog() else {
-                return Job::Toast(tr!("source-not-available").into());
-            };
-            let r = match mark {
-                ui::catalog::Mark::Favorite => mb.set_favorite(&id, on),
-                ui::catalog::Mark::Played => mb.set_played(&id, on),
-            };
-            match r {
-                Ok(()) => Job::Done,
-                Err(e) => Job::Toast(tr!("server-refused", error = ui::errors::source(&e))),
-            }
-        });
-    }
-
-    /// Marks a HereSphere scene as a favourite on the server, or unmarks it.
-    pub(super) fn mark_feed_favorite(&mut self, source: &str, url: String, on: bool) {
-        let Some(src) = self.services.opener.source(source) else {
-            return;
-        };
-        self.jobs.spawn("feed-favorite", move || {
-            let Some(feed) = src.as_scene_feed() else {
-                return Job::Toast(tr!("source-not-feed").into());
-            };
-            match feed.set_favorite(&url, on) {
-                Ok(()) => Job::Done,
-                Err(e) => Job::Toast(tr!("server-refused", error = ui::errors::source(&e))),
-            }
-        });
-    }
-
-    /// Gives a scene's stars to its server, when that is one that takes them.
-    pub(super) fn rate_feed(&mut self, source: &str, url: String, rating: u8) {
-        let Some(src) = self
-            .services
-            .opener
-            .source(source)
-            .filter(|s| s.kind() == fp_sources::SourceKind::HereSphere)
-        else {
-            return;
-        };
-        let ratings = self.feed_ratings.clone();
-        ratings.waiting().insert(url.clone(), rating);
-        self.jobs.spawn("feed-rating", move || {
-            let Some(feed) = src.as_scene_feed() else {
-                return Job::Done;
-            };
-            let given = ratings.send(&url, |rating| {
-                if feed.scene(&url, false)?.write_rating {
-                    feed.set_rating(&url, rating)
-                } else {
-                    Ok(())
-                }
-            });
-            match given {
-                Ok(()) => Job::Done,
-                Err(e) => Job::Toast(tr!("server-refused", error = ui::errors::source(&e))),
-            }
-        });
-    }
-
-    /// Lists a feed's scenes: the last listing at once, then the server's,
-    /// then (HereSphere) its scan.
-    pub(super) fn load_feed(&mut self, source: String) {
-        let Some(src) = self.services.opener.source(&source) else {
-            return;
-        };
-        self.thumbs.clips.forget();
-        let tx = self.jobs.sender();
-        self.jobs.spawn("feed", move || {
-            let path = fp_sources::FeedLibrary::cache_path(&source);
-            let listed =
-                |result: Result<fp_sources::FeedLibrary, String>, cached| Job::FeedLibrary {
-                    source: source.clone(),
-                    result,
-                    cached,
-                };
-            // A DeoVR feed's root can take seconds.
-            let saved = fp_sources::FeedLibrary::load(&path);
-            if let Some(lib) = &saved {
-                let _ = tx.send(listed(Ok(lib.clone()), true));
-            }
-            let Some(feed) = src.as_scene_feed() else {
-                return listed(Err(tr!("source-not-scene-feed").into()), false);
-            };
-            let mut lib = match feed.library() {
-                Ok(lib) => lib,
-                Err(e) => return listed(Err(ui::errors::source(&e)), false),
-            };
-            let _ = tx.send(listed(Ok(lib.clone()), false));
-            let scenes = feed.scan();
-            if let Some(s) = &scenes {
-                lib.merge_scan(s.clone());
-            }
-            if let Some(saved) = &saved {
-                lib.keep_details(saved);
-            }
-            if let Err(e) = lib.save(&path) {
-                log::warn!("saving the listing of {source}: {e}");
-            }
-            Job::FeedScan {
-                source: source.clone(),
-                scenes,
-            }
-        });
-    }
-
-    /// Queues feed scenes for their details: `front` (cards on screen)
-    /// before those already waiting.
-    pub(super) fn queue_feed_scenes(&mut self, source: &str, urls: Vec<String>, front: bool) {
-        let items = urls.into_iter().map(|u| (source.to_string(), u));
-        if front {
-            for item in items.rev() {
-                self.feed_queue.push_front(item);
-            }
-        } else {
-            self.feed_queue.extend(items);
-        }
-        self.pump_feed();
-    }
-
-    /// Fetches everything about one scene, for its page.
-    pub(super) fn load_feed_scene(&mut self, source: String, url: String) {
-        let Some(src) = self.services.opener.source(&source) else {
-            return;
-        };
-        self.jobs.spawn("feed-scene", move || {
-            let result = scene_details(src.as_ref(), &url, true);
-            Job::FeedScene {
-                source,
-                url,
-                full: true,
-                result: Box::new(result),
-            }
-        });
+        self.ui.sources.left.remove(id);
     }
 
     pub(super) fn discover_dlna(&mut self) {
-        self.ui.dlna_searching = true;
+        self.ui.sources.dlna_searching = true;
         self.jobs.spawn("dlna", || {
             Job::Dlna(
-                fp_sources::discover(Duration::from_secs(3)).map_err(|e| ui::errors::source(&e)),
+                fp_sources::discover(Duration::from_secs(3)).map_err(|e| crate::errors::source(&e)),
             )
         });
-    }
-
-    // ---- Quick Connect ----
-
-    pub(super) fn quick_connect_initiate(&mut self, address: String, insecure_tls: bool) {
-        let seq = self.ui.next_seq();
-        self.quick_connect_request = seq;
-        self.jobs.spawn("quick_connect_initiate", move || {
-            let addr = fp_sources::urlutil::with_http_scheme(&address);
-            Job::QuickConnectInitiated(
-                seq,
-                fp_sources::quick_connect_initiate_url(&addr, insecure_tls)
-                    .map_err(|e| ui::errors::source(&e)),
-            )
-        });
-    }
-
-    pub(super) fn quick_connect_poll(
-        &mut self,
-        address: String,
-        secret: String,
-        insecure_tls: bool,
-    ) {
-        self.jobs.spawn("quick_connect_poll", move || {
-            let addr = fp_sources::urlutil::with_http_scheme(&address);
-            let r = fp_sources::quick_connect_poll_url(&addr, &secret, insecure_tls)
-                .map_err(|e| ui::errors::source(&e));
-            Job::QuickConnectPolled(secret, r)
-        });
-    }
-}
-
-/// A feed scene's details (`full`: with its media sources, for its page).
-/// Blocking: call from a job thread.
-fn scene_details(
-    src: &dyn fp_sources::Source,
-    url: &str,
-    full: bool,
-) -> Result<fp_sources::SceneInfo, String> {
-    let feed = src.as_scene_feed().ok_or(tr!("source-not-scene-feed"))?;
-    feed.scene(url, full).map_err(|e| ui::errors::source(&e))
-}
-
-/// Where `from` is in what a walk found, when that should become Up next:
-/// `from` still playing and alone in Up next, so a change made meanwhile
-/// stands.
-fn found_around(
-    open: bool,
-    up_next: &[OpenRequest],
-    found: &[OpenRequest],
-    from: &str,
-) -> Option<usize> {
-    let alone = matches!(up_next, [only] if only.location == from);
-    if !open || !alone {
-        return None;
-    }
-    found.iter().position(|r| r.location == from)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn req(location: &str) -> OpenRequest {
-        OpenRequest {
-            location: location.into(),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn what_a_walk_found_goes_round_the_video_only_while_it_plays_alone() {
-        let found = [req("a"), req("b"), req("sub/c")];
-        let alone = [req("b")];
-        // Playing, or still opening: the walk often ends first.
-        assert_eq!(found_around(true, &alone, &found, "b"), Some(1));
-        // Closed, another video opened, or Up next changed, meanwhile.
-        assert_eq!(found_around(false, &alone, &found, "b"), None);
-        assert_eq!(found_around(true, &[req("a")], &found, "b"), None);
-        let added = [req("b"), req("elsewhere")];
-        assert_eq!(found_around(true, &added, &found, "b"), None);
-        // Deleted while the walk ran.
-        assert_eq!(found_around(true, &alone, &found[..1], "b"), None);
-    }
-
-    #[test]
-    fn a_server_gets_the_last_stars_given_and_only_once() {
-        let ratings = FeedRatings::default();
-        let mut sent = Vec::new();
-        for n in [1, 2, 3] {
-            ratings.waiting().insert("a".into(), n);
-        }
-        ratings.waiting().insert("b".into(), 5);
-        // One job for each press.
-        for url in ["a", "a", "b", "a"] {
-            let send = |n| {
-                sent.push((url, n));
-                Ok::<_, ()>(())
-            };
-            ratings.send(url, send).unwrap();
-        }
-        assert_eq!(sent, [("a", 3), ("b", 5)]);
-    }
-
-    #[test]
-    fn an_unindexed_owned_resource_keeps_its_source_pin() {
-        let library = Library::open_in_memory().unwrap();
-        let mut req = OpenRequest {
-            location: fp_sources::location::encode("private", "http", "movie.mp4"),
-            ..Default::default()
-        };
-        let pins = std::collections::BTreeMap::from([("private".into(), "a stored hash".into())]);
-        let unlocked = std::collections::HashSet::new();
-        let source = request_source(&library, &req).unwrap();
-        assert_eq!(source, "private");
-        assert!(crate::pin::locked(&pins, &unlocked, &source));
-        req.source_id = Some("public".into());
-        assert_eq!(request_source(&library, &req).as_deref(), Some("private"));
     }
 }

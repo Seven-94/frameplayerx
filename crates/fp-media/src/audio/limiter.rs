@@ -1,4 +1,4 @@
-//! A look-ahead peak limiter for interleaved stereo, so loud passages are
+//! A look-ahead peak limiter for interleaved sound, so loud passages are
 //! turned down smoothly before they reach full scale instead of clipping.
 //!
 //! The sound is delayed by [`LOOKAHEAD`] samples. Each sample asks for the
@@ -16,9 +16,9 @@ pub const LOOKAHEAD: usize = 96;
 /// from -6 dB to 0 dB in about 100 ms.
 const RELEASE: f32 = 0.5 / 4800.0;
 
-pub struct Limiter {
+pub struct Limiter<const CHANNELS: usize = 2> {
     /// The last `LOOKAHEAD` frames, a ring written at `pos`.
-    delay: [[f32; 2]; LOOKAHEAD],
+    delay: [[f32; CHANNELS]; LOOKAHEAD],
     /// The gain each of those frames asked for.
     wanted: [f32; LOOKAHEAD],
     /// The minimum of `wanted` after release, for each of the frames, to be
@@ -30,10 +30,10 @@ pub struct Limiter {
     pos: usize,
 }
 
-impl Default for Limiter {
+impl<const CHANNELS: usize> Default for Limiter<CHANNELS> {
     fn default() -> Self {
         Limiter {
-            delay: [[0.0; 2]; LOOKAHEAD],
+            delay: [[0.0; CHANNELS]; LOOKAHEAD],
             wanted: [1.0; LOOKAHEAD],
             held: [1.0; LOOKAHEAD],
             held_sum: LOOKAHEAD as f64,
@@ -43,17 +43,17 @@ impl Default for Limiter {
     }
 }
 
-impl Limiter {
+impl<const CHANNELS: usize> Limiter<CHANNELS> {
     /// Forgets the sound so far, as after a skip.
     pub fn reset(&mut self) {
         *self = Limiter::default();
     }
 
-    /// Limits interleaved stereo `samples` in place. They come out
+    /// Limits interleaved `samples` in place, every channel alike. They come out
     /// [`LOOKAHEAD`] frames late: the first call starts with silence.
     pub fn process(&mut self, samples: &mut [f32]) {
-        for frame in samples.as_chunks_mut::<2>().0 {
-            let peak = frame[0].abs().max(frame[1].abs());
+        for frame in samples.as_chunks_mut::<CHANNELS>().0 {
+            let peak = frame.iter().fold(0.0f32, |m, s| m.max(s.abs()));
             let want = if peak > CEILING { CEILING / peak } else { 1.0 };
             // The least gain asked for by the frame about to go out, the one
             // coming in and every one between, let up slowly. The ring still
@@ -67,7 +67,7 @@ impl Limiter {
             self.held[self.pos] = held;
             let gain = (self.held_sum / LOOKAHEAD as f64).min(1.0) as f32;
             self.pos = (self.pos + 1) % LOOKAHEAD;
-            *frame = [oldest[0] * gain, oldest[1] * gain];
+            *frame = oldest.map(|s| s * gain);
         }
     }
 }
@@ -89,7 +89,7 @@ mod tests {
     fn quiet_sound_passes_unchanged_but_late() {
         let input = tone(0.5, 2000);
         let mut out = input.clone();
-        Limiter::default().process(&mut out);
+        Limiter::<2>::default().process(&mut out);
         for (o, i) in out[LOOKAHEAD * 2..].iter().zip(&input) {
             assert!((o - i).abs() < 1e-6);
         }
@@ -98,7 +98,7 @@ mod tests {
     #[test]
     fn loud_sound_never_goes_over_the_ceiling() {
         let mut out = tone(4.0, 4800);
-        Limiter::default().process(&mut out);
+        Limiter::<2>::default().process(&mut out);
         let peak = out.iter().fold(0f32, |m, s| m.max(s.abs()));
         assert!(peak <= CEILING + 1e-5, "{peak}");
     }
@@ -108,14 +108,14 @@ mod tests {
         // Silence, then one sample at +12 dB.
         let mut out = vec![0.1; 2000];
         out[1000] = 4.0;
-        Limiter::default().process(&mut out);
+        Limiter::<2>::default().process(&mut out);
         let peak = out.iter().fold(0f32, |m, s| m.max(s.abs()));
         assert!(peak <= CEILING + 1e-5, "{peak}");
     }
 
     #[test]
     fn the_gain_comes_back_after_a_peak() {
-        let mut l = Limiter::default();
+        let mut l = Limiter::<2>::default();
         let mut loud = tone(2.0, 4800);
         l.process(&mut loud);
         let mut quiet = tone(0.5, 9600);
@@ -129,8 +129,8 @@ mod tests {
     fn processing_in_parts_is_seamless() {
         let input = tone(3.0, 3000);
         let mut whole = input.clone();
-        Limiter::default().process(&mut whole);
-        let mut l = Limiter::default();
+        Limiter::<2>::default().process(&mut whole);
+        let mut l = Limiter::<2>::default();
         let mut parts = input.clone();
         let (a, b) = parts.split_at_mut(1234 * 2);
         l.process(a);

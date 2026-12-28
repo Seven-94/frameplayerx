@@ -7,7 +7,7 @@
 //! followed by the time in milliseconds to get there, e.g.
 //! `L09999I250 R05000I250\n`. `DSTOP\n` stops all motion.
 //!
-//! Serial ports are configured 115200 8N1 raw through termios and written
+//! Serial ports are configured 115200 8N1 raw and written
 //! non-blocking: if the port's buffer is full the line is dropped rather
 //! than stalling the engine. Network transports reconnect at most once a
 //! second after a failure.
@@ -15,13 +15,12 @@
 use crate::axis::Axis;
 use crate::device::{AxisMove, Device};
 use crate::error::{Error, Result};
+use crate::serial::{self, open_serial};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{self, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub const TCODE_STOP: &str = "DSTOP\n";
@@ -62,7 +61,7 @@ pub fn format_tcode(moves: &[AxisMove]) -> String {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TcodeEndpoint {
-    /// A serial device such as `/dev/ttyACM0`.
+    /// A serial device such as `/dev/ttyACM0`, or `COM3` on Windows.
     Serial {
         path: PathBuf,
         /// Baud rate (115200 for every common firmware).
@@ -95,14 +94,19 @@ impl TcodeEndpoint {
             })
         } else {
             let path = s.strip_prefix("serial://").unwrap_or(s);
-            if path.starts_with('/') {
+            if serial::is_port(path) {
                 Ok(TcodeEndpoint::Serial {
                     path: PathBuf::from(path),
                     baud: DEFAULT_BAUD,
                 })
             } else {
                 Err(Error::Config(format!(
-                    "TCode endpoint {s:?} is not tcp://host:port, udp://host:port or a /dev path"
+                    "TCode endpoint {s:?} is not tcp://host:port, udp://host:port or {}",
+                    if cfg!(windows) {
+                        "a COM port"
+                    } else {
+                        "a /dev path"
+                    }
                 )))
             }
         }
@@ -136,7 +140,7 @@ impl Default for TcodeConfig {
     fn default() -> Self {
         TcodeConfig {
             endpoint: TcodeEndpoint::Serial {
-                path: PathBuf::from("/dev/ttyACM0"),
+                path: PathBuf::from(serial::USUAL_PORT),
                 baud: DEFAULT_BAUD,
             },
             axes: vec![Axis::L0, Axis::L1, Axis::L2, Axis::R0, Axis::R1, Axis::R2],
@@ -181,7 +185,14 @@ impl Conn {
         match self {
             Conn::Serial(f) => match f.write_all(line) {
                 // Buffer full: drop the line rather than block the engine.
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(()),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    Ok(())
+                }
                 other => other,
             },
             Conn::Tcp(s) => s.write_all(line),
@@ -286,110 +297,10 @@ impl Device for TcodeDevice {
     }
 }
 
-fn baud_constant(baud: u32) -> Result<libc::speed_t> {
-    Ok(match baud {
-        9600 => libc::B9600,
-        19_200 => libc::B19200,
-        38_400 => libc::B38400,
-        57_600 => libc::B57600,
-        115_200 => libc::B115200,
-        230_400 => libc::B230400,
-        460_800 => libc::B460800,
-        921_600 => libc::B921600,
-        other => return Err(Error::Unsupported(format!("baud rate {other}"))),
-    })
-}
-
-/// Opens a serial port for TCode: raw mode, 8 data bits, no parity, one
-/// stop bit, no flow control, ignore modem lines, non-blocking.
-pub fn open_serial(path: &Path, baud: u32) -> Result<File> {
-    let speed = baud_constant(baud)?;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_CLOEXEC)
-        .open(path)?;
-    let fd = file.as_raw_fd();
-    // SAFETY: `fd` is an open descriptor owned by `file` for the duration of
-    // these calls, and `tio` is a plain C struct fully initialised by
-    // tcgetattr before use.
-    unsafe {
-        let mut tio: libc::termios = std::mem::zeroed();
-        if libc::tcgetattr(fd, &mut tio) != 0 {
-            return Err(io::Error::last_os_error().into());
-        }
-        libc::cfmakeraw(&mut tio);
-        tio.c_cflag &= !(libc::PARENB | libc::CSTOPB | libc::CSIZE | libc::CRTSCTS);
-        tio.c_cflag |= libc::CS8 | libc::CLOCAL | libc::CREAD;
-        tio.c_iflag &= !(libc::IXON | libc::IXOFF | libc::IXANY);
-        tio.c_cc[libc::VMIN] = 0;
-        tio.c_cc[libc::VTIME] = 0;
-        if libc::cfsetispeed(&mut tio, speed) != 0 || libc::cfsetospeed(&mut tio, speed) != 0 {
-            return Err(io::Error::last_os_error().into());
-        }
-        if libc::tcsetattr(fd, libc::TCSANOW, &tio) != 0 {
-            return Err(io::Error::last_os_error().into());
-        }
-        libc::tcflush(fd, libc::TCIOFLUSH);
-    }
-    Ok(file)
-}
-
-/// A serial port that may have a TCode device on it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SerialPortInfo {
-    /// Device path, e.g. `/dev/ttyACM0`.
-    pub path: PathBuf,
-    /// The `/dev/serial/by-id` name when there is one (usually names the
-    /// board, e.g. `usb-Espressif_ESP32...`).
-    pub description: Option<String>,
-}
-
-/// Lists `/dev/ttyACM*` and `/dev/ttyUSB*`, sorted, with their
-/// `/dev/serial/by-id` names.
-pub fn list_serial_ports() -> Vec<SerialPortInfo> {
-    list_serial_ports_in(Path::new("/dev"))
-}
-
-fn list_serial_ports_in(dev: &Path) -> Vec<SerialPortInfo> {
-    let by_id: Vec<(PathBuf, String)> = std::fs::read_dir(dev.join("serial/by-id"))
-        .map(|rd| {
-            rd.filter_map(std::result::Result::ok)
-                .filter_map(|e| {
-                    let target = std::fs::canonicalize(e.path()).ok()?;
-                    Some((target, e.file_name().to_string_lossy().into_owned()))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let mut ports: Vec<SerialPortInfo> = std::fs::read_dir(dev)
-        .map(|rd| {
-            rd.filter_map(std::result::Result::ok)
-                .filter(|e| {
-                    let n = e.file_name();
-                    let n = n.to_string_lossy();
-                    n.starts_with("ttyACM") || n.starts_with("ttyUSB")
-                })
-                .map(|e| {
-                    let path = e.path();
-                    let canonical = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-                    let description = by_id
-                        .iter()
-                        .find(|(t, _)| *t == canonical)
-                        .map(|(_, n)| n.clone());
-                    SerialPortInfo { path, description }
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    ports.sort_by(|a, b| a.path.cmp(&b.path));
-    ports
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{BufRead, BufReader, Read};
+    use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
 
     fn m(axis: Axis, pos: f32, duration_ms: u32) -> AxisMove {
@@ -434,13 +345,13 @@ mod tests {
             }
         );
         assert_eq!(
-            TcodeEndpoint::parse("/dev/ttyUSB1").unwrap(),
+            TcodeEndpoint::parse(serial::USUAL_PORT).unwrap(),
             TcodeEndpoint::Serial {
-                path: "/dev/ttyUSB1".into(),
+                path: serial::USUAL_PORT.into(),
                 baud: DEFAULT_BAUD
             }
         );
-        assert!(TcodeEndpoint::parse("COM3").is_err());
+        assert_eq!(TcodeEndpoint::parse("COM3").is_ok(), cfg!(windows));
         let cfg = TcodeConfig::default();
         let json = serde_json::to_string(&cfg).unwrap();
         assert_eq!(serde_json::from_str::<TcodeConfig>(&json).unwrap(), cfg);
@@ -526,91 +437,5 @@ mod tests {
         assert!(failed);
         assert!(!dev.is_connected());
         assert!(matches!(dev.stop(), Err(Error::NotConnected(_))));
-    }
-
-    #[test]
-    fn serial_over_pty() {
-        // A pseudo-terminal stands in for /dev/ttyACM0.
-        // SAFETY: plain libc calls on a descriptor we own; ptsname_r writes
-        // into a buffer we provide with its length.
-        let (master, slave_path) = unsafe {
-            let fd = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY);
-            assert!(fd >= 0);
-            assert_eq!(libc::grantpt(fd), 0);
-            assert_eq!(libc::unlockpt(fd), 0);
-            let mut buf = [0 as libc::c_char; 128];
-            assert_eq!(libc::ptsname_r(fd, buf.as_mut_ptr(), buf.len()), 0);
-            let name = std::ffi::CStr::from_ptr(buf.as_ptr())
-                .to_string_lossy()
-                .into_owned();
-            (
-                <File as std::os::fd::FromRawFd>::from_raw_fd(fd),
-                PathBuf::from(name),
-            )
-        };
-        let port = open_serial(&slave_path, DEFAULT_BAUD).unwrap();
-        // SAFETY: tcgetattr fills the zeroed struct for an open descriptor.
-        let tio = unsafe {
-            let mut tio: libc::termios = std::mem::zeroed();
-            assert_eq!(libc::tcgetattr(port.as_raw_fd(), &mut tio), 0);
-            tio
-        };
-        assert_eq!(tio.c_cflag & libc::CSIZE, libc::CS8);
-        assert_eq!(tio.c_cflag & libc::PARENB, 0);
-        assert_eq!(tio.c_cflag & libc::CSTOPB, 0);
-        assert_eq!(tio.c_lflag & libc::ICANON, 0);
-        // SAFETY: reads the speed field of an initialised termios.
-        assert_eq!(unsafe { libc::cfgetospeed(&tio) }, libc::B115200);
-        drop(port);
-        assert!(open_serial(&slave_path, 12_345).is_err());
-
-        let mut dev = TcodeDevice::connect(TcodeConfig {
-            endpoint: TcodeEndpoint::Serial {
-                path: slave_path,
-                baud: DEFAULT_BAUD,
-            },
-            axes: vec![Axis::L0],
-            ..Default::default()
-        })
-        .unwrap();
-        dev.move_to(Axis::L0, 0.5, 100).unwrap();
-        let mut got = Vec::new();
-        let mut master = master;
-        let mut buf = [0u8; 64];
-        while !got.ends_with(b"\n") {
-            let n = master.read(&mut buf).unwrap();
-            assert!(n > 0);
-            got.extend_from_slice(&buf[..n]);
-        }
-        assert_eq!(got, b"L05000I100\n");
-    }
-
-    #[test]
-    fn enumerates_serial_ports() {
-        let root = std::env::temp_dir().join(format!("fp-haptics-dev-{}", std::process::id()));
-        // A stale directory from an earlier run with the same pid would make
-        // the symlink below fail.
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("serial/by-id")).unwrap();
-        for n in ["ttyACM0", "ttyUSB0", "ttyS0", "null"] {
-            std::fs::write(root.join(n), b"").unwrap();
-        }
-        std::os::unix::fs::symlink(
-            root.join("ttyACM0"),
-            root.join("serial/by-id/usb-Espressif_OSR2-if00"),
-        )
-        .unwrap();
-        let ports = list_serial_ports_in(&root);
-        assert_eq!(ports.len(), 2);
-        assert_eq!(ports[0].path, root.join("ttyACM0"));
-        assert_eq!(
-            ports[0].description.as_deref(),
-            Some("usb-Espressif_OSR2-if00")
-        );
-        assert_eq!(ports[1].path, root.join("ttyUSB0"));
-        assert_eq!(ports[1].description, None);
-        std::fs::remove_dir_all(&root).ok();
-        // The real /dev listing must not fail even when empty.
-        let _ = list_serial_ports();
     }
 }

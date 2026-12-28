@@ -5,7 +5,8 @@ use crate::config::Credentials;
 use crate::error::{Error, Result};
 use base64::Engine;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
-use std::cmp::Ordering;
+
+pub use fp_core::xml::html_unescape;
 
 /// Characters escaped in one path segment: everything except the RFC 3986
 /// unreserved set. Over-escaping is always safe; under-escaping (`#`, `?`,
@@ -129,7 +130,7 @@ pub fn last_segment(location: &str) -> String {
     }
     let path = match fp_core::volume::split(location) {
         Some((_, path)) => Some(path),
-        None => location.starts_with('/').then_some(location),
+        None => fp_core::local::is_path(location).then_some(location),
     };
     if let Some(path) = path {
         return path
@@ -317,6 +318,16 @@ pub fn is_http_url(s: &str) -> bool {
     lower.starts_with("http://") || lower.starts_with("https://")
 }
 
+/// The location of the file on this system that a `file://` address names:
+/// `C:/My Videos/a.mkv` of `file:///C:/My%20Videos/a.mkv`.
+pub fn file_location(address: &str) -> Option<String> {
+    let url = url::Url::parse(address).ok()?;
+    if url.scheme() != "file" {
+        return None;
+    }
+    fp_core::local::location(&url.to_file_path().ok()?)
+}
+
 /// A server address as typed (`host:port`) as a URL: `http://` is added
 /// when it names no scheme.
 pub fn with_http_scheme(address: &str) -> String {
@@ -324,93 +335,6 @@ pub fn with_http_scheme(address: &str) -> String {
         address.to_string()
     } else {
         format!("http://{address}")
-    }
-}
-
-/// Decodes the HTML entities found in directory listings: the five XML
-/// ones, `&nbsp;` and numeric references.
-pub fn html_unescape(s: &str) -> String {
-    if !s.contains('&') {
-        return s.to_string();
-    }
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(i) = rest.find('&') {
-        out.push_str(&rest[..i]);
-        rest = &rest[i..];
-        // Bytes, as twelve bytes in may fall inside a character.
-        let Some(end) = rest.bytes().take(12).position(|b| b == b';') else {
-            out.push('&');
-            rest = &rest[1..];
-            continue;
-        };
-        let entity = &rest[1..end];
-        let decoded = match entity {
-            "amp" => Some('&'),
-            "lt" => Some('<'),
-            "gt" => Some('>'),
-            "quot" => Some('"'),
-            "apos" => Some('\''),
-            "nbsp" => Some('\u{a0}'),
-            _ => entity
-                .strip_prefix("#x")
-                .or_else(|| entity.strip_prefix("#X"))
-                .and_then(|h| u32::from_str_radix(h, 16).ok())
-                .or_else(|| entity.strip_prefix('#').and_then(|d| d.parse().ok()))
-                .and_then(char::from_u32),
-        };
-        match decoded {
-            Some(c) => {
-                out.push(c);
-                rest = &rest[end + 1..];
-            }
-            None => {
-                out.push('&');
-                rest = &rest[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-/// Case-insensitive comparison that orders embedded numbers by value
-/// (`ep2` before `ep10`).
-pub fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let mut ai = a.chars().peekable();
-    let mut bi = b.chars().peekable();
-    loop {
-        match (ai.peek().copied(), bi.peek().copied()) {
-            (None, None) => return a.cmp(b),
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
-                let mut na = String::new();
-                while let Some(c) = ai.peek().copied().filter(char::is_ascii_digit) {
-                    na.push(c);
-                    ai.next();
-                }
-                let mut nb = String::new();
-                while let Some(c) = bi.peek().copied().filter(char::is_ascii_digit) {
-                    nb.push(c);
-                    bi.next();
-                }
-                let ta = na.trim_start_matches('0');
-                let tb = nb.trim_start_matches('0');
-                let ord = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb));
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-            }
-            (Some(x), Some(y)) => {
-                let ord = x.to_lowercase().cmp(y.to_lowercase());
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-                ai.next();
-                bi.next();
-            }
-        }
     }
 }
 
@@ -601,25 +525,6 @@ mod tests {
     }
 
     #[test]
-    fn unescapes_html() {
-        assert_eq!(
-            html_unescape("a &amp; b &lt;c&gt; &#39;d&#x27; &quot;"),
-            "a & b <c> 'd' \""
-        );
-        assert_eq!(html_unescape("AT&T &bogus; &"), "AT&T &bogus; &");
-        // Non-ASCII text right after an entity.
-        assert_eq!(html_unescape("&amp;日本語.mp4"), "&日本語.mp4");
-        assert_eq!(html_unescape("a&日本語;b"), "a&日本語;b");
-    }
-
-    #[test]
-    fn natural_order() {
-        let mut v = vec!["ep10.mp4", "Ep2.mp4", "ep1.mp4", "a.mp4", "ep02b.mp4"];
-        v.sort_by(|a, b| natural_cmp(a, b));
-        assert_eq!(v, ["a.mp4", "ep1.mp4", "Ep2.mp4", "ep02b.mp4", "ep10.mp4"]);
-    }
-
-    #[test]
     fn a_servers_id_for_a_video_names_no_file() {
         let of = |kind: &str, key: &str| last_segment(&crate::location::encode("s", kind, key));
         assert_eq!(of("dlna", "item:64$1$180"), "");
@@ -627,6 +532,36 @@ mod tests {
         assert_eq!(of("heresphere-id", "360"), "");
         assert_eq!(of("mb", "item=abc180&version=360"), "");
         assert_eq!(of("http", "VR/Clip_180_LR.mp4"), "Clip_180_LR.mp4");
+    }
+
+    #[test]
+    fn a_file_address_names_a_path() {
+        let path = |address| file_location(address);
+        for other in [
+            "/a.mkv",
+            "C:/a.mkv",
+            "a.mkv",
+            "http://nas/a.mkv",
+            "smb://nas/v/a.mkv",
+        ] {
+            assert_eq!(path(other), None, "{other}");
+        }
+        if cfg!(windows) {
+            assert_eq!(
+                path("file:///C:/My%20Videos/a%231.mkv").as_deref(),
+                Some("C:/My Videos/a#1.mkv")
+            );
+            assert_eq!(
+                path("file://nas/films/a.mkv").as_deref(),
+                Some("//nas/films/a.mkv")
+            );
+        } else {
+            assert_eq!(
+                path("file:///home/deck/My%20Videos/a%231.mkv").as_deref(),
+                Some("/home/deck/My Videos/a#1.mkv")
+            );
+            assert_eq!(path("file://nas/films/a.mkv"), None, "another computer's");
+        }
     }
 
     #[test]

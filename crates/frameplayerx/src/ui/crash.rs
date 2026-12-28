@@ -3,7 +3,7 @@
 
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea};
-use super::{Action, View, icons};
+use super::{ReportAction, View, icons};
 use egui::RichText;
 
 pub struct CrashPrompt {
@@ -80,7 +80,7 @@ pub fn prompt(ui: &mut egui::Ui, v: &mut View) {
                 if widgets::button(ui, Some(icons::CHECK), tr!("crash-send"), Kind::Primary)
                     .clicked()
                 {
-                    actions.push(Action::SendCrashReport);
+                    actions.push(ReportAction::SendCrash);
                 }
                 let label = if c.shown {
                     tr!("crash-hide-report")
@@ -91,7 +91,7 @@ pub fn prompt(ui: &mut egui::Ui, v: &mut View) {
                     c.shown = !c.shown;
                 }
                 if widgets::button(ui, None, tr!("crash-dont-send"), Kind::Ghost).clicked() {
-                    actions.push(Action::DismissCrashReport);
+                    actions.push(ReportAction::DismissCrash);
                 }
             });
             if let Some(e) = &c.error {

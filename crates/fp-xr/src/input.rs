@@ -3,14 +3,40 @@
 //! Every candidate binding is offered to the runtime on its own and only the
 //! accepted ones are suggested together, so a path a runtime does not know
 //! costs nothing. The Steam Frame profile comes first; Touch (what SteamVR
-//! presents the Frame controllers as without the Frame extension), the simple
-//! controller and hand interaction are bound the same way as fallbacks.
+//! presents the Frame controllers as without the Frame extension, and most
+//! other makers'), Index and Vive controllers, the simple controller and hand
+//! interaction are bound the same way.
 //! Eye gaze, where the runtime has `XR_EXT_eye_gaze_interaction`, is one
 //! more pose action.
 
 use crate::{Result, XrContextExt};
 use glam::{Quat, Vec2, Vec3};
 use openxr as xr;
+
+/// Whose VR controllers are in use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Controllers {
+    #[default]
+    Frame,
+    /// Meta's, and those SteamVR presents as them: Pico's, PlayStation VR2's
+    /// and others with two buttons on each hand.
+    Touch,
+    Index,
+    /// The Vive's wands.
+    Vive,
+}
+
+/// What SteamVR 2.19 calls a Steam Frame on a PC.
+const FRAME_SYSTEM: &str = "SteamVR/OpenXR : cv";
+
+/// Whether the headset is a Steam Frame: as its controllers say, else, before
+/// any are held or with hands only, as the system's name does.
+pub fn is_a_frame(controllers: Option<Controllers>, system_name: &str) -> bool {
+    match controllers {
+        Some(c) => c == Controllers::Frame,
+        None => system_name == FRAME_SYSTEM,
+    }
+}
 
 /// State of one hand for this frame.
 #[derive(Clone, Copy, Debug, Default)]
@@ -26,12 +52,13 @@ pub struct Hand {
     /// The four face buttons by position. On the Frame's right controller
     /// south is A, north Y, west X and east B; on the left they are the
     /// D-pad's down, up, left and right. Touch has two per hand: A or X is
-    /// south, B east (right) and Y north (left).
+    /// south, B east (right) and Y north (left). Index's A and B are in the
+    /// same places as Touch's on each hand.
     pub south: bool,
     pub north: bool,
     pub west: bool,
     pub east: bool,
-    /// Menu (right) or View (left).
+    /// Menu (right) or View (left); Touch's Menu is on the left.
     pub menu: bool,
     /// The bumper above the grip.
     pub shoulder: bool,
@@ -50,6 +77,8 @@ pub struct InputState {
     /// Whether the runtime tracked [`InputState::gaze`]'s direction this
     /// frame, rather than estimating it.
     pub gaze_tracked: bool,
+    /// The controllers last held, once any were.
+    pub controllers: Option<Controllers>,
 }
 
 /// An interaction profile the runtime accepted bindings for.
@@ -84,6 +113,11 @@ pub(crate) struct Actions {
     /// Whether eye tracking was on, for logging when that changes.
     gaze_on: std::cell::Cell<Option<bool>>,
     pub bound: Vec<BoundProfile>,
+    /// The interaction profiles that say whose controllers are in use.
+    known: Vec<(xr::Path, Controllers)>,
+    controllers: Option<Controllers>,
+    /// Where each hand's touchpad was pressed, while it is.
+    pad_presses: std::cell::Cell<[Option<PadPress>; 2]>,
     /// `FRAMEPLAYERX_DEBUG_INPUT=1`: log each hand's input when it changes,
     /// and errors reading action states (normally ignored).
     debug: bool,
@@ -110,14 +144,23 @@ enum Kind {
 /// hand mask (1 left, 2 right, 3 both).
 type Candidate = (&'static str, Kind, u8);
 
-/// Candidate bindings per interaction profile: path, display name, bindings.
-const PROFILES: &[(&str, &str, &[Candidate])] = &[
+/// An interaction profile: path, display name, whose controllers it is, and
+/// candidate bindings.
+type Profile = (
+    &'static str,
+    &'static str,
+    Option<Controllers>,
+    &'static [Candidate],
+);
+
+const PROFILES: &[Profile] = &[
     (
         // Valve's published Frame profile (ValveSoftware/Unity,
         // SteamFrameControllerProfile.cs); needs
         // XR_VALVE_frame_controller_interaction, enabled in context.rs.
         "/interaction_profiles/valve/frame_controller_valve",
         "Steam Frame",
+        Some(Controllers::Frame),
         &[
             ("input/aim/pose", Kind::Aim, 3),
             ("input/trigger/value", Kind::Trigger, 3),
@@ -144,6 +187,7 @@ const PROFILES: &[(&str, &str, &[Candidate])] = &[
     (
         "/interaction_profiles/oculus/touch_controller",
         "Touch",
+        Some(Controllers::Touch),
         &[
             ("input/aim/pose", Kind::Aim, 3),
             ("input/trigger/value", Kind::Trigger, 3),
@@ -159,8 +203,42 @@ const PROFILES: &[(&str, &str, &[Candidate])] = &[
         ],
     ),
     (
+        "/interaction_profiles/valve/index_controller",
+        "Index",
+        Some(Controllers::Index),
+        &[
+            ("input/aim/pose", Kind::Aim, 3),
+            ("input/trigger/value", Kind::Trigger, 3),
+            // Its value is how far the hand closes round the controller, so
+            // holding it is a full grip: only the force is a squeeze.
+            ("input/squeeze/force", Kind::Squeeze, 3),
+            ("input/thumbstick", Kind::Stick, 3),
+            ("input/thumbstick/click", Kind::StickClick, 3),
+            ("input/a/click", Kind::South, 3),
+            ("input/b/click", Kind::East, 2),
+            ("input/b/click", Kind::North, 1),
+            ("output/haptic", Kind::Haptic, 3),
+        ],
+    ),
+    (
+        "/interaction_profiles/htc/vive_controller",
+        "Vive",
+        Some(Controllers::Vive),
+        &[
+            ("input/aim/pose", Kind::Aim, 3),
+            ("input/trigger/value", Kind::Trigger, 3),
+            ("input/squeeze/click", Kind::Squeeze, 3),
+            // Made a thumbstick by `pad_as_stick`.
+            ("input/trackpad", Kind::Stick, 3),
+            ("input/trackpad/click", Kind::StickClick, 3),
+            ("input/menu/click", Kind::Menu, 3),
+            ("output/haptic", Kind::Haptic, 3),
+        ],
+    ),
+    (
         "/interaction_profiles/khr/simple_controller",
         "Simple controller",
+        None,
         &[
             ("input/aim/pose", Kind::Aim, 3),
             ("input/select/click", Kind::Trigger, 3),
@@ -171,6 +249,7 @@ const PROFILES: &[(&str, &str, &[Candidate])] = &[
     (
         "/interaction_profiles/ext/hand_interaction_ext",
         "Hand tracking",
+        None,
         &[
             ("input/aim/pose", Kind::Aim, 3),
             ("input/pinch_ext/value", Kind::Trigger, 3),
@@ -182,6 +261,50 @@ const PROFILES: &[(&str, &str, &[Candidate])] = &[
 /// The eye gaze profile and its one pose (`XR_EXT_eye_gaze_interaction`).
 const GAZE_PROFILE: &str = "/interaction_profiles/ext/eye_gaze_interaction";
 const GAZE_POSE: &str = "/user/eyes_ext/input/gaze_ext/pose";
+
+/// How much an Index grip's force counts for: SteamVR takes one as squeezed
+/// from 0.2 and let go at 0.1, where the player takes 0.7 and 0.42.
+const INDEX_SQUEEZE: f32 = 3.5;
+
+/// Where a touchpad was pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PadPress {
+    Edge,
+    Middle,
+}
+
+/// The middle of a touchpad, by its radius.
+const PAD_MIDDLE: f32 = 0.5;
+/// How far a press at the middle's edge pushes the thumbstick it stands for:
+/// enough to count, and at the pad's own edge all the way.
+const PAD_LEAST_PUSH: f32 = 0.8;
+
+/// A touchpad as a thumbstick: pressed near an edge it is pushed that way,
+/// and pressed in the middle it is pressed in. Only touched it does nothing,
+/// as a thumb rests there. Which of the two a press is stays until let go.
+fn pad_as_stick(press: &mut Option<PadPress>, at: Vec2, pressed: bool) -> (Vec2, bool) {
+    if !pressed {
+        *press = None;
+        return (Vec2::ZERO, false);
+    }
+    let out = at.length();
+    let edge = if out > PAD_MIDDLE {
+        PadPress::Edge
+    } else {
+        PadPress::Middle
+    };
+    if *press.get_or_insert(edge) == PadPress::Middle {
+        return (Vec2::ZERO, true);
+    }
+    let past = ((out - PAD_MIDDLE) / (1.0 - PAD_MIDDLE)).clamp(0.0, 1.0);
+    let push = PAD_LEAST_PUSH + (1.0 - PAD_LEAST_PUSH) * past;
+    let way = if at.x.abs() > at.y.abs() {
+        Vec2::new(at.x.signum(), 0.0)
+    } else {
+        Vec2::new(0.0, at.y.signum())
+    };
+    (way * push, false)
+}
 
 impl Actions {
     /// `eye_gaze`: the instance has `XR_EXT_eye_gaze_interaction`.
@@ -242,10 +365,13 @@ impl Actions {
             gaze_space: None,
             gaze_on: std::cell::Cell::new(None),
             bound: Vec::new(),
+            known: Vec::new(),
+            controllers: None,
+            pad_presses: Default::default(),
             debug: std::env::var_os("FRAMEPLAYERX_DEBUG_INPUT").is_some_and(|v| v != "0"),
             last_logged: Default::default(),
         };
-        for &(profile, name, candidates) in PROFILES {
+        for &(profile, name, controllers, candidates) in PROFILES {
             let Ok(profile_path) = instance.string_to_path(profile) else {
                 continue;
             };
@@ -283,6 +409,7 @@ impl Actions {
             }
             // De-duplicate: one binding per (path) is enough.
             if actions.suggest(instance, profile_path, &accepted).is_ok() {
+                actions.known.extend(controllers.map(|c| (profile_path, c)));
                 actions.bound.push(BoundProfile {
                     path: profile,
                     name,
@@ -349,13 +476,32 @@ impl Actions {
         Ok(())
     }
 
+    /// Finds whose controllers are held, once the runtime says that changed.
+    /// Put down, or with hands tracked in their place, they stay the last
+    /// ones.
+    pub fn find_controllers<G>(&mut self, session: &xr::Session<G>) {
+        let [left, right] = self.hands;
+        let held = [right, left].into_iter().find_map(|h| {
+            let profile = session.current_interaction_profile(h).ok()?;
+            self.known.iter().find(|(p, _)| *p == profile)
+        });
+        let held = held.map(|&(_, c)| c);
+        if held.is_some() && held != self.controllers {
+            log::info!("controllers: {held:?}");
+            self.controllers = held;
+        }
+    }
+
     pub fn read<G>(
         &self,
         session: &xr::Session<G>,
         base: &xr::Space,
         time: xr::Time,
     ) -> InputState {
-        let mut out = InputState::default();
+        let mut out = InputState {
+            controllers: self.controllers,
+            ..InputState::default()
+        };
         if session
             .sync_actions(&[xr::ActiveActionSet::new(&self.set)])
             .is_err()
@@ -388,6 +534,18 @@ impl Actions {
             }
             let down = |a: &xr::Action<bool>| a.state(session, *h).is_ok_and(|s| s.current_state);
             hand.stick_click = down(&self.stick_click);
+            match self.controllers {
+                Some(Controllers::Index) => {
+                    hand.squeeze = (hand.squeeze * INDEX_SQUEEZE).min(1.0);
+                }
+                Some(Controllers::Vive) => {
+                    let mut presses = self.pad_presses.get();
+                    (hand.stick, hand.stick_click) =
+                        pad_as_stick(&mut presses[i], hand.stick, hand.stick_click);
+                    self.pad_presses.set(presses);
+                }
+                _ => {}
+            }
             hand.south = down(&self.south);
             hand.north = down(&self.north);
             hand.west = down(&self.west);
@@ -485,4 +643,38 @@ fn gaze_action(instance: &xr::Instance, set: &xr::ActionSet) -> Result<xr::Actio
         .suggest_interaction_profile_bindings(profile, &[xr::Binding::new(&action, pose)])
         .ctx("eye gaze binding")?;
     Ok(action)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_headset_is_a_frame_by_its_controllers_else_by_its_name() {
+        let other = "SteamVR/OpenXR : lighthouse";
+        assert!(is_a_frame(None, FRAME_SYSTEM));
+        assert!(
+            !is_a_frame(None, other),
+            "before the controllers wake, or with hands only"
+        );
+        assert!(is_a_frame(Some(Controllers::Frame), other));
+        assert!(!is_a_frame(Some(Controllers::Index), FRAME_SYSTEM));
+    }
+
+    #[test]
+    fn a_touchpad_is_a_thumbstick_only_while_pressed() {
+        let mut press = None;
+        let mut pad = |x, y, pressed| pad_as_stick(&mut press, Vec2::new(x, y), pressed);
+        assert_eq!(pad(0.9, 0.0, false), (Vec2::ZERO, false), "a resting thumb");
+        assert_eq!(pad(0.1, -0.2, true), (Vec2::ZERO, true), "its middle");
+        assert_eq!(
+            pad(0.9, 0.0, true),
+            (Vec2::ZERO, true),
+            "a thumb slipping to the edge still presses it in"
+        );
+        assert_eq!(pad(0.9, 0.0, false), (Vec2::ZERO, false));
+        assert_eq!(pad(1.0, 0.1, true), (Vec2::X, false));
+        let (up, pressed_in) = pad(0.1, 0.55, true);
+        assert!(!pressed_in && up.x == 0.0 && up.y > 0.75, "{up}");
+    }
 }

@@ -2,11 +2,13 @@
 
 FramePlayerX plays flat, 180°, 360° and fisheye videos, in 2D or 3D, on the
 Steam Frame. Your videos can be on the headset, a microSD card, a USB drive,
-your network or a media server.
+your network or a media server. It runs standalone on the headset, or
+[on a PC](#on-a-pc) through SteamVR, where
+[other headsets](#other-headsets) should work too.
 
 - **Set up**: [Install](#install), [Updating](#updating),
   [Uninstall](#uninstall)
-- **Find your videos**: [Sources](#sources),
+- **Find your videos**: [Sources](#sources), [Profiles](#profiles),
   [Browsing and history](#browsing-and-history),
   [Up next and playlists](#up-next-and-playlists)
 - **Watch**: [Controls](#controls), [Video formats](#video-formats),
@@ -16,22 +18,28 @@ your network or a media server.
 - **Smooth playback**: [Display](#display),
   [Hardware decoding](#hardware-decoding),
   [Server transcoding](#server-transcoding)
-- **More**: [Haptics](#haptics), [Remote control](#remote-control),
+- **More**: [On a PC](#on-a-pc), [Haptics](#haptics),
+  [Remote control](#remote-control), [Casting](#casting),
   [Language](#language), [Troubleshooting](#troubleshooting)
 
 ## Install
 
-There are four ways to install FramePlayerX:
+FramePlayerX runs standalone on the headset, or on your PC through SteamVR. You
+can install both.
 
-| Way | What you need |
-|---|---|
-| [On the headset](#on-the-headset) | Only the headset, in Desktop Mode |
-| [With Frame Control](#with-frame-control) | A PC with Frame Control, and Developer Mode on the headset |
-| [With the PC installer](#with-the-pc-installer) | A PC with a terminal, and Developer Mode on the headset |
-| [By hand](#by-hand) | The release's zip file |
+| Runs on | Way to install it | What you need |
+|---|---|---|
+| Headset | [On the headset](#on-the-headset) | Only the headset, in Desktop Mode |
+| Headset | [With Frame Control](#with-frame-control) | A PC with Frame Control, and Developer Mode on the headset |
+| Headset | [From a PC's terminal](#from-a-pcs-terminal) | A PC with a terminal, and Developer Mode on the headset |
+| Headset | [By hand](#by-hand) | The release's zip file |
+| PC | [Windows PC](#windows-pc) | SteamVR, and Windows 10 or 11 |
+| PC | [Linux PC](#linux-pc) | SteamVR, and a 64-bit Linux |
+| PC | [PC without installing](#pc-without-installing) | SteamVR, and the release's zip file |
 
-Afterwards, start FramePlayerX from your Steam library. Your headset's own
-videos are under **On this device**; for others, [add a source](#sources).
+Afterwards, start FramePlayerX from your Steam library on the headset, or from
+the Start or app menu on a PC. The videos on the headset or PC are under **On
+this device**; for others, [add a source](#sources).
 
 ### On the headset
 
@@ -83,7 +91,7 @@ frame-control://install?manifest=https%3A%2F%2Fgithub.com%2Fremotesojourner%2Ffr
 Frame Control installs the latest release into `~/devkit-game/FramePlayerX`,
 adds it to your Steam library and lists it under its **Sideloaded titles**.
 
-### With the PC installer
+### From a PC's terminal
 
 1. Turn on **Developer Mode** on the headset (Steam Settings › System ›
    Developer Mode).
@@ -115,8 +123,49 @@ as `~/frameplayerx.old`.
 
 ### By hand
 
-Copy the release's zip to the headset, unzip it into your home folder, and add
+Copy `frameplayerx-…-aarch64.zip` from the
+[latest release](https://github.com/remotesojourner/frameplayerx/releases/latest)
+to the headset, unzip it into your home folder, and add
 `~/frameplayerx/frameplayerx.sh` to Steam as a non-Steam game.
+
+### Windows PC
+
+1. Download the [setup program](https://frameplayerx.org.uk/download/windows),
+   `FramePlayerX-PC-Setup`, and run it. If Windows says that it protected your
+   PC, press **More info**, then **Run anyway**.
+2. Start FramePlayerX from the Start menu, and connect the headset to the PC, a
+   Steam Frame with Steam Link.
+
+The player starts SteamVR if it isn't running, and waits until the headset is
+connected. [On a PC](#on-a-pc) has the rest.
+
+### Linux PC
+
+1. Check your [graphics driver](#graphics-drivers-on-linux).
+2. Run this in a terminal. It installs FramePlayerX in your home folder, under
+   `.local/opt`, and adds it to the app menu:
+
+   ```
+   curl -fsSL https://frameplayerx.org.uk/install.sh | bash
+   ```
+
+3. Start FramePlayerX from the app menu, and connect the headset to the PC, a
+   Steam Frame with Steam Link.
+
+The player starts SteamVR if it isn't running, and waits until the headset is
+connected. [On a PC](#on-a-pc) has the rest.
+
+### PC without installing
+
+Download `frameplayerx-pc-…-windows.zip` or `frameplayerx-pc-…-linux.zip` from the
+[latest release](https://github.com/remotesojourner/frameplayerx/releases/latest)
+and unzip it. Put the `frameplayerx` folder where it can stay, but not in Program
+Files, where the app can't update itself, nor in `%LOCALAPPDATA%` or
+`~/.local/share`, which have a `frameplayerx` folder for your library.
+
+Then run `frameplayerx.exe` or `./frameplayerx.sh` in it. To open a video
+straight away, drop it on `frameplayerx.exe`, or add its path or address after
+`./frameplayerx.sh`.
 
 ## Updating
 
@@ -128,7 +177,8 @@ one by itself.
 2. Press **Download and install**, then **Restart now**.
 
 The new version then shows **What's new**: everything that changed since the
-version you had.
+version you had. The website lists
+[what's new in every version](https://frameplayerx.org.uk/changelog).
 
 - **Check now** looks again without restarting.
 - **Check for updates at start**, turned off, leaves checking to you.
@@ -144,6 +194,8 @@ website. They share the same sources, settings, watch history and downloads.
 
 - Starting an older copy by mistake loses nothing. If it can't open a library
   that a newer version saved, it says so and offers the update.
+- A copy older than [profiles](#profiles) opens the first profile, without
+  asking for its PIN, and leaves the others alone.
 - Only one copy runs at a time. If you start a second, the open one stays and
   tells you so. Close it first to use the other.
 
@@ -153,8 +205,9 @@ Versions before 0.25 don't do any of this.
 
 Uninstalling removes the app, its entry in the Steam library and its artwork.
 You choose whether your settings, source passwords, watch history, downloads
-and thumbnails go too. If you keep them, a later install picks up where you
-left off. Your own videos are never touched.
+and thumbnails go too. Keep them if you have another copy of FramePlayerX
+installed, as every copy uses the same ones, or if you plan to install it
+again: it then picks up where you left off. Your own videos are never touched.
 
 ### Uninstall on the headset
 
@@ -166,10 +219,10 @@ left off. Your own videos are never touched.
 2. Open `Uninstall-FramePlayerX.desktop` from your Downloads folder, and
    confirm that you trust it.
 3. In the terminal window that opens, confirm, and choose whether to delete
-   your settings and watch history too.
+   your settings, watch history and downloads too.
 
 Or paste this into Konsole. With `--remove --purge` at the end instead, it
-deletes your settings and watch history without asking:
+deletes your settings, watch history and downloads without asking:
 
 ```
 curl -fsSL https://frameplayerx.org.uk/install.sh | bash -s -- --remove
@@ -192,6 +245,17 @@ If you installed with Frame Control, remove the app there instead, under
 Delete the `frameplayerx` and `frameplayerx.old` folders in your home folder,
 and remove FramePlayerX from the Steam library.
 
+### Uninstall the PC version
+
+- **On Windows:** remove FramePlayerX under **Settings › Apps › Installed apps**.
+- **On Linux:** run
+  `curl -fsSL https://frameplayerx.org.uk/install.sh | bash -s -- --remove`.
+- **Without having installed it:** delete the `frameplayerx` and
+  `frameplayerx.old` folders where you put them.
+
+The first two ask whether to delete your settings, watch history and downloads
+too.
+
 ### Delete your settings and history
 
 If you kept them, or removed the app by hand, they are in these folders:
@@ -202,7 +266,9 @@ If you kept them, or removed the app by hand, they are in these folders:
 | `~/.local/share/frameplayerx` | Watch history, ratings, adjustments, downloads, the log, and any haptic scripts you put in its `Interactive` folder |
 | `~/.cache/frameplayerx` | Thumbnails, and pictures from your servers |
 
-To delete all three, run this in Konsole on the headset:
+Each holds a `profiles` folder with the other profiles' files, and the other
+profiles' downloads on a card are in its `.frameplayerx-profiles` folder. To
+delete all three, run this in Konsole on the headset:
 
 ```
 rm -rf ~/.config/frameplayerx ~/.local/share/frameplayerx ~/.cache/frameplayerx
@@ -291,10 +357,22 @@ Two cards never get mixed up, even with the same name and folders.
 Reformatting a card makes it a new one: edit the library and pick its folder
 again.
 
+**Libraries on your network.** An SMB, NFS or SFTP source, a WebDAV server and
+a web folder can be a library too: turn on **Library** when you add or edit it.
+It then opens on **Videos**, with **Folders** beside it.
+
+- It's scanned when you open it and when you press **Scan now**, not when
+  FramePlayerX starts.
+- Part of every video is read for its length, format and thumbnail, which can
+  take a while. Videos on the headset and its cards come first.
+- While the server is off, the videos found before stay listed.
+- Turning **Library** off again leaves its folders as they were, with their
+  thumbnails and how far you watched.
+
 ### SMB shares
 
 Windows shares, Samba and most NAS, browsed as folders and files like
-[on this device](#on-this-device).
+[on this device](#on-this-device), or as a [library](#libraries) too.
 
 - **Add it:** Sources › Add source › **SMB**. Fill in **User name** and
   **Password** if the share asks for them.
@@ -307,7 +385,8 @@ Windows shares, Samba and most NAS, browsed as folders and files like
 ### NFS shares
 
 NFS exports on Linux servers and NAS (NFSv3 over TCP), browsed as folders and
-files like [on this device](#on-this-device).
+files like [on this device](#on-this-device), or as a [library](#libraries)
+too.
 
 - **Add it:** Sources › Add source › **NFS**. Files are read as the **User
   ID** and **Group ID** you set, or this device's when blank.
@@ -326,8 +405,9 @@ for example `/srv/videos 192.168.1.0/24(ro,insecure)`. On a Synology, turn on
 ### SFTP servers
 
 Any computer you can sign in to with SSH: Linux, macOS and many NAS. You
-browse folders and files like [on this device](#on-this-device); hidden ones,
-whose names start with a dot, aren't listed.
+browse folders and files like [on this device](#on-this-device), or make it a
+[library](#libraries) too. Hidden files and folders, whose names start with a
+dot, aren't listed.
 
 - **Add it:** Sources › Add source › **SFTP**. Give a **User name**, and a
   **Password**, a **Key file** or both. The key is tried first.
@@ -358,7 +438,7 @@ for key in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$key"; done
 ### WebDAV servers
 
 Nextcloud, NAS and other WebDAV servers, browsed as folders and files like
-[on this device](#on-this-device).
+[on this device](#on-this-device), or as a [library](#libraries) too.
 
 - **Add it:** Sources › Add source › **WebDAV**, with the address of the
   folder to open, such as `https://nas.local/dav/videos/`. Fill in **User
@@ -369,7 +449,7 @@ Nextcloud, NAS and other WebDAV servers, browsed as folders and files like
 ### Web folders
 
 The page a web server shows for a folder of files, browsed like
-[on this device](#on-this-device).
+[on this device](#on-this-device), or as a [library](#libraries) too.
 
 - **Add it:** Sources › Add source › **HTTP**, with the folder's address, such
   as `http://192.168.1.10:8080/videos/`.
@@ -401,13 +481,16 @@ What its pages show is under
   [plex.tv/link](https://plex.tv/link) on your phone or computer and enter the
   code. Back in the headset, choose your server, wait for its connection test
   and press **Save**.
+- **Plex Home:** if your account has Plex Home members, pick one above the
+  servers, with their Plex PIN if they have one. The source then signs in as
+  that person, with their servers, watch history and limits.
 - **Access token** is for signing in with a server address, such as
   `http://192.168.1.10:32400`, and a token you already have. It can't be
   renewed automatically.
 
 What its pages show is under
-[Browsing a media server](#browsing-a-media-server). Plex Home profiles, live
-TV, music, photos, the cloud Watchlist and casting aren't supported.
+[Browsing a media server](#browsing-a-media-server). Live TV, music, photos,
+the cloud Watchlist and casting aren't supported.
 
 If a Plex source stops signing in, link it again. That makes a new source: the
 old one and its history stay apart.
@@ -565,6 +648,49 @@ or remove the PIN, edit the source.
 - It locks that one source. If another source shows the same videos, lock it
   too.
 
+## Profiles
+
+Each person can have a profile of their own: their own sources and sign-ins,
+watch history, favourites, playlists, downloads and settings. Until there is a
+second profile, nothing changes.
+
+- **Adding someone:** Settings › **Profiles** › **Add profile**. Give a name, a
+  colour, a picture and, if you like, a PIN. The first time, you also name
+  your own profile, which keeps everything set up so far.
+- **Pictures:** pick one of FramePlayerX's, or, when you change your own
+  profile, the picture your Jellyfin, Emby or Plex account has. That one is
+  copied into your profile when you save, so it shows even before you sign
+  in again.
+- **Sources to start with:** tick the sources the new profile starts with. File
+  shares come with their saved password, and a source locked with a PIN keeps
+  that PIN. Jellyfin, Emby, HereSphere and DeoVR
+  ask the new person to sign in as themselves the first time they open one.
+  Plex isn't copied: link it again in the new profile.
+- **Starting FramePlayerX:** with two or more profiles, or a PIN on the only
+  one, **Who's watching?** comes first, and a profile with a PIN asks for it.
+  Nobody's sources or history open until a profile is picked. A video that
+  FramePlayerX was started with plays then.
+- **Switching:** while no video is open, press your profile's picture beside
+  the logo at the top left. Downloads of the profile you leave wait until you
+  come back.
+- **Changing or deleting one:** Settings › **Profiles**. Changing or deleting
+  someone else's profile asks for their PIN, except from the first profile,
+  which can also remove a PIN that was forgotten. The first profile can be
+  changed only from itself, and can't be deleted. Deleting another deletes its
+  sources, history, settings and downloads, those on a card that is out when
+  it is next put in.
+
+Updates, hardware decoding, the display, the sound output and its delay, the
+picture cache, the phone remote and casting belong to the device, so they are
+the same in every profile. The phone remote and casting work for whoever is
+watching; a video cast while **Who's watching?** shows starts once someone is
+picked. A thumbnail made in one profile is reused by the others, but where a
+video was left off stays each person's own.
+
+- A PIN keeps people out. It doesn't encrypt anything.
+- If the first profile's PIN is forgotten, delete the `"pin"` line from
+  `profile.json` in the [settings folder](#where-files-are-kept).
+
 ## Browsing and history
 
 ### Home
@@ -583,6 +709,10 @@ on to go to its top.
 - **Search, sort and filter** are above every list. **Filters** opens a drawer
   on the right, where what you pick applies at once. The button counts the
   filters that are on, and *Clear all* in the drawer takes them off.
+- **Skip to a letter:** a list of more than 60 titles sorted by title (a folder
+  by name) has an **A–Z** button, which shows or hides a line of letters. Press
+  one to go to where it starts, or # for digits and signs. Jellyfin, Emby and
+  Plex list "The Matrix" under M, other lists under T.
 - **Shuffle** puts a list in random order. Press **Shuffle again** for another.
 - **Grid or list:** the ☰ beside a page's count shows its videos as a list with
   whole titles, and the four squares bring the pictures back. You can also
@@ -626,8 +756,9 @@ series you are watching, and its libraries.
 
 A video keeps its history, resume point, rating, playlists and adjustments:
 
-- **Renamed or moved:** a library finds the file by itself. For other sources,
-  play the file where it is now. This doesn't work on DLNA servers and feeds.
+- **Renamed or moved:** a library on the headset or a card finds the file by
+  itself. For other sources, play the file where it is now. This doesn't work
+  on DLNA servers and feeds.
 - **Replaced by a better copy** on Jellyfin, Emby or Plex: play the new copy
   and carry on where you were.
 
@@ -740,7 +871,8 @@ Videos of a source locked with a PIN are left out until you unlock it.
 ## Controls
 
 The right hand runs playback and the left hand the picture. Play/pause and
-seeking are under either thumb.
+seeking are under either thumb. These are the Steam Frame's controllers;
+[other headsets](#other-headsets)' have fewer buttons.
 
 | Control | Right hand | Left hand |
 |---|---|---|
@@ -852,7 +984,7 @@ Some things move together:
 | The keyboard | The keyboard and the panel you are typing in |
 
 Hand tracking can't move things: use a controller, or a
-[mouse](#bluetooth-and-usb-devices).
+[mouse](#input-devices).
 
 ### Recentering
 
@@ -922,28 +1054,39 @@ shows above the control bar's right end while they play.
 
 ### Changing the controls
 
-In Settings › Controller, point at a button, pull the trigger and pick what it
-does. **Grip + press** above the controllers sets what it does with the grip
+In Settings › Frame controller, point at a button, pull the trigger and pick
+what it does. **Grip + press** above the controllers sets what it does with the grip
 held. **Reset to defaults** puts everything back.
 
 For example, to zoom with the right thumbstick, set its **↑↓ Up / down** to
 Zoom. To click with a bumper, set it to **Click**.
 
-Two actions have no button at first: **Next audio track**, and **Add a star**,
-which rates the video one star higher with each press.
+Some actions have no button at first: **Slower playback** and **Faster
+playback**, **Next audio track**, **Audio and subtitles panel**, **Screen
+follows you**, and **Add a star**, which rates the video one star higher with
+each press.
 
 A few can't be changed: the trigger, moving things with the grip, both grips to
 recenter, and the thumbstick on menus and sliders.
 
-### Bluetooth and USB devices
+[Other headsets](#other-headsets)' controllers have theirs in Settings › Input
+devices.
 
-Pair a Bluetooth keyboard, mouse, trackpad or media remote in **Steam Settings
-› Bluetooth**, or plug one in by USB. FramePlayerX picks it up right away.
+### Input devices
 
-**Settings › Bluetooth and USB** has the mouse's **Pointer speed**, what its
-wheel does over a video (**Volume** to begin with) and **Natural scrolling**.
-To change a shortcut, press **Add key** beside an action, then the key or mouse
-button. A chip's **×** removes it, and **Reset to defaults** puts them all back.
+Pair a Bluetooth keyboard, mouse, trackpad, media remote or
+[gamepad](#gamepads) in **Steam Settings › Bluetooth**, or plug one in by USB.
+FramePlayerX picks it up right away.
+
+**Settings › Input devices** has the mouse's **Pointer speed**, what its wheel
+does over a video (**Volume** to begin with) and **Natural scrolling**. To
+change a shortcut, press **Add** beside an action, then the key or button. A
+chip's **×** removes it, and **Reset to defaults** puts them all back.
+
+To use the menus with a keyboard or gamepad and no mouse, turn on **Point with
+your head** there. The dot follows your head, and `Enter` or a gamepad's trigger
+presses what it is on. If you move a mouse, the dot goes to the mouse. Press any
+key or gamepad button to bring it back to your head.
 
 | Shortcut | What it does |
 |---|---|
@@ -973,12 +1116,41 @@ button. A chip's **×** removes it, and **Reset to defaults** puts them all back
 | `W` / `S` and `A` / `D` | Tilt and turn the picture |
 | `=` / `-` | Zoom in / out |
 | `Shift + ↑` / `Shift + ↓` | Raise or lower yourself, or a flat screen |
-| Left click | Click; on empty space, show or hide the controls |
+| `Enter` or left click | Click; on empty space, show or hide the controls |
 | Left drag on empty space | Move a flat screen, or turn a 180° or 360° picture |
 | `Alt` + left drag | Move a panel; on empty space, swing a flat screen round you |
 
 Move a controller to go back to its ray, and nudge the mouse to bring its dot
 back.
+
+### Gamepads
+
+Xbox and PlayStation gamepads, and most others, work as the headset's own
+controllers do:
+
+| Xbox | PlayStation | What it does |
+|---|---|---|
+| `A` | Cross | Play / pause |
+| `B` | Circle | Back |
+| `X` / `Y` | Square / Triangle | Previous / next video |
+| `LB` / `RB` | `L1` / `R1` | Back / forward 1 minute |
+| `LT` or `RT` | `L2` or `R2` | Click; on empty space, show or hide the controls |
+| Right stick | Right stick | Left / right seeks, up / down changes the volume, pressing it mutes |
+| Left stick | Left stick | Left / right seeks, up / down tilts the picture, pressing it resets the picture |
+| D-pad up / down | D-pad up / down | Show or hide the controls / play or pause |
+| D-pad left / right | D-pad left / right | Adjust panel / show your room |
+| Menu | Options | Browse |
+| View | Share or Create | Recenter |
+
+To use the menus with only a gamepad, turn on **Point with your head** in
+**Settings › Input devices**: point your head at a button and pull a trigger to
+press it. On a menu, either stick scrolls and turns pages.
+
+Chapters, bookmarks, subtitles, zoom and the rest have no gamepad button at
+first. Give them one in **Settings › Input devices**, which shows the gamepad's
+buttons while it is connected. If FramePlayerX doesn't know your
+gamepad, its buttons show there as **Button 1**, **Button 2** and so on once you
+have given them something to do.
 
 ### Typing
 
@@ -1022,8 +1194,12 @@ for the Frame.
 library's top bar and put the controllers down.
 
 - **To press something**, point your head at it and hold still until the ring
-  round the dot fills. **Hold time** in Settings › Controller sets how long
-  that takes. To press the same button again, look away and back.
+  round the dot fills. **Hold time** in Settings › Frame controller sets how
+  long that takes. To press the same button again, look away and back. `Enter`
+  on a keyboard, or a [gamepad](#gamepads)'s trigger, presses it at once. If you
+  always use one of those, turn on
+  [Point with your head](#input-devices) instead, where holding
+  still presses nothing.
 - **To scroll**, use the keys just outside the panel's right edge.
 - **While a video plays**, look down to where the control bar was, and rest the
   dot on **Show controls**.
@@ -1031,7 +1207,8 @@ library's top bar and put the controllers down.
   move it.
 
 **Recenter** takes the place of **Screen follows you** on the control bar, as
-menus that follow your head couldn't be pointed at.
+menus that follow your head couldn't be pointed at. It does with **Point with
+your head** too.
 
 **With your hands:** leave the hands-free key off. Point with your hand and
 pinch to press. [Moving the screen and panels](#moving-the-screen-and-panels)
@@ -1077,6 +1254,20 @@ A 3D format has two switches under the list:
 
 - **Show in 2D** gives both eyes the same picture, to watch without the depth.
 - **Swap eyes** is for a video whose depth looks inside out.
+
+### 2D videos in 3D
+
+**Show in 3D**, under the format list, adds depth to a flat 2D video as it
+plays. FramePlayerX works out from the picture how far away things are, so
+nothing is sent anywhere and there is nothing to prepare. **Depth** sets how far
+things stand out: 100% is gentle, and the more you add, the more its mistakes
+show round people and thin things. It isn't offered for a video with
+[see-through parts](#passthrough-videos).
+
+On the headset it keeps the processor busy, so the headset runs hotter and its
+battery empties sooner. If it gets too hot, the video goes on in 2D until it has
+cooled down. Films do best; a video over 30 fps or 4K shows a warning, as it may
+stutter. With the PC version, your PC does the work.
 
 ### 3D Blu-rays and disc images
 
@@ -1284,18 +1475,14 @@ A preset keeps a set of adjustments to use on any video: the format if you
 picked one, and the Position, VR, Picture, Sound and Passthrough tabs. Presets
 are at the top of the adjust panel.
 
-- **New preset** saves what the playing video has. You can keep up to 8.
+- **New preset** saves what the playing video has. Where the video follows
+  Settings, as for its background, the preset keeps what that is now; only the
+  chroma key and comfort focus go on following Settings, unless you changed
+  them for that video. You can keep up to 8.
 - Press a preset to use it, then **Save for this video** to keep it with the
   video.
 - **Edit** renames or deletes presets.
 - The left grip and D-pad left go to the next preset while you watch.
-
-### Keyframes
-
-Keyframes change adjustments along a video. At one moment, set the sliders and
-press **Keyframe** (the timer beside Reset). Do the same at another moment, and
-the picture moves smoothly from one to the other. The button beside it clears
-them.
 
 ## Audio and subtitles
 
@@ -1342,7 +1529,9 @@ track back. Each track keeps its own timing with the video, up to 10 seconds
 either way. Subtitles inside the video can go at most 3.5 seconds earlier.
 
 If Bluetooth headphones lag behind every video, use **Audio timing** in
-Settings › Sound and subtitles instead.
+Settings › Sound and subtitles instead. A [PC](#on-a-pc) streaming to the headset
+can't tell when Bluetooth headphones are connected to it, so set it there
+yourself: about −125 ms is a good start.
 
 ### Style
 
@@ -1603,6 +1792,134 @@ they are set up for it:
 `~/.config/frameplayerx/sources.json`. It also limits the version Automatic
 picks.
 
+## On a PC
+
+The PC version runs on a PC with Windows or Linux and streams to the Steam Frame
+through Steam Link. The PC does the work, so it suits videos too demanding for
+the headset, videos on the PC itself, and sound through a receiver or speakers.
+It should work with [other headsets](#other-headsets) too.
+
+How to install it is under [Windows PC](#windows-pc) and [Linux PC](#linux-pc),
+and how to remove it under [Uninstall the PC version](#uninstall-the-pc-version).
+
+### Other headsets
+
+The PC version is made for any headset that works with SteamVR, such as a Valve
+Index, Meta Quest, HTC Vive or Pico. We have only tried it on the Steam Frame
+ourselves so far, so if you use another,
+[tell us how it goes](https://github.com/remotesojourner/frameplayerx/issues),
+well or badly.
+
+Connect the headset to the PC as for any SteamVR game. Pointing, the trigger and
+[moving things with the grip](#moving-the-screen-and-panels) work as they do with
+the Frame's controllers. The buttons do this:
+
+| What it does | Touch and most others | Index | Vive |
+|---|---|---|---|
+| Play / pause | A | Right A | Left menu button |
+| Back | B | Right B | Right menu button |
+| Previous / next video | X / Y | Left A / left B | |
+| Browse | Menu | | |
+| Seek | Either thumbstick left / right | The same | Either pad's left / right edge |
+| Volume | Right thumbstick up / down | The same | Right pad's top / bottom edge |
+| Mute | Right thumbstick press | The same | Middle of the right pad |
+| Tilt the picture | Left thumbstick up / down | The same | Left pad's top / bottom edge |
+| Reset the picture | Left thumbstick press | The same | Middle of the left pad |
+
+**With that controller's grip held:**
+
+| What it does | Touch and most others | Index | Vive |
+|---|---|---|---|
+| Bookmark where you are | A | Right A | Left menu button |
+| Previous / next chapter or bookmark | X / Y | Left A / left B | |
+| Subtitles on or off | Right thumbstick press | The same | Middle of the right pad |
+| One frame back or forward | Right thumbstick left / right | The same | Right pad's left / right edge |
+| Raise or lower you, or a flat screen | Right thumbstick up / down | The same | Right pad's top / bottom edge |
+| Turn the picture | Left thumbstick left / right | The same | Left pad's left / right edge |
+| Zoom out / in | Left thumbstick up / down | The same | Left pad's top / bottom edge |
+
+- **Touch and most others**: SteamVR passes on Pico, PlayStation VR2 and other
+  controllers as Meta's Touch ones, so the player shows their buttons by Touch's
+  names.
+- **On a Vive controller** the pad stands for the thumbstick: press it down at an
+  edge or in the middle. Touching it does nothing.
+- **On an Index controller** squeeze the grip firmly. Holding the controller
+  doesn't count.
+- **To change what a button does**, go to **Settings › Input devices**, press
+  **Add** beside an action, then the button. For a button with the grip held,
+  hold the grip first. A chip's **×** removes one.
+- **Settings › Frame controller** isn't there with other controllers. **Hold
+  time** for [hands-free navigation](#hands-free-navigation) is at the end of
+  Input devices instead.
+- **Your room and eye tracking** work only if SteamVR offers them on your
+  headset.
+- **Sharpness**: **Render resolution** starts at **Automatic**, which is what
+  SteamVR recommends for your headset. If playback isn't smooth, pick a lower one
+  in the [display settings](#display).
+
+### Two graphics chips
+
+With two graphics chips, as many laptops have, the player first asks which one
+to use. Pick it from the list and press **Start**. Your last pick is there
+next time, and the graphics card before you ever picked. The chip in the
+processor is slower: 8K videos may not play smoothly on it. SteamVR runs on the
+same chip when the player starts it, and on the graphics card otherwise. While
+SteamVR is open you aren't asked, so close it to pick another.
+
+### Graphics drivers on Linux
+
+The graphics card decodes H.264, HEVC and AV1 when its driver can:
+
+- **NVIDIA**: install NVIDIA's own driver. Nouveau won't do.
+- **AMD**: RX 7000 series, Radeon 700M or newer, with Mesa 25.3 or later. Fedora
+  leaves H.264 and HEVC out of its Mesa. Turn on
+  [RPM Fusion](https://rpmfusion.org/Configuration), then run
+  `sudo dnf swap mesa-vulkan-drivers mesa-vulkan-drivers-freeworld`.
+
+The processor decodes everything else, VP9 included. It keeps up with 4K, but 8K
+may be too much for it. The
+[performance overlay](#a-video-stutters) says which one decodes a video.
+
+### The window on the PC
+
+While the player runs, a small window is open on the PC. Close it to quit.
+
+While that window is in front and you wear the headset, the PC's keyboard and
+mouse control the player, with the same [shortcuts](#input-devices).
+Press `Alt + Tab` or take the headset off to use them for something else. On
+Linux, click in the window first, so that it gets the mouse.
+
+A gamepad works whichever window is in front. On Windows only Xbox ones do. For
+another make, add `frameplayerx.exe` to your Steam library as a non-Steam game
+and start it from there, so that Steam passes the gamepad on.
+
+### What's different on a PC
+
+- **On this device** has your home folder and the PC's drives.
+- **Hardware decoding** is your graphics card's. On Windows recent ones take
+  H.264, HEVC, AV1 and VP9, and many also MPEG-2 and VC-1.
+- **Sound** plays through the device your PC uses, or the one you pick under
+  **Audio device**. On Windows a receiver or speakers set up for 5.1 or 7.1 get
+  the video's own channels, with nothing mixed down.
+- **Refresh rate** isn't among the display settings: set it in SteamVR on the PC,
+  under **Settings › Video**. SteamVR's default is 90 Hz, and 120 Hz shows 24, 30
+  and 60 fps videos evenly.
+- **Render resolution** starts at **Automatic**: 3744 for a Steam Frame, and what
+  SteamVR recommends for another headset.
+- **Remote control** and **Casting**: the first time you turn one on, Windows
+  asks whether FramePlayerX may use your network. Allow it, or phones can't reach
+  the player. Your phone needs the PC's network, not the headset's.
+- **Typing** Chinese and Japanese with the on-screen keyboard isn't possible on
+  Windows yet. On Linux it needs `ibus-pinyin` or `ibus-anthy`.
+- **Chinese, Japanese and Korean text** on Linux needs the Noto Sans CJK fonts.
+  Fedora's own show thin letters. For normal ones run
+  `sudo dnf install google-noto-sans-cjk-fonts`.
+
+On Windows, settings and sources are in `%APPDATA%\frameplayerx`, and watch
+history, downloads, thumbnails and the log in `%LOCALAPPDATA%\frameplayerx`. On
+Linux they are in the same folders as on the headset. The headset's own copy of
+the app has its own.
+
 ## Haptics
 
 Haptics are off until you turn on **Settings › General › Haptic devices**. Add
@@ -1635,6 +1952,42 @@ pairing code**. **Unpair all phones** makes every phone pair again.
 
 The **DeoVR remote API** (port 23554) is for apps made for DeoVR's remote, and
 needs no pairing. Both only answer devices on your local network.
+
+## Casting
+
+Phone and computer apps that cast to DLNA devices can play a video in the
+headset, as they would on a TV.
+
+1. Turn on **Settings › Remote control › Casting to this headset** (**Casting to
+   this PC** in the PC version).
+2. Further down the page, press **Make discoverable**. Apps can then find the
+   headset for 2 minutes.
+3. In your app, cast a video and choose **FramePlayerX** from the list of
+   devices. FramePlayerX has to be open, on the same network as your device.
+4. The first time, the headset asks about your device. Press **Allow**, and the
+   video plays.
+
+Your app can then play, pause, seek and change the volume, and the headset's
+own controls work too.
+
+If a video doesn't start, the headset says why. When it gets no answer from
+your phone or computer, check that a firewall there or on your router isn't in
+the way.
+
+- An app that has found the headset can usually cast again without **Make
+  discoverable**. Press it again if FramePlayerX goes missing from the app's
+  list: to save power, the headset's Wi-Fi misses most searches otherwise.
+- An allowed device casts without another question. **Forget all**, on the same
+  page, makes the headset ask again.
+- After **Don't allow**, the headset ignores that device until you restart
+  FramePlayerX.
+- Cast videos don't show in your watch history, and FramePlayerX doesn't
+  remember where you stopped.
+- HLS streams (`.m3u8` addresses) play too, live ones included, always in the
+  best quality they offer. Their subtitles don't show.
+- Some videos can't skip, such as live ones and those your app sends as it
+  goes. The skip buttons are dimmed then.
+- Music and photos can't be cast.
 
 ## Language
 
@@ -1695,14 +2048,22 @@ and you can move it with the grip. Amber marks trouble.
 
 - **"Is SteamVR running?"** Start FramePlayerX from the Steam library, not from
   a desktop terminal.
+- **"Waiting for your headset"**, in the window on a PC: connect the headset to
+  that PC. On a Steam Frame, open Steam Link to do so.
+- **"Check that SteamVR is installed…"**, on a PC: SteamVR didn't start, or
+  another program is set to run VR apps in its place. Start SteamVR by itself to
+  see whether it works, and make it the current OpenXR runtime in its settings.
 - **"… has signed this headset out"** Jellyfin ended your Quick Connect
   sign-in, as when your password changes. Edit the source with the pencil under
   **Sources**, press *Clear* next to Quick Connect, then *Get pairing code*.
 
 ### Where files are kept
 
+On Windows [they are elsewhere](#whats-different-on-a-pc).
+
 | File | What it is |
 |---|---|
 | `~/.local/share/frameplayerx/frameplayerx.log` | The log of this run. `frameplayerx.log.old` is the run before, the one to look at after a crash |
 | `~/.config/frameplayerx/settings.json` | Your settings. Delete it to start afresh |
 | `~/.config/frameplayerx/sources.json` | Your sources and their passwords, readable only by you |
+| `~/.config/frameplayerx/profile.json` | The first profile's name, colour and PIN. Every other profile has a folder of its own in `profiles`, here and beside the history and thumbnails |

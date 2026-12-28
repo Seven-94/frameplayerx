@@ -5,7 +5,6 @@ use std::fmt;
 use std::path::PathBuf;
 
 use fp_core::format::{DetectedFormat, Evidence};
-use fp_core::view::Keyframes;
 use fp_core::{Projection, StereoLayout, VideoFormat, ViewSettings, unread};
 use rusqlite::Row;
 use serde::de::DeserializeOwned;
@@ -160,8 +159,6 @@ pub struct MediaRecord {
     pub user_format: Option<VideoFormat>,
     /// Per-video picture corrections, when the user changed any.
     pub view_settings: Option<ViewSettings>,
-    /// Settings that change over the timeline.
-    pub keyframes: Keyframes,
     /// 0 (unrated) to 5.
     pub rating: u8,
     pub favorite: bool,
@@ -389,7 +386,7 @@ pub struct TagCount {
 /// Columns read by [`media_from_row`], for a `media` table aliased `m`.
 pub(crate) const MEDIA_COLUMNS: &str = "m.id, m.location, m.source_id, m.title, m.size, m.mtime,
     m.duration, m.width, m.height, m.video_codec, m.detected_format, m.detected_evidence,
-    m.user_format, m.view_settings, m.keyframes, m.rating, m.favorite, m.play_count,
+    m.user_format, m.view_settings, m.rating, m.favorite, m.play_count,
     m.last_played, m.resume_position, m.added_at, m.missing, m.thumbnail, m.resume_thumbnail,
     m.thumbnail_url, m.probed, m.probe_error, m.scripts, m.subtitles, m.description, m.tracks,
     (SELECT json_group_array(t.name ORDER BY t.name COLLATE NOCASE)
@@ -465,33 +462,24 @@ pub(crate) fn media_from_row(row: &Row<'_>) -> rusqlite::Result<MediaRecord> {
             evidence: parse_evidence(&evidence),
         },
         view_settings: json_opt(row, 13)?,
-        keyframes: json_col(row, 14)?,
-        rating: row.get::<_, i64>(15)?.clamp(0, 5) as u8,
-        favorite: row.get(16)?,
-        play_count: row.get::<_, i64>(17)?.clamp(0, u32::MAX as i64) as u32,
-        last_played: row.get(18)?,
-        resume_position: row.get(19)?,
-        added_at: row.get(20)?,
-        missing: row.get(21)?,
-        thumbnail: row.get::<_, Option<String>>(22)?.map(PathBuf::from),
-        resume_thumbnail: row.get::<_, Option<String>>(23)?.map(PathBuf::from),
-        thumbnail_url: row.get(24)?,
-        probed: row.get(25)?,
-        probe_error: row.get(26)?,
-        scripts: json_col(row, 27)?,
-        subtitles: json_col(row, 28)?,
-        description: row.get(29)?,
-        tracks: json_opt(row, 30)?.unwrap_or_default(),
-        tags: json_col(row, 31)?,
+        rating: row.get::<_, i64>(14)?.clamp(0, 5) as u8,
+        favorite: row.get(15)?,
+        play_count: row.get::<_, i64>(16)?.clamp(0, u32::MAX as i64) as u32,
+        last_played: row.get(17)?,
+        resume_position: row.get(18)?,
+        added_at: row.get(19)?,
+        missing: row.get(20)?,
+        thumbnail: row.get::<_, Option<String>>(21)?.map(PathBuf::from),
+        resume_thumbnail: row.get::<_, Option<String>>(22)?.map(PathBuf::from),
+        thumbnail_url: row.get(23)?,
+        probed: row.get(24)?,
+        probe_error: row.get(25)?,
+        scripts: json_col(row, 26)?,
+        subtitles: json_col(row, 27)?,
+        description: row.get(28)?,
+        tracks: json_opt(row, 29)?.unwrap_or_default(),
+        tags: json_col(row, 30)?,
     })
-}
-
-/// Current time in Unix seconds.
-pub(crate) fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

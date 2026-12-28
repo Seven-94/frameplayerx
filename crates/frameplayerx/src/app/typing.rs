@@ -2,16 +2,54 @@
 //! what is typed on it gets there.
 
 use super::frame::{escape, key};
-use super::{App, KEYBOARD};
-use crate::evdev::us_qwerty_text;
-use crate::ime::{Ime, Input, Method, Output};
-use crate::km_bindings::{InputBind, KeyCode, Modifiers};
+use super::{ADJUST, App, KEYBOARD, MAIN, TRACKS};
+use crate::input::evdev::us_qwerty_text;
+use crate::input::ime::{Ime, Input, Method, Output};
+use crate::input::km_bindings::{InputBind, KeyCode, Modifiers};
+use crate::platform::clipboard::Clipboard;
 use crate::ui::keyboard::{self, Press, STRIP};
 use crate::ui::keyboard_layouts::Layout;
 use egui::{Event, Key};
 use fp_render::Renderer;
 
+/// What is between a pressed key and the field it types in.
+#[derive(Default)]
+pub(super) struct Typing {
+    /// Composes Chinese or Japanese typed on the on-screen keyboard.
+    ime: Option<Ime>,
+    /// One that couldn't start: its keyboard is the English one from then on.
+    failed: Option<Method>,
+    clipboard: Clipboard,
+    /// The panel and the text field the last paste goes into.
+    pasting: Option<(usize, egui::Id)>,
+}
+
+impl Typing {
+    /// Another keyboard was chosen: one that couldn't start may now.
+    pub(super) fn keyboard_changed(&mut self) {
+        self.failed = None;
+    }
+
+    pub(super) fn copy(&mut self, text: String) {
+        self.clipboard.copy(text);
+    }
+}
+
 impl App {
+    /// The visible panel with a text field in focus.
+    pub(super) fn keyboard_target(&self) -> Option<usize> {
+        [MAIN, ADJUST, TRACKS]
+            .into_iter()
+            .find(|&i| self.panels[i].visible && self.panels[i].wants_keyboard())
+    }
+
+    /// The floating keyboard shows under a text field being typed in, unless
+    /// a keyboard with letter keys is connected to type with and Show
+    /// keyboard, in its place, wasn't pressed.
+    pub(super) fn floating_keyboard_wanted(&self) -> bool {
+        self.keyboard_target().is_some() && (!self.ui.km.status.keyboard || self.ui.keyboard.anyway)
+    }
+
     /// The keyboard set, and the one that shows for the field typed in on
     /// `target`: the English one when switched to, or when the field takes
     /// plain letters and the set one composes characters.
@@ -25,7 +63,7 @@ impl App {
             Layout::of(&set)
         };
         let method = own.method.as_ref().map(|m| m.method);
-        if method.is_some() && method == self.ime_failed {
+        if method.is_some() && method == self.typing.failed {
             return (english, english);
         }
         let switched = if method.is_some() && keyboard::in_latin_field(&self.panels[target].ctx) {
@@ -63,7 +101,7 @@ impl App {
         let field = target.and_then(|t| self.panels[t].ctx.memory(egui::Memory::focused));
         if field != self.ui.keyboard.field {
             self.ui.keyboard.enter(field);
-            if let Some(ime) = &mut self.ime {
+            if let Some(ime) = &mut self.typing.ime {
                 ime.forget();
             }
             self.panels[KEYBOARD].request_repaint();
@@ -107,7 +145,7 @@ impl App {
         }
         panel.solid = solid;
         if show {
-            self.ui.keyboard_anyway = true;
+            self.ui.keyboard.anyway = true;
             self.panels[KEYBOARD].request_repaint();
         }
         for press in presses {
@@ -228,16 +266,16 @@ impl App {
     /// `target`.
     pub(super) fn paste(&mut self, target: usize) {
         let field = self.panels[target].ctx.memory(egui::Memory::focused);
-        self.pasting = field.map(|field| (target, field));
-        self.clipboard.paste();
+        self.typing.pasting = field.map(|field| (target, field));
+        self.typing.clipboard.paste();
     }
 
     /// Types what a paste has brought, unless its field has been left.
     pub(super) fn take_pasted(&mut self) {
-        let Some(pasted) = self.clipboard.pasted() else {
+        let Some(pasted) = self.typing.clipboard.pasted() else {
             return;
         };
-        let Some((target, field)) = self.pasting else {
+        let Some((target, field)) = self.typing.pasting else {
             return;
         };
         let focused = self.panels[target].ctx.memory(egui::Memory::focused);
@@ -249,7 +287,7 @@ impl App {
             return;
         };
         let composing = !self.ui.keyboard.composing.typed.is_empty();
-        match self.ime.as_ref().map(|i| i.method) {
+        match self.typing.ime.as_ref().map(|i| i.method) {
             // After what is being composed, which it ends.
             Some(method) if composing => self.feed_ime(method, Input::Text(text)),
             _ => self.panels[target].push(Event::Paste(text)),
@@ -261,23 +299,23 @@ impl App {
             return;
         }
         // It had ended, unused for a while.
-        self.ime = None;
+        self.typing.ime = None;
         self.ui.keyboard.composing = Default::default();
         self.ime(method).send(input);
     }
 
     /// The input method `method`, started if it isn't running.
     fn ime(&mut self, method: Method) -> &Ime {
-        if self.ime.as_ref().is_some_and(|i| i.method != method) {
-            self.ime = None;
+        if self.typing.ime.as_ref().is_some_and(|i| i.method != method) {
+            self.typing.ime = None;
             self.ui.keyboard.composing = Default::default();
         }
-        self.ime.get_or_insert_with(|| Ime::start(method))
+        self.typing.ime.get_or_insert_with(|| Ime::start(method))
     }
 
     /// Types into `target` what the input method has come up with.
     fn take_composed(&mut self, target: usize) {
-        let Some(ime) = &self.ime else {
+        let Some(ime) = &self.typing.ime else {
             return;
         };
         let method = ime.method;
@@ -297,8 +335,8 @@ impl App {
                 }
                 Output::Failed(e) => {
                     log::warn!("{method:?} input method: {e}");
-                    self.ime = None;
-                    self.ime_failed = Some(method);
+                    self.typing.ime = None;
+                    self.typing.failed = Some(method);
                     self.ui.keyboard.composing = Default::default();
                     self.ui.toast(tr!("keyboard-failed"));
                     break;

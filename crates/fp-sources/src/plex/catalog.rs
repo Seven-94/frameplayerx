@@ -586,6 +586,17 @@ impl PlexSource {
         ))
     }
 
+    /// Path and query string of how many items of a library's listing start
+    /// with each character.
+    fn letters_path(&self, query: &CatalogQuery) -> Result<String> {
+        let all = self.query_path(&CatalogQuery {
+            start: 0,
+            limit: PAGE_LIMIT,
+            ..query.clone()
+        })?;
+        Ok(all.replacen("/all?", "/firstCharacter?", 1))
+    }
+
     fn facet(&self, section: &str, kind: &str) -> Result<Vec<String>> {
         let v = self.json(&format!(
             "/library/sections/{}/{kind}",
@@ -761,9 +772,38 @@ impl Catalog for PlexSource {
             .collect();
         // PMS random pagination is not stable. Snapshot by a stable sort,
         // then assign each id a local seeded key exactly once.
-        let seed = fp_core::playback::now_ms() as u64;
+        let seed = fp_core::time::now_ms();
         ids.sort_by_cached_key(|id| fp_core::shuffle::key(seed, id));
         Ok(ids)
+    }
+
+    /// Only a library's own listing: Plex counts no others by letter.
+    fn has_letters(&self, query: &CatalogQuery) -> bool {
+        query.by_title()
+            && query
+                .parent
+                .as_deref()
+                .is_some_and(|p| p.starts_with("section:"))
+    }
+
+    fn letter_start(&self, query: &CatalogQuery, letter: char) -> Result<usize> {
+        let v = self.json(&self.letters_path(query)?)?;
+        // `#`, A to Z, then other scripts, as their characters compare.
+        Ok(array(container(&v), "Directory")
+            .iter()
+            .filter(|d| {
+                let first = text(d, "title").and_then(|t| t.chars().next());
+                first.is_some_and(|c| {
+                    if query.descending {
+                        c > letter
+                    } else {
+                        c < letter
+                    }
+                })
+            })
+            .filter_map(|d| num(d, "size"))
+            .map(|size| size.max(0.0) as usize)
+            .sum())
     }
 
     fn facets(&self, query: &CatalogQuery) -> Result<CatalogFacets> {

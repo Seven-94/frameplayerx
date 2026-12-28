@@ -264,6 +264,7 @@ fn config(port: u16, export: &str) -> SourceConfig {
         uid: None,
         gid: None,
         parallel_downloads: true,
+        library: false,
     })
 }
 

@@ -5,8 +5,9 @@ use super::icons;
 use super::theme::{self, Weight};
 use super::thumbs::{Thumbs, paint_cover_rounded, paint_cover_tinted};
 use super::widgets::{self, ListArea, Tip};
-use crate::card_clip::SceneRef;
+use crate::services::card_clip::SceneRef;
 use egui::{Align, Align2, Color32, Layout, RichText, Sense, Vec2};
+use fp_core::letters::LETTERS;
 
 /// Picture of a landscape card.
 pub const LANDSCAPE: Vec2 = Vec2::new(256.0, 144.0);
@@ -30,15 +31,15 @@ pub fn scroll<R>(
     place: impl std::hash::Hash,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    scroll_from(ui, place, false, add)
+    scroll_from(ui, place, None, add)
 }
 
-/// [`scroll`], back at the top when `top`: a list sorted or filtered anew
-/// starts from its beginning.
+/// [`scroll`], from `offset` down when there is one: a list sorted or
+/// filtered anew starts at its top, one skipped through at a letter.
 pub fn scroll_from<R>(
     ui: &mut egui::Ui,
     place: impl std::hash::Hash,
-    top: bool,
+    offset: Option<f32>,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     egui::Frame::new()
@@ -51,8 +52,8 @@ pub fn scroll_from<R>(
             let mut area = egui::ScrollArea::vertical()
                 .id_salt(place)
                 .auto_shrink(false);
-            if top {
-                area = area.vertical_scroll_offset(0.0);
+            if let Some(offset) = offset {
+                area = area.vertical_scroll_offset(offset);
             }
             area.show_list(ui, |ui| {
                 egui::Frame::new()
@@ -406,6 +407,66 @@ pub fn shuffle_again(ui: &mut egui::Ui) -> bool {
         36.0,
     )
     .clicked()
+}
+
+/// A list sorted by title offers its letters when it is longer than this,
+/// which a few flicks go through.
+const LETTERS_FROM: usize = 60;
+
+/// The setting `show` for the A–Z button of a list of `total` items: none for
+/// one not sorted by title or too short to need its letters.
+pub fn letters_for(by_title: bool, total: usize, show: &mut bool) -> Option<&mut bool> {
+    (by_title && total > LETTERS_FROM).then_some(show)
+}
+
+/// The button that shows and hides a list's [`letters`], `gap` before what
+/// the row's right end has already; whether they show. In a row too full for
+/// it, at a large interface size, they always do.
+fn letters_button(ui: &mut egui::Ui, show: &mut bool, gap: f32) -> bool {
+    let label = "A–Z";
+    if ui.available_width() < widgets::chip_width(ui, label) + gap {
+        return true;
+    }
+    if widgets::chip(ui, label, *show)
+        .tip(tr!("letters-tip"))
+        .clicked()
+    {
+        *show = !*show;
+    }
+    ui.add_space(gap);
+    *show
+}
+
+/// The letters a list can skip to, across the page; the one pressed.
+pub fn letters(ui: &mut egui::Ui) -> Option<char> {
+    let width = ui.available_width() / LETTERS.len() as f32;
+    let mut pressed = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for letter in LETTERS {
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::click());
+            let t = ui
+                .ctx()
+                .animate_bool_with_time(resp.id, resp.hovered(), 0.12);
+            let painter = ui.painter();
+            painter.rect_filled(
+                rect.shrink2(Vec2::new(1.0, 0.0)),
+                egui::CornerRadius::same(10),
+                Color32::from_white_alpha((t * 24.0) as u8),
+            );
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                letter,
+                theme::font(Weight::SemiBold, 17.0),
+                theme::TEXT_2.lerp_to_gamma(Color32::WHITE, t),
+            );
+            if resp.clicked() {
+                pressed = Some(letter);
+            }
+        }
+    });
+    pressed
 }
 
 /// Height of the browse panel's navigation, over the page.
@@ -896,17 +957,36 @@ pub fn load_more(ui: &mut egui::Ui, loading: bool) -> bool {
     seen
 }
 
-/// Quiet text at the right end of a horizontal ui ("12 videos").
-pub fn count_label(ui: &mut egui::Ui, text: &str) {
+/// Quiet text at the right end of a horizontal ui ("12 videos"), with the
+/// A–Z button after it when there is one (see [`letters_for`]); whether the
+/// [`letters`] show.
+pub fn count_label(ui: &mut egui::Ui, text: &str, letters: Option<&mut bool>) -> bool {
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         // Clear of a scroll bar along the edge.
         ui.add_space(10.0);
-        ui.label(
-            RichText::new(text)
-                .font(theme::font(Weight::Medium, 15.0))
-                .color(theme::TEXT_3),
-        );
-    });
+        let shown = letters.is_some_and(|show| letters_button(ui, show, 8.0));
+        first_that_fits(ui, [text]);
+        shown
+    })
+    .inner
+}
+
+/// The first of `texts` that the rest of a right to left ui has room for,
+/// quietly; none when even the last is too wide.
+fn first_that_fits<'a>(ui: &mut egui::Ui, texts: impl IntoIterator<Item = &'a str>) {
+    // Clear of what the row starts with.
+    let room = ui.available_width() - 12.0;
+    let font = theme::font(Weight::Medium, 15.0);
+    let fits = texts
+        .into_iter()
+        .map(|t| {
+            ui.painter()
+                .layout_no_wrap(t.to_string(), font.clone(), theme::TEXT_3)
+        })
+        .find(|t| t.size().x <= room);
+    if let Some(text) = fits {
+        ui.label(text);
+    }
 }
 
 /// "1 video", "12 videos".
@@ -1475,20 +1555,166 @@ pub fn tile(ui: &mut egui::Ui, thumbs: &mut Thumbs, c: &Card, list: bool) -> Car
     }
 }
 
-/// [`grid`], or with `list` one [`card_row`] under another.
+/// [`grid`], or with `list` one [`card_row`] under another; how they are
+/// laid out, unless there are none.
 pub fn tiles(
     ui: &mut egui::Ui,
     list: bool,
     n: usize,
     width: f32,
     mut add: impl FnMut(&mut egui::Ui, usize),
-) {
+) -> Option<Rows> {
     if !list {
         return grid(ui, n, width, add);
     }
+    let top = ui.cursor().top();
+    let mut rows = None;
     for i in 0..n {
         add(ui, i);
         ui.add_space(6.0);
+        rows.get_or_insert(Rows {
+            per_row: 1,
+            pitch: ui.cursor().top() - top,
+        });
+    }
+    rows
+}
+
+/// How tiles are laid out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rows {
+    pub per_row: usize,
+    /// From the top of a row to the next one's.
+    pub pitch: f32,
+}
+
+impl Rows {
+    /// The same layout: far down a list, rounding measures the same rows a
+    /// little differently.
+    fn same(self, other: Rows) -> bool {
+        self.per_row == other.per_row && (self.pitch - other.pitch).abs() < 1.0
+    }
+
+    /// How far under the first row item `i`'s is.
+    fn down_to(self, i: usize) -> f32 {
+        (i / self.per_row) as f32 * self.pitch
+    }
+
+    /// The first item of `i`'s row.
+    fn start_of(self, i: usize) -> usize {
+        i - i % self.per_row
+    }
+
+    /// What to load of a list loaded from item `first` on, when `at` is the
+    /// first item in view: the `page` before `first`, or from further up
+    /// than that, a page from there.
+    fn missing(self, first: usize, at: usize, page: usize) -> std::ops::Range<usize> {
+        let before = self.start_of(first.saturating_sub(page));
+        if at >= before {
+            before..first
+        } else {
+            at..self.start_of(at + page + self.per_row - 1).min(first)
+        }
+    }
+}
+
+/// The part of a long list that is loaded: from item `first` on, with empty
+/// room for those before it, so the list scrolls as if it had them.
+#[derive(Clone, Debug)]
+pub struct Window {
+    pub first: usize,
+    rows: Rows,
+    /// The item to scroll to next.
+    go_to: Option<usize>,
+}
+
+impl Default for Window {
+    fn default() -> Self {
+        Window {
+            first: 0,
+            rows: Rows {
+                per_row: 1,
+                pitch: 0.0,
+            },
+            go_to: None,
+        }
+    }
+}
+
+impl Window {
+    /// Back at the top of the list, sorted or filtered anew.
+    pub fn restart(&mut self) {
+        self.first = 0;
+        self.go_to = Some(0);
+    }
+
+    pub fn per_row(&self) -> usize {
+        self.rows.per_row
+    }
+
+    /// Where loading starts for item `i` to be at the top: its row's first.
+    pub fn start_of(&self, i: usize) -> usize {
+        self.rows.start_of(i)
+    }
+
+    /// Loaded from item `first` on, to be scrolled to item `at`.
+    pub fn skip(&mut self, first: usize, at: usize) {
+        self.first = first;
+        self.go_to = Some(at);
+    }
+
+    /// Where the page scrolls to (see [`scroll_from`]), once.
+    pub fn take_offset(&mut self) -> Option<f32> {
+        self.go_to.take().map(|i| self.rows.down_to(i))
+    }
+
+    /// [`tiles`] of the `n` items loaded, under the room of those before
+    /// them; the items to load when some of that room is in view, `page` at
+    /// a time, unless some are `loading`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn tiles(
+        &mut self,
+        ui: &mut egui::Ui,
+        list: bool,
+        n: usize,
+        width: f32,
+        page: usize,
+        loading: bool,
+        add: impl FnMut(&mut egui::Ui, usize),
+    ) -> Option<std::ops::Range<usize>> {
+        let top = ui.cursor().top();
+        let room = self.rows.down_to(self.first);
+        ui.add_space(room);
+        let view = ui.clip_rect();
+        // The gap over a row in view isn't the row above it.
+        let from = view.top() + GAP;
+        let at_top = |rows: Rows| {
+            let row = ((from - top) / rows.pitch).max(0.0) as usize;
+            row * rows.per_row
+        };
+        let mut missing = None;
+        if self.first > 0 && top + room > from {
+            if loading {
+                let foot = egui::pos2(ui.max_rect().center().x, top + room - 32.0);
+                egui::Spinner::new()
+                    .paint_at(ui, egui::Rect::from_center_size(foot, Vec2::splat(28.0)));
+            } else {
+                let at = at_top(self.rows).min(self.first);
+                missing = Some(self.rows.missing(self.first, at, page));
+                ui.ctx().request_repaint();
+            }
+        }
+        if let Some(rows) = tiles(ui, list, n, width, add)
+            && !rows.same(self.rows)
+        {
+            // Laid out anew (as a list, say), it stays at the same item.
+            if self.rows.pitch > 0.0 && self.go_to.is_none() {
+                self.go_to = Some(at_top(self.rows));
+                ui.ctx().request_repaint();
+            }
+            self.rows = rows;
+        }
+        missing
     }
 }
 
@@ -1513,29 +1739,39 @@ pub fn view_toggle(ui: &mut egui::Ui, list: &mut bool) -> bool {
     *list != before
 }
 
-/// [`count_label`] with the [`view_toggle`] after it; true when `list`
-/// changed.
-pub fn count_and_view(ui: &mut egui::Ui, text: &str, list: &mut bool) -> bool {
+/// [`count_label`] with the [`view_toggle`] at the end. In a tight row the
+/// number `n` stands for `text`.
+pub fn count_and_view(
+    ui: &mut egui::Ui,
+    n: usize,
+    text: &str,
+    letters: Option<&mut bool>,
+    list: &mut bool,
+) -> bool {
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         // Clear of a scroll bar along the edge.
         ui.add_space(10.0);
-        let changed = view_toggle(ui, list);
+        view_toggle(ui, list);
         ui.add_space(12.0);
-        ui.label(
-            RichText::new(text)
-                .font(theme::font(Weight::Medium, 15.0))
-                .color(theme::TEXT_3),
-        );
-        changed
+        let shown = letters.is_some_and(|show| letters_button(ui, show, 12.0));
+        first_that_fits(ui, [text, &n.to_string()]);
+        shown
     })
     .inner
 }
 
 /// Lays `n` items `width` wide out in rows that fill the width.
-pub fn grid(ui: &mut egui::Ui, n: usize, width: f32, mut add: impl FnMut(&mut egui::Ui, usize)) {
+pub fn grid(
+    ui: &mut egui::Ui,
+    n: usize,
+    width: f32,
+    mut add: impl FnMut(&mut egui::Ui, usize),
+) -> Option<Rows> {
     let per_row = ((ui.available_width() + GAP) / (width + GAP))
         .floor()
         .max(1.0) as usize;
+    let top = ui.cursor().top();
+    let mut rows = None;
     for start in (0..n).step_by(per_row) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
@@ -1544,7 +1780,12 @@ pub fn grid(ui: &mut egui::Ui, n: usize, width: f32, mut add: impl FnMut(&mut eg
             }
         });
         ui.add_space(14.0);
+        rows.get_or_insert(Rows {
+            per_row,
+            pitch: ui.cursor().top() - top,
+        });
     }
+    rows
 }
 
 /// A titled row of `n` items that scrolls sideways; nothing when empty.
@@ -1765,6 +2006,146 @@ mod tests {
     }
 
     #[test]
+    fn a_list_loaded_from_partway_scrolls_as_if_whole() {
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0));
+        let mut window = Window::default();
+        // Draws a frame of `n` items from the window's first: what it wants
+        // loaded, and the listing's items in view, by row.
+        let frame = |window: &mut Window, n: usize, list: bool| {
+            let mut wanted = None;
+            let mut seen = Vec::new();
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let first = window.first;
+                    scroll_from(ui, "films", window.take_offset(), |ui| {
+                        ui.add_space(8.0);
+                        wanted = window.tiles(ui, list, n, 256.0, 60, false, |ui, i| {
+                            let size = Vec2::new(256.0, if list { ROW } else { 200.0 });
+                            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                            if ui.is_rect_visible(rect) {
+                                seen.push(first + i);
+                            }
+                        });
+                    });
+                });
+            });
+            (wanted, seen)
+        };
+        let (wanted, seen) = frame(&mut window, 60, false);
+        assert_eq!((wanted, seen[0], window.per_row()), (None, 0, 3));
+
+        // To item 500, loaded from its row on: nothing before it is asked for.
+        window.skip(window.start_of(500), 500);
+        assert_eq!(window.first, 498);
+        for _ in 0..3 {
+            let (wanted, seen) = frame(&mut window, 60, false);
+            assert_eq!((wanted, seen[0]), (None, 498));
+        }
+        // Scrolled up into the room above, whose items take its place.
+        window.go_to = Some(490);
+        assert_eq!(frame(&mut window, 60, false).0, Some(438..498));
+        window.first = 438;
+        assert_eq!(frame(&mut window, 120, false).1[0], 489, "stays there");
+        // Far up, only a page from there on.
+        window.go_to = Some(30);
+        assert_eq!(frame(&mut window, 120, false).0, Some(30..90));
+        // As a list it is still at the same item.
+        window.first = 30;
+        assert_eq!(frame(&mut window, 60, false).1[0], 30);
+        frame(&mut window, 60, true);
+        assert_eq!(frame(&mut window, 60, true).1[0], 30);
+    }
+
+    #[test]
+    fn a_list_far_down_scrolls_freely() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut window = Window::default();
+        for i in 0..400 {
+            // Rows measured this far down come out a little different.
+            let offset = (i > 0).then_some(60_000.0 + i as f32 * 37.7);
+            window.first = if i > 0 { 900 } else { 0 };
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    scroll_from(ui, "films", offset, |ui| {
+                        window.tiles(ui, false, 300, 168.0, 60, true, |ui, _| {
+                            ui.allocate_exact_size(Vec2::new(168.0, 308.3), Sense::hover());
+                        });
+                    });
+                });
+            });
+            assert_eq!(window.go_to, None, "at {offset:?}");
+        }
+    }
+
+    #[test]
+    fn a_long_list_shows_its_letters_across_the_page() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1100.0, 200.0));
+        let press = |x: f32| {
+            let mut pressed = None;
+            for down in [true, false] {
+                let pos = egui::pos2(x, 20.0);
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    events: vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed: down,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                    ..Default::default()
+                };
+                let _ = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| pressed = pressed.or(letters(ui)));
+                });
+            }
+            pressed
+        };
+        press(20.0);
+        assert_eq!(press(20.0), Some('#'));
+        assert_eq!(press(1080.0), Some('Z'));
+
+        let mut show = true;
+        assert!(letters_for(true, 61, &mut show).is_some());
+        assert!(letters_for(true, 60, &mut show).is_none(), "a short list");
+        assert!(letters_for(false, 1000, &mut show).is_none(), "by date");
+        assert!(show, "kept for the next long list");
+
+        // Without room for the button they are just there.
+        for (width, shown) in [(300.0, false), (50.0, true)] {
+            let (mut show, mut shows) = (false, false);
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(width, 200.0),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| {
+                        let row = ui.horizontal(|ui| count_label(ui, "99 videos", Some(&mut show)));
+                        shows = row.inner;
+                    });
+            });
+            assert_eq!((shows, show), (shown, false), "{width} wide");
+        }
+    }
+
+    #[test]
     fn a_list_has_a_row_per_card_across_the_page() {
         let ctx = egui::Context::default();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 2000.0));
@@ -1819,7 +2200,7 @@ mod tests {
         let mut list = false;
         // Clicks where the list button is, then reports what changed.
         let press = |list: &mut bool, at: Option<egui::Pos2>| {
-            let mut changed = false;
+            let before = *list;
             for down in [true, false] {
                 let mut input = egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
@@ -1840,12 +2221,12 @@ mod tests {
                 let _ = ctx.run(input, |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| {
                         ui.horizontal(|ui| {
-                            changed |= count_and_view(ui, "5 items", list);
+                            count_and_view(ui, 5, "5 items", None, list);
                         });
                     });
                 });
             }
-            changed
+            *list != before
         };
         assert!(!press(&mut list, None));
         // The list button is the right-most, 10 in from the edge.
@@ -1924,6 +2305,7 @@ mod tests {
 /// What a [`list_row`] was asked to do.
 #[derive(Clone, Copy, Default)]
 pub struct RowResponse {
+    pub on_screen: bool,
     pub open: bool,
     pub up: bool,
     pub down: bool,
@@ -1966,7 +2348,10 @@ pub fn list_row(
     let pic = egui::Rect::from_min_size(rect.min + Vec2::new(14.0, 8.0), Vec2::new(128.0, 72.0));
     picture(ui, thumbs, thumb, pic, 10, icons::FILM_STRIP);
     // Buttons from the right: take out, down, up.
-    let mut out = RowResponse::default();
+    let mut out = RowResponse {
+        on_screen: true,
+        ..RowResponse::default()
+    };
     let mut x = rect.right() - 12.0;
     let mut button = |icon: &str, tip: &str, shown: bool, id: &str| -> bool {
         x -= 48.0;

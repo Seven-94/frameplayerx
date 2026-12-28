@@ -1828,6 +1828,7 @@ mod tests {
             uid: Some(1000),
             gid: Some(100),
             parallel_downloads: true,
+            library: false,
         }
     }
 

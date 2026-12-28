@@ -72,13 +72,22 @@ pub(crate) const PIX_FMT_SHARED: ff::AVPixelFormat = 0x4452_4853;
 /// A picture left in the hardware decoder's buffer, for the GPU to read
 /// there instead of from a copy. Laid out as [`Q10cPicture`] for
 /// [`PixelLayout::Q10c`], as NV12 (Y rows, then interleaved UV rows, at
-/// `stride`) for [`PixelLayout::Nv12`]. The buffer goes back to the
-/// decoder when the last frame holding it is dropped, so the renderer keeps
-/// a frame until the GPU has finished with it.
+/// `stride`) for [`PixelLayout::Nv12`]. On Windows, in NV12 or P010, it is an
+/// image the renderer has already, or each plane is a texture of its own. The
+/// buffer goes back to the decoder when the last frame holding it is dropped,
+/// so the renderer keeps a frame until the GPU has finished with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SharedPicture {
-    /// The buffer as a DMA-BUF file descriptor, open while the frame lives.
+    /// The buffer as a DMA-BUF file descriptor, or on Windows the NT handle
+    /// of the luma's Direct3D 11 texture, open while the frame lives.
     pub fd: i32,
+    /// The NT handle of the chroma's texture.
+    #[cfg(windows)]
+    pub uv_fd: i32,
+    /// The image with both planes, on the renderer's own device, instead of
+    /// a buffer; 0 if there is none.
+    #[cfg(target_arch = "x86_64")]
+    pub image: u64,
     /// Bytes in the buffer.
     pub len: usize,
     /// Bytes per row of both planes.
@@ -153,12 +162,17 @@ pub(crate) unsafe fn set_shared(
 
 /// The [`Lent`] of a shared frame.
 fn lent(f: &ff::AVFrame) -> Option<&Lent> {
-    if f.format != PIX_FMT_SHARED || f.buf[0].is_null() {
+    lent_in(f, 0)
+}
+
+fn lent_in(f: &ff::AVFrame, buf: usize) -> Option<&Lent> {
+    if f.format != PIX_FMT_SHARED || f.buf[buf].is_null() {
         return None;
     }
     // SAFETY: shared frames are built by set_shared: buf[0] holds a Lent,
-    // alive while the frame references it.
-    unsafe { ((*f.buf[0]).data as *const Lent).as_ref() }
+    // alive while the frame references it, and buf[1] the right one's of a
+    // pair (set_pair).
+    unsafe { ((*f.buf[buf]).data as *const Lent).as_ref() }
 }
 
 /// One plane of a frame.
@@ -405,6 +419,14 @@ impl VideoFrame {
         lent(f).map(|l| &l.picture)
     }
 
+    /// The right picture of a pair of shared pictures side by side
+    /// ([`VideoFrame::shared`] gives the left), each half the frame's width.
+    pub fn shared_right(&self) -> Option<&SharedPicture> {
+        // SAFETY: the frame is valid while self lives.
+        let f = unsafe { self.frame.as_ref() }?;
+        lent_in(f, 1).map(|l| &l.picture)
+    }
+
     /// The decoder's buffer, when the layout is Q10c. Such frames keep the
     /// whole buffer in `data[0]`, the UV plane's start in `data[1]`, the
     /// stride in `linesize[0]` and the buffer's luma rows in `linesize[2]`.
@@ -438,7 +460,7 @@ impl VideoFrame {
         if self.layout != PixelLayout::Q10c {
             return None;
         }
-        // SAFETY: pairs are built by `set_q10c_pair`: buf[1] holds the right
+        // SAFETY: pairs are built by `set_pair`: buf[1] holds the right
         // picture starting at data[4], and data[5] lies inside it.
         unsafe {
             let f = &*self.frame;
@@ -479,6 +501,7 @@ impl VideoFrame {
 /// # Safety
 /// `f` is an unreferenced frame and takes over the reference `buf`, which
 /// holds the whole picture; `uv_offset` lies inside it.
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) unsafe fn set_q10c(
     f: &mut ff::AVFrame,
     buf: *mut ff::AVBufferRef,
@@ -501,14 +524,15 @@ pub(crate) unsafe fn set_q10c(
     f.height = size.1 as i32;
 }
 
-/// Makes `out` a pair of the Q10C pictures of `left` and `right` side by
-/// side, twice as wide: `left`'s as a Q10C frame holds it, `right`'s in the
-/// frame's spare slots, as [`VideoFrame::q10c_right`] reads it back.
+/// Makes `out` a pair of the pictures of `left` and `right`, which only the
+/// GPU reads, side by side, twice as wide: `left`'s as its frame holds it,
+/// `right`'s in the frame's spare slots, as [`VideoFrame::q10c_right`] and
+/// [`VideoFrame::shared_right`] read it back.
 ///
 /// # Safety
-/// `left` and `right` are Q10C frames (built by [`set_q10c`]); `out` is a
-/// valid frame.
-pub(crate) unsafe fn set_q10c_pair(
+/// `left` and `right` are both Q10C frames (built by [`set_q10c`]) or both
+/// shared ones ([`set_shared`]); `out` is a valid frame.
+pub(crate) unsafe fn set_pair(
     out: *mut ff::AVFrame,
     left: *const ff::AVFrame,
     right: *const ff::AVFrame,
@@ -516,17 +540,14 @@ pub(crate) unsafe fn set_q10c_pair(
     // SAFETY: per the contract.
     unsafe {
         let (l, r) = (&*left, &*right);
-        if l.format != PIX_FMT_Q10C
-            || r.format != PIX_FMT_Q10C
-            || (l.width, l.height) != (r.width, r.height)
+        if !matches!(l.format, PIX_FMT_Q10C | PIX_FMT_SHARED)
+            || (l.width, l.height, l.format) != (r.width, r.height, r.format)
             || r.buf[0].is_null()
         {
-            return Err(Error::Unsupported(
-                "Q10C pictures of different sizes".into(),
-            ));
+            return Err(Error::Unsupported("views that make no pair".into()));
         }
         ff::av_frame_unref(out);
-        crate::check(ff::av_frame_ref(out, left), "Q10C pair")?;
+        crate::check(ff::av_frame_ref(out, left), "pair of views")?;
         let o = &mut *out;
         o.buf[1] = ff::av_buffer_ref(r.buf[0]);
         if o.buf[1].is_null() {
@@ -769,6 +790,10 @@ mod tests {
     fn shared_frame(layout: PixelLayout, released: &Arc<AtomicUsize>) -> *mut ff::AVFrame {
         let picture = SharedPicture {
             fd: 7,
+            #[cfg(windows)]
+            uv_fd: 8,
+            #[cfg(target_arch = "x86_64")]
+            image: 0,
             len: 4096,
             stride: 64,
             rows: 32,
@@ -828,6 +853,30 @@ mod tests {
         assert_eq!(frame.shared().map(|p| p.rows), Some(32));
         drop(frame);
         assert_eq!(released.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_pair_of_shared_frames_holds_both_until_it_goes() {
+        let counts = [0, 1].map(|_| Arc::new(AtomicUsize::new(0)));
+        let released = || [0, 1].map(|i| counts[i].load(Ordering::SeqCst));
+        let [mut left, mut right] = [0, 1].map(|i| shared_frame(PixelLayout::P010, &counts[i]));
+        // SAFETY: shared frames of one size; the pair adds references, and
+        // ours are given up.
+        let pair = unsafe {
+            let pair = ff::av_frame_alloc();
+            set_pair(pair, left, right).unwrap();
+            ff::av_frame_free(&mut left);
+            ff::av_frame_free(&mut right);
+            pair
+        };
+        let frame = FrameConverter::default()
+            .convert(pair, 0.0, 0.0, 0)
+            .unwrap();
+        assert_eq!((frame.width, frame.height), (120, 30));
+        assert!(frame.shared().is_some() && frame.shared_right().is_some());
+        assert_eq!(released(), [0, 0]);
+        drop(frame);
+        assert_eq!(released(), [1, 1]);
     }
 
     #[test]

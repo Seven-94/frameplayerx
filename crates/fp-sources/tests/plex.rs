@@ -288,7 +288,7 @@ fn a_lost_local_connection_reconnects_to_relay_with_policy_limits() {
     assert!(
         matches!(
             source.open_playback(&video.location, &session),
-            Err(fp_sources::Error::Unsupported(_))
+            Err(fp_sources::Error::NeedsTranscode(_))
         ),
         "Automatic must transcode above Relay's bandwidth cap"
     );
@@ -561,7 +561,7 @@ fn server_decisions_and_multipart_are_not_opened_as_original_files() {
     let session = source.watch_session(&video).unwrap();
     assert!(matches!(
         source.open_playback(&video.location, &session),
-        Err(fp_sources::Error::Unsupported(_))
+        Err(fp_sources::Error::NeedsTranscode(_))
     ));
     let target = source.transcode_targets(&video).remove(0);
     assert!(
@@ -1727,4 +1727,24 @@ fn video_playlists_are_a_library_and_list_their_videos_in_order() {
             .is_some_and(|u| u.starts_with("/playlists/17/items?") && !u.contains("sort=")),
         "{asked:?}"
     );
+}
+
+#[test]
+fn a_video_watched_offline_is_marked_watched_and_one_left_is_left_there() {
+    for (watched, paths) in [
+        (true, &["/:/scrobble"] as &[_]),
+        (false, &["/:/timeline", "/:/timeline"]),
+    ] {
+        let server = TestServer::start(reply);
+        let source = PlexSource::new(&config(&server)).unwrap();
+        let video = source
+            .details(&source.item("100").unwrap().to_entry())
+            .unwrap();
+        source.report_offline(&video, 990.0, watched).unwrap();
+        let requests = server.requests();
+        let told: Vec<_> = (requests.iter().map(Req::path))
+            .filter(|p| p.starts_with("/:/"))
+            .collect();
+        assert_eq!(told, paths, "watched: {watched}");
+    }
 }

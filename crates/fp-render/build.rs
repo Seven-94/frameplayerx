@@ -22,10 +22,17 @@ const MODULES: [(&str, &[&str]); 11] = [
 
 fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+    // The PC version's decoders make pictures larger than what they show.
+    let pc = std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|arch| arch == "x86_64");
     prepare_cinema(&out);
     for (name, files) in MODULES {
         let mut src = String::new();
-        for file in files {
+        for &file in files {
+            let file = if pc && file == "planes" {
+                "planes_part"
+            } else {
+                file
+            };
             let path = format!("shaders/{file}.wgsl");
             println!("cargo:rerun-if-changed={path}");
             src += &std::fs::read_to_string(&path).expect("shader source");

@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Long lists sorted by title have an A–Z button: it shows a line of letters, and pressing one skips to it. It works in libraries, folders, feeds, Watch history and on Jellyfin, Emby and Plex.",
+  "de": "Lange, nach Titel sortierte Listen haben eine Schaltfläche „A–Z“: Sie blendet eine Zeile mit Buchstaben ein, und ein Druck auf einen Buchstaben springt dorthin. Das geht in Bibliotheken, Ordnern, Feeds, im Verlauf und auf Jellyfin, Emby und Plex.",
+  "es": "Las listas largas ordenadas por título tienen un botón A–Z: muestra una línea de letras, y al pulsar una se salta a ella. Funciona en bibliotecas, carpetas, feeds, el historial y en Jellyfin, Emby y Plex.",
+  "fr": "Les longues listes triées par titre ont un bouton A–Z : il affiche une ligne de lettres, et appuyer sur l’une d’elles y mène directement. Cela fonctionne dans les bibliothèques, les dossiers, les flux, l’historique et sur Jellyfin, Emby et Plex.",
+  "pl": "Długie listy posortowane według tytułu mają przycisk A–Z: pokazuje on wiersz liter, a naciśnięcie litery przenosi do niej. Działa w bibliotekach, folderach, kanałach, Historii oglądania oraz na serwerach Jellyfin, Emby i Plex.",
+  "ja": "タイトル順の長いリストに「A–Z」ボタンが付きました。押すと文字の列が表示され、文字を選ぶとその位置に移動します。ライブラリ、フォルダー、フィード、視聴履歴、Jellyfin、Emby、Plexで使えます。",
+  "zh-CN": "按标题排序的较长列表现在有一个“A–Z”按钮：它会显示一行字母，按一个字母即可跳到该处，适用于媒体库、文件夹、订阅源、观看记录以及 Jellyfin、Emby 和 Plex。",
+  "zh-TW": "依標題排序的較長清單現在有一個「A–Z」按鈕：它會顯示一列字母，按一個字母即可跳到該處，適用於媒體庫、資料夾、feed、觀看記錄，以及 Jellyfin、Emby 和 Plex。"
+}

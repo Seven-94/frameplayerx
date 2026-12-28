@@ -5,12 +5,54 @@ use super::page;
 use super::widgets::{self, Kind};
 use super::{Action, Picking, View, icons};
 use crate::playback::OpenRequest;
+use crate::wording::{display_title, fmt_time, format_short};
+use fp_core::format::VideoFormat;
+use fp_library::Library;
+use fp_xr::Controllers;
+
+/// Playing videos, and Up next.
+#[derive(Clone, Debug)]
+pub enum QueueAction {
+    /// Plays this video alone.
+    Play(OpenRequest),
+    /// Makes the list Up next and plays it from `.1` (Play all, a playlist).
+    PlayAll(Vec<OpenRequest>, usize),
+    /// Queues a video right after the one playing (`next`) or at the end.
+    Add {
+        req: OpenRequest,
+        next: bool,
+    },
+    /// Plays the one at this place in Up next.
+    Jump(usize),
+    /// Plays the previous (-1) or next (1) video in Up next.
+    Step(i32),
+    Remove(usize),
+    Move(usize, usize),
+    /// Shuffles Up next, keeping the current video first.
+    Shuffle,
+    /// Keeps only the video playing in Up next.
+    Clear,
+    /// Up next plays through.
+    ToggleAutoplay,
+    /// Up next starts again from the first video after the last.
+    ToggleLoop,
+    /// Shows Up next in the browse panel over the video.
+    Show,
+    /// Plays what Up next offers in the last credits.
+    PlayAfterCredits,
+    /// Asks feeds for the details of these scenes (source and URL).
+    Describe(Vec<(String, String)>),
+}
 
 /// A video in Up next as the page shows it.
 pub struct Row {
     pub title: String,
     pub facts: String,
     pub thumb: Option<String>,
+    /// A feed's scene without a picture (its source and URL): the server is
+    /// asked for its details when the row first shows, as its listing has
+    /// none.
+    pub ask: Option<(String, String)>,
 }
 
 /// Play next, Add to queue and Add to playlist for `req`.
@@ -23,7 +65,7 @@ pub fn buttons(ui: &mut egui::Ui, v: &mut View, req: &OpenRequest) {
     )
     .clicked()
     {
-        v.actions.push(Action::Queue {
+        v.actions.push(QueueAction::Add {
             req: req.clone(),
             next: true,
         });
@@ -36,7 +78,7 @@ pub fn buttons(ui: &mut egui::Ui, v: &mut View, req: &OpenRequest) {
     )
     .clicked()
     {
-        v.actions.push(Action::Queue {
+        v.actions.push(QueueAction::Add {
             req: req.clone(),
             next: false,
         });
@@ -49,7 +91,7 @@ pub fn buttons(ui: &mut egui::Ui, v: &mut View, req: &OpenRequest) {
     )
     .clicked()
     {
-        v.state.picking = Some(Picking {
+        v.state.playlists.picking = Some(Picking {
             reqs: vec![req.clone()],
             title: req.shown_title(),
             from_row: false,
@@ -60,28 +102,38 @@ pub fn buttons(ui: &mut egui::Ui, v: &mut View, req: &OpenRequest) {
 
 /// How a queued video shows: as the library has it, else as its source
 /// listed it.
-fn row(v: &View, req: &OpenRequest) -> Row {
+pub fn row(library: &Library, default_format: VideoFormat, req: &OpenRequest) -> Row {
+    let e = req.entry.as_ref();
+    let listed = e.and_then(|e| e.thumbnail_url.clone());
     let location = fp_core::volume::stable(&req.location);
-    if let Ok(Some(r)) = v.services.library.get_by_location(&location) {
+    if let Ok(Some(r)) = library.get_by_location(&location) {
         return Row {
-            title: widgets::display_title(&r.title),
-            facts: super::library::facts(&r, v.settings.default_format),
-            thumb: r.picture(),
+            title: display_title(&r.title),
+            facts: super::library::facts(&r, default_format),
+            thumb: r.picture().or(listed),
+            ask: None,
         };
     }
-    let e = req.entry.as_ref();
     let mut facts = Vec::new();
     if let Some(d) = e.and_then(|e| e.duration) {
-        facts.push(super::fmt_time(d));
+        facts.push(fmt_time(d));
     }
     if let Some(f) = e.and_then(|e| e.format) {
-        facts.push(widgets::format_short(&f));
+        facts.push(format_short(&f));
     }
     Row {
-        title: widgets::display_title(&req.shown_title()),
+        title: display_title(&req.shown_title()),
         facts: facts.join("  ·  "),
-        thumb: e.and_then(|e| e.thumbnail_url.clone()),
+        thumb: listed,
+        ask: None,
     }
+}
+
+/// The scene `req` is of a feed that lists scenes without their pictures.
+fn scene_of(v: &View, req: &OpenRequest) -> Option<(String, String)> {
+    let source = req.source_id.as_ref()?;
+    let kind = v.services.source_config(source)?.kind();
+    (kind.lists_bare_scenes()).then(|| (source.clone(), req.location.clone()))
 }
 
 /// The Up next page; Back returns to the video.
@@ -92,7 +144,17 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
         .as_ref()
         .is_none_or(|(ver, _)| *ver != q.version)
     {
-        let rows = q.items.iter().map(|r| row(v, r)).collect();
+        let rows = q
+            .items
+            .iter()
+            .map(|r| {
+                let mut row = row(&v.services.library, v.settings.default_format, r);
+                if row.thumb.is_none() {
+                    row.ask = scene_of(v, r);
+                }
+                row
+            })
+            .collect();
         v.state.up_next = Some((q.version, rows));
     }
     let n = q.items.len();
@@ -102,6 +164,10 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
         (0, ..) => tr!("queue-empty").to_string(),
         (_, true, false) => tr!("queue-plays-through", at = at, of = n),
         (_, true, true) => tr!("queue-plays-round", at = at, of = n),
+        // Theirs have no X and Y.
+        _ if matches!(v.state.controllers, Controllers::Index | Controllers::Vive) => {
+            tr!("toast-queue-position", at = at, of = n)
+        }
         (_, false, false) => tr!("queue-steps", at = at, of = n),
         (_, false, true) => tr!("queue-steps-round", at = at, of = n),
     };
@@ -115,7 +181,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             && widgets::button_sized(ui, Some(icons::REPEAT), tr!("queue-loop"), kind, 44.0)
                 .clicked()
         {
-            v.actions.push(Action::ToggleLoopPlaylist);
+            v.actions.push(QueueAction::ToggleLoop);
         }
         if n > 1
             && widgets::button_sized(
@@ -127,7 +193,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             )
             .clicked()
         {
-            v.actions.push(Action::QueueShuffle);
+            v.actions.push(QueueAction::Shuffle);
         }
         if n > 1
             && widgets::button_sized(
@@ -139,7 +205,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             )
             .clicked()
         {
-            v.actions.push(Action::QueueClear);
+            v.actions.push(QueueAction::Clear);
         }
         if n > 0
             && widgets::button_sized(
@@ -151,7 +217,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             )
             .clicked()
         {
-            v.state.picking = Some(Picking {
+            v.state.playlists.picking = Some(Picking {
                 reqs: q.items.clone(),
                 title: tr!("player-up-next").into(),
                 from_row: false,
@@ -164,15 +230,16 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             v.actions.push(Action::ShowBrowser(false));
         } else {
             v.state.screen = super::Screen::Home;
-            v.state.refresh_home();
+            v.state.home.refresh();
         }
     }
-    let Some((_, rows)) = v.state.up_next.take() else {
+    let Some((_, mut rows)) = v.state.up_next.take() else {
         return;
     };
+    let mut ask = Vec::new();
     page::scroll(ui, "up-next", |ui| {
         ui.add_space(4.0);
-        for (i, r) in rows.iter().enumerate() {
+        for (i, r) in rows.iter_mut().enumerate() {
             let facts = if i == q.pos && v.playback.is_some() {
                 format!("{}  ·  {}", tr!("queue-now-playing"), r.facts)
             } else {
@@ -187,17 +254,23 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
                 i == q.pos,
                 (i == 0, i + 1 == n),
             );
+            if resp.on_screen {
+                ask.extend(r.ask.take());
+            }
             if resp.open {
-                v.actions.push(Action::QueueJump(i));
+                v.actions.push(QueueAction::Jump(i));
             } else if resp.up {
-                v.actions.push(Action::QueueMove(i, i - 1));
+                v.actions.push(QueueAction::Move(i, i - 1));
             } else if resp.down {
-                v.actions.push(Action::QueueMove(i, i + 1));
+                v.actions.push(QueueAction::Move(i, i + 1));
             } else if resp.remove {
-                v.actions.push(Action::QueueRemove(i));
+                v.actions.push(QueueAction::Remove(i));
             }
             ui.add_space(4.0);
         }
     });
+    if !ask.is_empty() {
+        v.actions.push(QueueAction::Describe(ask));
+    }
     v.state.up_next = Some((q.version, rows));
 }
