@@ -1,7 +1,8 @@
-import { cp, mkdir, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildGuides } from "./guide.mjs";
+import { fillPage, readLayout } from "./layout.mjs";
 
 const root = await realpath(fileURLToPath(new URL("../../", import.meta.url)));
 const dist = join(root, "dist");
@@ -16,6 +17,15 @@ const existingOutput = await realpath(output).catch((error) => {
 if (existingOutput && existingOutput !== output) throw new Error("dist/website/ must be inside dist/");
 await rm(output, { recursive: true, force: true });
 await cp(join(root, "site"), output, { recursive: true });
+await rm(join(output, "parts"), { recursive: true });
+const layout = await readLayout(root);
+for (const file of await readdir(output)) {
+  // The page that only opens Frame Control has neither header nor footer.
+  if (!file.endsWith(".html") || file === "frame-control.html") continue;
+  const path = file.replace(/\.html$/, "").replace(/^index$/, "");
+  const page = join(output, file);
+  await writeFile(page, fillPage(await readFile(page, "utf8"), path, layout));
+}
 await mkdir(join(output, "assets"), { recursive: true });
 await cp(join(root, "assets", "logo.svg"), join(output, "assets", "logo.svg"));
 // What `curl -fsSL https://frameplayerx.org.uk/install.sh | bash` runs.
@@ -26,7 +36,7 @@ await mkdir(join(output, "fonts"), { recursive: true });
 for (const file of ["Inter-Regular.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf", "Inter-LICENSE.txt"]) {
   await cp(join(fonts, file), join(output, "fonts", file));
 }
-await buildGuides(root, output);
+await buildGuides(root, output, layout);
 
 // Every page for search engines, except the 404 page and the page that only
 // opens Frame Control.

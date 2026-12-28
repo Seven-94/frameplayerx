@@ -16,12 +16,7 @@ const GUIDES = [
   { file: "docs/DEVELOPMENT.md", path: "developers", title: "Developer guide" },
 ];
 
-export async function buildGuides(root, output) {
-  // The site's header and footer, so the guides look like the other pages.
-  const home = (await readFile(join(root, "site", "index.html"), "utf8")).replaceAll("\r\n", "\n");
-  const header = home.match(/  <header class="site-header">[\s\S]*?<\/header>\n/)?.[0];
-  const footer = home.match(/  <footer class="site-footer">[\s\S]*?<\/footer>\n/)?.[0];
-  if (!header || !footer) throw new Error("site/index.html has no header or footer to reuse");
+export async function buildGuides(root, output, { header, footer }) {
   // All are read first, as they link to each other's sections.
   const guides = [];
   for (const guide of GUIDES) {
@@ -29,12 +24,9 @@ export async function buildGuides(root, output) {
     guides.push({ ...guide, ...outline(source) });
   }
   for (const guide of guides) {
-    const nav = header
-      .replace('href="/" aria-current="page"', 'href="/"')
-      .replace(`href="/${guide.path}"`, `href="/${guide.path}" aria-current="page"`);
-    await writeGuide(guide, guides, { root, output, nav, footer });
+    await writeGuide(guide, guides, { root, output, nav: header(guide.path), footer });
   }
-  await writeCredits({ root, output, nav: header.replace('href="/" aria-current="page"', 'href="/"'), footer });
+  await writeCredits({ root, output, nav: header("credits"), footer });
 }
 
 // The README's "## Credits" section as a page of its own.
