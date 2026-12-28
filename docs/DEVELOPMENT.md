@@ -1139,7 +1139,7 @@ crash reports.
 | `https://frameplayerx.org.uk` | Serves the website |
 | `GET /updates/releases` | A copy of GitHub's release list, for update checks, kept for 5 minutes |
 | `GET /download/windows` | Leads to the latest stable release's setup program for Windows PCs, whose name has the version |
-| `GET /updates/downloads-badge` | The total downloads, for the README's badge, refreshed every 30 minutes |
+| `GET /updates/downloads-badge` | The total downloads, for the README's badge, refreshed every 30 minutes. The number never drops, even when a release is deleted |
 | `POST /report` | Files a [crash report](#crash-reports) |
 
 The `workers.dev` address stays active for copies of the app that use it.
@@ -1177,8 +1177,9 @@ npx --yes wrangler@4.161.0 dev --config tools/crash-relay/wrangler.toml
 `.github/workflows/cloudflare.yml` deploys changes on `main`, and CI runs it
 again after a stable release, whose tag the What's new page needs. It needs the
 `CLOUDFLARE_ACCOUNT_ID` Actions variable and the `CLOUDFLARE_API_TOKEN` secret,
-a token that may edit Workers in the account, read the zone and manage its
-Worker routes. To deploy by hand, sign in with
+a token that may edit Workers and Workers KV Storage in the account, read the
+zone and manage its Worker routes. The first deploy creates the KV storage that
+keeps the download count. To deploy by hand, sign in with
 `npx --yes wrangler@4.161.0 login` and replace `dev` with `deploy` above.
 
 Cloudflare's addresses are shared, so the Worker needs a GitHub token to read
