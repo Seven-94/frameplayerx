@@ -9,8 +9,8 @@ use crate::{Error, Result};
 use fp_ffmpeg_sys as ff;
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 /// How long the native decoder waits, its failed session closed, before
 /// starting again when it failed to start with nothing else on the driver
@@ -25,8 +25,31 @@ fn start_failure(why: &Error) -> bool {
     why.out_of_room() && !matches!(why, Error::HardwareBusy(..))
 }
 
+/// Waits for `time`, or until the player closes (`quit`): then false.
+fn wait(time: Duration, quit: Option<&AtomicBool>) -> bool {
+    let until = Instant::now() + time;
+    loop {
+        if quit.is_some_and(|q| q.load(Ordering::Acquire)) {
+            return false;
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return true;
+        }
+        std::thread::sleep(left.min(Duration::from_millis(20)));
+    }
+}
+
+/// What the player asked of its decoder, for one started in its place.
+#[derive(Default)]
+struct Asked {
+    share: bool,
+    interrupt: Option<Arc<AtomicBool>>,
+}
+
 pub(super) struct Native {
     dec: V4l2Decoder,
+    asked: Asked,
     /// For opening what takes over.
     par: Parameters,
     hw: HwDecode,
@@ -42,6 +65,7 @@ impl Native {
     fn open(par: Parameters, time_base: ff::AVRational, hw: HwDecode) -> Result<Native> {
         Ok(Native {
             dec: V4l2Decoder::open(par.as_ptr(), time_base)?,
+            asked: Asked::default(),
             par,
             hw,
             startup: Startup::new(),
@@ -87,10 +111,12 @@ impl Native {
     }
 
     pub(super) fn share_frames(&mut self) {
+        self.asked.share = true;
         self.dec.share_frames();
     }
 
     pub(super) fn set_interrupt(&mut self, flag: Arc<AtomicBool>) {
+        self.asked.interrupt = Some(flag.clone());
         self.dec.set_interrupt(flag);
     }
 
@@ -128,6 +154,7 @@ impl Decoder {
         };
         let Native {
             dec,
+            asked,
             par,
             hw,
             startup,
@@ -160,7 +187,7 @@ impl Decoder {
         // the hardware flags as broken goes straight to software, as does
         // one it couldn't start with nothing else on it: firmware refusing
         // a session refuses the wrapper's too.
-        let hw = if dec.pictures_broken() || alone {
+        let next_hw = if dec.pictures_broken() || alone {
             HwDecode::Off
         } else {
             hw
@@ -175,24 +202,34 @@ impl Decoder {
         // refuses one more while Steam holds others, so it went to software.
         drop(dec);
         if restart {
-            std::thread::sleep(RESTART_WAIT);
+            if !wait(RESTART_WAIT, asked.interrupt.as_deref()) {
+                return Err(Error::Interrupted);
+            }
             match V4l2Decoder::open(par.as_ptr(), self.time_base) {
                 Ok(dec) => {
                     log::info!("{}: started again", self.name);
-                    self.native = Some(Box::new(Native {
+                    let mut native = Native {
                         dec,
+                        asked: Asked::default(),
                         par,
                         hw,
                         startup: Startup::new(),
                         replay: again,
                         restarted: true,
-                    }));
+                    };
+                    if asked.share {
+                        native.share_frames();
+                    }
+                    if let Some(flag) = asked.interrupt {
+                        native.set_interrupt(flag);
+                    }
+                    self.native = Some(Box::new(native));
                     return Ok(());
                 }
                 Err(e) => log::warn!("{}: starting again: {e}", self.name),
             }
         }
-        let mut next = Self::open_with(par.as_ptr(), self.time_base, hw, false)?;
+        let mut next = Self::open_with(par.as_ptr(), self.time_base, next_hw, false)?;
         std::mem::swap(&mut self.ctx, &mut next.ctx);
         self.name = std::mem::take(&mut next.name);
         self.hardware = next.hardware;
@@ -214,6 +251,24 @@ impl Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waiting_to_start_again_ends_when_the_player_closes() {
+        assert!(wait(Duration::from_millis(30), None));
+        let quit = Arc::new(AtomicBool::new(false));
+        assert!(wait(Duration::from_millis(30), Some(&quit)));
+        let closes = {
+            let quit = quit.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                quit.store(true, Ordering::Release);
+            })
+        };
+        let start = Instant::now();
+        assert!(!wait(Duration::from_secs(30), Some(&quit)));
+        assert!(start.elapsed() < Duration::from_secs(5));
+        closes.join().unwrap();
+    }
 
     #[test]
     fn a_start_short_of_room_is_told_from_a_refusal() {
