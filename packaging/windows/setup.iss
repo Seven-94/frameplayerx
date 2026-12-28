@@ -38,6 +38,9 @@ SetupIconFile=..\..\assets\windows\frameplayerx.ico
 UninstallDisplayIcon={app}\frameplayerx.exe
 UninstallDisplayName=FramePlayerX
 SolidCompression=yes
+; Packed on four threads, which takes half as long.
+LZMAUseSeparateProcess=yes
+LZMANumBlockThreads=4
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"

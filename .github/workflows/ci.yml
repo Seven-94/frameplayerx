@@ -195,7 +195,6 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache: lint
-          apt: shellcheck
       - name: Shell scripts
         run: |
           scripts=(packaging/*.sh tools/*.sh tools/frame-desktop-install/*.sh)
@@ -287,6 +286,8 @@ jobs:
         env:
           FP_OPENSUBTITLES_API_KEY: ${{ secrets.FP_OPENSUBTITLES_API_KEY || vars.FP_OPENSUBTITLES_API_KEY }}
         run: tools/package.sh
+      - name: Leave our own crates out of the cache
+        run: tools/clean-own-crates.sh --release --target aarch64-unknown-linux-gnu
       - uses: actions/upload-artifact@v7
         with:
           name: frameplayerx-aarch64
@@ -304,12 +305,9 @@ jobs:
       - name: Stamp version
         run: |
           sed -i 's/^version = .*/version = "${{ needs.version.outputs.version }}"/' crates/frameplayerx/Cargo.toml
-      # The Frame's package's downloaded crates, and nothing it built: another
-      # target folder would push the other jobs' caches out.
       - uses: ./.github/actions/setup
         with:
-          cache: package
-          save: 'false'
+          cache: package-linux
           tools: 'true'
       - uses: ./.github/actions/library
         with:
@@ -318,6 +316,8 @@ jobs:
         env:
           FP_OPENSUBTITLES_API_KEY: ${{ secrets.FP_OPENSUBTITLES_API_KEY || vars.FP_OPENSUBTITLES_API_KEY }}
         run: tools/package-linux.sh
+      - name: Leave our own crates out of the cache
+        run: tools/clean-own-crates.sh --release --target x86_64-unknown-linux-gnu
       - uses: actions/upload-artifact@v7
         with:
           name: frameplayerx-linux
@@ -325,15 +325,24 @@ jobs:
 
   # The PC version for Windows: its lint, tests and package side by side. The
   # runners have no GPU, so the drawing tests pass over themselves here. The
-  # package, the slowest, keeps its built libraries; the others only their
-  # downloaded crates, as every target folder would push other caches out.
+  # tests and the package keep their built libraries; lint, the quickest, only
+  # its downloaded crates, as every target folder takes room from other caches.
   windows:
     if: needs.version.outputs.checks == 'true'
     needs: [version, libraries]
+    name: windows (${{ matrix.job }})
     strategy:
       matrix:
-        job: [lint, test, package]
+        include:
+          - job: lint
+          - job: test
+            cache: windows-test-libraries
+          - job: package
+            cache: windows-libraries
     runs-on: windows-latest
+    env:
+      # Enough for a backtrace's files and lines; the tests build faster.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     defaults:
       run:
         shell: bash
@@ -353,12 +362,12 @@ jobs:
           key: cargo-windows-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-windows-
       - name: Built libraries
-        if: matrix.job == 'package'
+        if: matrix.cache
         uses: actions/cache@v6
         with:
           path: target/
-          key: windows-libraries-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: windows-libraries-${{ hashFiles('rust-toolchain.toml') }}-
+          key: ${{ matrix.cache }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ matrix.cache }}-${{ hashFiles('rust-toolchain.toml') }}-
       - uses: ./.github/actions/library
         with:
           name: ffmpeg-windows
@@ -384,8 +393,8 @@ jobs:
           FP_OPENSUBTITLES_API_KEY: ${{ secrets.FP_OPENSUBTITLES_API_KEY || vars.FP_OPENSUBTITLES_API_KEY }}
         run: tools/package-windows.sh
       - name: Leave our own crates out of the cache
-        if: matrix.job == 'package'
-        run: tools/clean-own-crates.sh --release --target x86_64-pc-windows-msvc
+        if: matrix.cache
+        run: tools/clean-own-crates.sh ${{ matrix.job == 'package' && '--release --target x86_64-pc-windows-msvc' || '' }}
       - uses: actions/upload-artifact@v7
         if: matrix.job == 'package'
         with:
