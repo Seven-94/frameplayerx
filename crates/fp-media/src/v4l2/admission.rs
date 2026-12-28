@@ -154,13 +154,23 @@ pub(crate) fn refused(
 
 /// The error for a driver without the memory to start: as busy, with who
 /// holds it. The admission check can let a session in beside Steam's browser
-/// that there are no buffers left for.
+/// that there are no buffers left for. With nobody on it, it refused for
+/// another reason, such as firmware that crashed.
 pub(crate) fn out_of_memory(
     e: crate::Error,
     holders: impl FnOnce() -> crate::SessionHolders,
 ) -> crate::Error {
     match e {
-        crate::Error::HardwareMemory(said) => crate::Error::HardwareBusy(said, holders()),
+        crate::Error::HardwareMemory(said) => {
+            let holders = holders();
+            crate::Error::HardwareBusy(
+                said,
+                crate::SessionHolders {
+                    nobody_else: holders.programs.is_empty(),
+                    ..holders
+                },
+            )
+        }
         e => e,
     }
 }
@@ -209,12 +219,17 @@ mod tests {
     #[test]
     fn a_driver_without_memory_to_start_says_who_holds_it() {
         let browser = || crate::SessionHolders {
+            programs: vec!["steamwebhelper".into()],
             browser_blocks: true,
             ..Default::default()
         };
-        let memory = crate::Error::HardwareMemory("STREAMON output".into());
-        let (text, holders) = busy(out_of_memory(memory, browser));
+        let memory = || crate::Error::HardwareMemory("STREAMON output".into());
+        let (text, holders) = busy(out_of_memory(memory(), browser));
         assert!(text.contains("STREAMON output") && holders.browser_blocks);
+        assert!(!holders.nobody_else);
+        // Nobody does: it isn't busy, and may start when tried again.
+        let (_, holders) = busy(out_of_memory(memory(), Default::default));
+        assert!(holders.nobody_else);
         // Another reason stays as it is.
         let refused = crate::Error::Unsupported("no such format".into());
         assert!(matches!(
