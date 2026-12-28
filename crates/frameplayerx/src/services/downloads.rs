@@ -704,7 +704,7 @@ impl Worker {
         let record = self
             .library
             .get(id)
-            .map_err(|e| Stop::Failed(e.to_string()))?
+            .map_err(|e| Stop::Failed(crate::errors::library(&e)))?
             .ok_or(Stop::Cancelled)?;
         let source = self
             .opener
@@ -720,7 +720,7 @@ impl Worker {
             match self.library.set_download_file(id, &name) {
                 Ok(true) => file = name,
                 Ok(false) => {}
-                Err(e) => return Err(Stop::Failed(e.to_string())),
+                Err(e) => return Err(Stop::Failed(crate::errors::library(&e))),
             }
         }
         let size = original.reader.size().or(d.size);
@@ -780,7 +780,7 @@ impl Worker {
                 Err(e) => {
                     let _ = out.sync_all();
                     let _ = self.library.set_download_progress(id, offset, size);
-                    return Err(Stop::Again(e.to_string()));
+                    return Err(Stop::Again(crate::errors::io(&e)));
                 }
             };
             if n == 0 {

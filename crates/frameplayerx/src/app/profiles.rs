@@ -222,7 +222,7 @@ impl App {
         self.ui.long_toast(tr!(
             "profiles-error-open",
             name = ui::profiles::name(p),
-            error = error.to_string()
+            error = crate::errors::library(error)
         ));
     }
 

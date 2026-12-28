@@ -211,11 +211,11 @@ which sends their changes as pull requests.
 - `tr!` without arguments returns a `&'static str`, kept until the language
   changes. `const` and `static` items can't call it, so lists of labels are
   functions.
-- Errors from `services/`, `fp-sources` and `fp-media` are put into words in
+- Errors from `services/` and the other crates are put into words in
   `errors.rs`, and go to the log in English. Text from servers, decoders and
   drivers shows as it comes.
 - The phone remote's pages (`crates/fp-remote/src/web/`) are filled in as they
-  are served, by `remote_page_text` in `services.rs`: write
+  are served, by `remote_page_text` in `services/mod.rs`: write
   `{{remote-send:Send}}` in the HTML and `t('remote-sent', 'Sent to headset')`
   in `app.js`, each with the English as a fallback.
 - [What's New](#whats-new) lines aren't on Codeberg Translate.

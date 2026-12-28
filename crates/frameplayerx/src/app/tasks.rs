@@ -306,9 +306,7 @@ impl App {
                 self.ui.sources.dlna_searching = false;
                 match r {
                     Ok(d) => self.ui.sources.dlna_found = d,
-                    Err(e) => self
-                        .ui
-                        .toast(tr!("dlna-search-failed", error = e.to_string())),
+                    Err(e) => self.ui.toast(tr!("dlna-search-failed", error = e)),
                 }
             }
             Job::Device(cfg, generation, r) => self.device_connected(cfg, generation, r),

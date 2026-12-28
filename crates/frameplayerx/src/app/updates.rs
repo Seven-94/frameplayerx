@@ -55,10 +55,7 @@ impl Updates {
                     Some(Box::new(u)),
                 ),
                 Ok(None) => News::Checked(seq, UpdateStatus::UpToDate, None),
-                Err(fp_updater::Error::RateLimited { until }) => {
-                    News::Checked(seq, UpdateStatus::Failed(rate_limited(until)), None)
-                }
-                Err(e) => News::Checked(seq, UpdateStatus::Failed(e.to_string()), None),
+                Err(e) => News::Checked(seq, UpdateStatus::Failed(failed(&e)), None),
             }
         });
     }
@@ -163,6 +160,12 @@ impl App {
     }
 }
 
+/// What the page says of `e`, which the log has in English.
+fn failed(e: &fp_updater::Error) -> String {
+    log::warn!("updates: {e}");
+    crate::errors::update(e)
+}
+
 /// The version installed, or why it couldn't be.
 fn download_and_install(
     u: &fp_updater::Update,
@@ -172,10 +175,10 @@ fn download_and_install(
     let dir = updates_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let cancel = AtomicBool::new(false);
-    let zip = fp_updater::download(u, &dir, progress, &cancel).map_err(|e| e.to_string())?;
+    let zip = fp_updater::download(u, &dir, progress, &cancel).map_err(|e| failed(&e))?;
     fp_updater::install::install_expecting(&zip, &install, &u.version)
         .map(|v| v.to_string())
-        .map_err(|e| e.to_string())
+        .map_err(|e| failed(&e))
 }
 
 /// Where updates are downloaded to.
@@ -188,7 +191,7 @@ fn updates_dir() -> std::path::PathBuf {
 /// delete it. On Windows updates move single files.
 fn updatable_dir() -> Result<std::path::PathBuf, String> {
     use fp_core::dirs::{cache_dir, config_dir, data_dir};
-    let install = fp_updater::current_install_dir().map_err(|e| e.to_string())?;
+    let install = fp_updater::current_install_dir().map_err(|e| failed(&e))?;
     if !cfg!(windows) && is_one_of(&install, &[config_dir(), data_dir(), cache_dir()]) {
         let folder = install.display().to_string();
         return Err(tr!("settings-update-in-library", folder = folder));
@@ -200,20 +203,6 @@ fn updatable_dir() -> Result<std::path::PathBuf, String> {
 fn is_one_of(dir: &std::path::Path, others: &[std::path::PathBuf]) -> bool {
     let real = |p: &std::path::Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     others.iter().any(|other| real(other) == real(dir))
-}
-
-/// Why an update check couldn't be made: GitHub turned away this network,
-/// until the local time it said.
-fn rate_limited(until: Option<u64>) -> String {
-    let time = until
-        .and_then(|t| i64::try_from(t).ok())
-        .filter(|&t| t > fp_core::time::unix_now())
-        .map(crate::platform::clock::time_at)
-        .filter(|time| !time.is_empty());
-    match time {
-        Some(time) => tr!("settings-update-rate-limited", time = time),
-        None => tr!("settings-update-rate-limited-later").to_string(),
-    }
 }
 
 #[cfg(test)]
@@ -230,18 +219,5 @@ mod tests {
         assert!(is_one_of(&library.join("..").join("frameplayerx"), &own));
         assert!(!is_one_of(&dir, &own));
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_rate_limit_says_when_it_ends_by_the_headsets_clock() {
-        let soon = fp_core::time::unix_now() + 600;
-        let text = rate_limited(Some(soon as u64));
-        assert!(
-            text.contains(&crate::platform::clock::time_at(soon)),
-            "{text}"
-        );
-        let later = tr!("settings-update-rate-limited-later");
-        assert_eq!(rate_limited(None), later);
-        assert_eq!(rate_limited(Some(1)), later, "already over");
     }
 }

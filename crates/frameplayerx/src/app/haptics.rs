@@ -40,7 +40,8 @@ impl App {
         }
         if let Err(e) = &r {
             log::warn!("haptics {}: {e}", cfg.label());
-            self.ui.toast(format!("{}: {e}", cfg.label()));
+            self.ui
+                .toast(format!("{}: {}", cfg.label(), crate::errors::haptics(e)));
         }
         self.services.device_connected(cfg, r);
     }

@@ -67,7 +67,7 @@ pub struct Decoder {
     pub hardware: bool,
     /// Why a hardware decoder that was tried is not the one decoding: its
     /// open failed, or it failed once running.
-    pub hardware_error: Option<String>,
+    pub hardware_error: Option<Arc<Error>>,
     /// Who held the driver when it found no room for this stream.
     pub hardware_holders: crate::SessionHolders,
     pub time_base: ff::AVRational,
@@ -163,7 +163,7 @@ impl Decoder {
     /// Why a hardware decoder tried before this one isn't decoding. When this
     /// one is FFmpeg's for the same hardware, that shows only should it fail
     /// as well.
-    fn set_hardware_error(&mut self, why: String, holders: crate::SessionHolders) {
+    fn set_hardware_error(&mut self, why: Arc<Error>, holders: crate::SessionHolders) {
         if let Some(wrapper) = self.wrapper.as_mut() {
             wrapper.before = Some((why, holders));
         } else if !self.hardware {
@@ -215,7 +215,7 @@ impl Decoder {
                 // A refusal by the bitstream filter is returned: it skips the
                 // damaged stretch rather than falling back to software for
                 // the rest of the file.
-                Err(e) if !e.is_annexb_refused() => self.leave_native(&e)?,
+                Err(e) if !e.is_annexb_refused() => self.leave_native(e)?,
                 sent => return sent,
             }
         }
@@ -254,14 +254,14 @@ impl Decoder {
         match sent {
             Ok(accepted) => Ok(Some(accepted)),
             Err(why) => {
-                self.leave_hardware(&why)?;
+                self.leave_hardware(why)?;
                 Ok(None)
             }
         }
     }
 
     /// Has another decoder take over from FFmpeg's in hardware.
-    fn leave_hardware(&mut self, why: &Error) -> Result<()> {
+    fn leave_hardware(&mut self, why: Error) -> Result<()> {
         if self.gpu.is_some() {
             self.leave_gpu(why)
         } else {
@@ -307,7 +307,7 @@ impl Decoder {
                 }
                 Err(e) => {
                     let ended = native.ended();
-                    self.leave_native(&e)?;
+                    self.leave_native(e)?;
                     if !ended {
                         return Ok(None);
                     }
@@ -324,7 +324,7 @@ impl Decoder {
             let gpu = self.gpu.as_ref().and_then(|gpu| gpu.gave_up(r));
             let wrapper = self.wrapper.as_ref().and_then(|w| w.gave_up(r));
             if let Some(why) = gpu.or(wrapper) {
-                self.leave_hardware(&why)?;
+                self.leave_hardware(why)?;
                 if self.replay_end {
                     continue;
                 }
@@ -357,7 +357,7 @@ impl Decoder {
             }
             if let Some(gpu) = self.gpu.as_mut() {
                 if let Err(why) = gpu.take(frame) {
-                    self.leave_gpu(&why)?;
+                    self.leave_gpu(why)?;
                     if self.replay_end {
                         continue;
                     }

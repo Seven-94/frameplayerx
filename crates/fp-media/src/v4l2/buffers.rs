@@ -216,15 +216,14 @@ impl CaptureCount {
     /// else the error that sends the video to software at once. A driver
     /// grants fewer than asked when it runs out of memory
     /// (vidioc-reqbufs.rst), and with fewer than it keeps, the decoder
-    /// would starve until found stalled 5 s on. The message says so, and
-    /// the player reads "memory" as the hardware decoder being busy
-    /// (`slow_decode_notice`), as when `REQBUFS` fails for memory outright.
+    /// would starve until found stalled 5 s on. It is out of memory as when
+    /// `REQBUFS` fails for it outright.
     pub(crate) fn enough(self) -> Result<CaptureCount, crate::Error> {
         let keep = self.keep();
         if self.granted >= keep {
             return Ok(self);
         }
-        Err(crate::Error::Unsupported(format!(
+        Err(crate::Error::HardwareMemory(format!(
             "V4L2 REQBUFS capture granted {} of the {} buffers asked for, fewer than the {keep} \
              the decoder keeps: the driver is out of memory",
             self.granted, self.asked
@@ -364,7 +363,7 @@ impl AddedCount {
         if self.buffers() >= keep {
             return Ok(self);
         }
-        Err(crate::Error::Unsupported(format!(
+        Err(crate::Error::HardwareMemory(format!(
             "V4L2 capture got {} of the {} buffers wanted, fewer than the {keep} the decoder \
              keeps: the driver is out of memory",
             self.buffers(),
@@ -424,8 +423,7 @@ impl std::fmt::Display for AddedCount {
 /// The error for a decoder that produced no picture for `seconds` while it
 /// had bitstream to decode: what was waiting and where its buffers were,
 /// so a stall can be explained from the log. `capture` is (buffers, lent,
-/// held, kept); `None` before CAPTURE was set up. Kept clear of the words
-/// the player reads as "out of memory or busy" (`slow_decode_notice`).
+/// held, kept); `None` before CAPTURE was set up.
 pub(crate) fn stalled(
     seconds: u64,
     pending: usize,
@@ -589,16 +587,14 @@ mod tests {
         // and the video goes to software at once.
         let e = counted(ten_bit_8k(Some(DPB_5)), MAX_LENT, Some(5))
             .enough()
-            .unwrap_err()
-            .to_string();
+            .unwrap_err();
         assert_eq!(
-            e,
-            "unsupported: V4L2 REQBUFS capture granted 5 of the 13 buffers asked for, fewer than \
-             the 6 the decoder keeps: the driver is out of memory"
+            e.to_string(),
+            "V4L2 REQBUFS capture granted 5 of the 13 buffers asked for, fewer than the 6 the \
+             decoder keeps: the driver is out of memory"
         );
-        // The player reads "memory" as the hardware decoder being busy
-        // (`slow_decode_notice`), as for a REQBUFS that fails for it.
-        assert!(e.contains("memory"));
+        // As for a REQBUFS that fails for it.
+        assert!(e.out_of_memory());
         // Copied frames keep as many, and fail the same way.
         let copied = counted(ten_bit_8k(Some(DPB_5)), 0, Some(5));
         assert!(copied.enough().is_err());
@@ -701,16 +697,13 @@ mod tests {
             (9, 16, 1)
         );
         // Fewer buffers than the decoder keeps: software, read as busy.
-        let e = added(Some(8), MAX_LENT, 1)
-            .enough()
-            .unwrap_err()
-            .to_string();
+        let e = added(Some(8), MAX_LENT, 1).enough().unwrap_err();
         assert_eq!(
-            e,
-            "unsupported: V4L2 capture got 8 of the 16 buffers wanted, fewer than the 9 the \
-             decoder keeps: the driver is out of memory"
+            e.to_string(),
+            "V4L2 capture got 8 of the 16 buffers wanted, fewer than the 9 the decoder keeps: \
+             the driver is out of memory"
         );
-        assert!(e.contains("memory"));
+        assert!(e.out_of_memory());
     }
 
     #[test]
@@ -878,18 +871,14 @@ mod tests {
 
     #[test]
     fn a_stall_says_where_the_buffers_were() {
-        let e = stalled(5, 4, (6, 6), Some((13, 7, false, 6))).to_string();
+        let e = stalled(5, 4, (6, 6), Some((13, 7, false, 6)));
+        assert!(!e.out_of_room());
         assert_eq!(
-            e,
+            e.to_string(),
             "unsupported: V4L2 decoder stalled: no picture for 5 s with 4 packets pending, 6 of \
              6 bitstream buffers queued; capture buffers: 6 of 13 queued to the driver, 7 lent, \
              0 held, 6 kept for the decoder"
         );
-        // The player tells "busy" and "too big" from these words; a stall
-        // is neither.
-        for word in ["memory", "busy", "no free", "too big"] {
-            assert!(!e.to_ascii_lowercase().contains(word), "{word}");
-        }
         assert!(
             stalled(5, 0, (0, 6), None)
                 .to_string()

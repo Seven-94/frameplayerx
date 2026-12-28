@@ -44,7 +44,7 @@ impl App {
                 if let Some(h) = &self.services.remote
                     && let Err(e) = h.regenerate_token()
                 {
-                    self.ui.toast(e.to_string());
+                    self.ui.toast(crate::errors::remote(&e));
                 }
             }
             RemoteAction::NewPairingCode => {

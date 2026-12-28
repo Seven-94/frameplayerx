@@ -119,8 +119,10 @@ impl App {
         let Some(p) = &mut self.playback else { return };
         if let Err(e) = p.remove_bookmark(index, &self.services.library) {
             log::warn!("removing a bookmark: {e}");
-            self.ui
-                .toast(tr!("error-remove-bookmark", error = e.to_string()));
+            self.ui.toast(tr!(
+                "error-remove-bookmark",
+                error = crate::errors::library(&e)
+            ));
         }
         self.ui.invalidate();
     }

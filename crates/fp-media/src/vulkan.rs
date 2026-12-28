@@ -96,7 +96,7 @@ impl Buffer {
         // SAFETY: a live reference.
         let b = unsafe { ff::av_buffer_ref(self.0) };
         if b.is_null() {
-            return Err(Error::Unsupported("out of memory".into()));
+            return Err(Error::HardwareMemory("out of memory".into()));
         }
         Ok(Buffer(b))
     }
@@ -418,7 +418,7 @@ impl Gpu {
         // SAFETY: a new reference to the frame, freed below.
         let held = Held(unsafe { ff::av_frame_clone(from) });
         if held.0.is_null() {
-            return Err(Error::Unsupported("out of memory for a frame".into()));
+            return Err(Error::HardwareMemory("out of memory for a frame".into()));
         }
         Ok(Lent {
             picture: SharedPicture {
@@ -457,7 +457,7 @@ impl Gpu {
         self.set
             .as_mut()
             .filter(|s| !s.frames.0.is_null())
-            .ok_or_else(|| Error::Unsupported("out of memory".into()))
+            .ok_or_else(|| Error::HardwareMemory("out of memory".into()))
     }
 }
 

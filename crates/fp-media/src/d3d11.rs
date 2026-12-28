@@ -16,7 +16,9 @@ use fp_core::sync::lock;
 use fp_ffmpeg_sys as ff;
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
-use windows::Win32::Foundation::{CloseHandle, GENERIC_ALL, HANDLE, HMODULE, LUID, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{
+    CloseHandle, E_OUTOFMEMORY, GENERIC_ALL, HANDLE, HMODULE, LUID, WAIT_OBJECT_0,
+};
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_SRV_DIMENSION_TEXTURE2D,
@@ -58,7 +60,14 @@ pub fn set_decoder_gpu(luid: Option<[u8; 8]>) {
 }
 
 fn failed(what: &'static str) -> impl FnOnce(windows::core::Error) -> Error {
-    move |e| Error::Unsupported(format!("{what}: {}", e.to_string().trim()))
+    move |e| {
+        let said = format!("{what}: {}", e.to_string().trim());
+        if e.code() == E_OUTOFMEMORY {
+            Error::HardwareMemory(said)
+        } else {
+            Error::Unsupported(said)
+        }
+    }
 }
 
 /// Direct3D's names for what decodes `codec` in 8 or 10 bits, any of which

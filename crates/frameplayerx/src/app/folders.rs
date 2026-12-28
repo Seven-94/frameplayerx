@@ -170,7 +170,7 @@ impl App {
             self.ui.toast(tr!(
                 "source-changed-unsaved",
                 name = name.as_str(),
-                error = e
+                error = crate::errors::source(&e)
             ));
         }
         let library = self

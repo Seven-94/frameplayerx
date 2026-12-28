@@ -37,7 +37,19 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// Asks the server to transcode again from a time (seconds into the video).
+/// What ended a video that was playing.
+#[derive(Debug, thiserror::Error)]
+pub enum Stopped {
+    /// The server's transcoding stream couldn't be opened again from `at`
+    /// (seconds into the video).
+    #[error("opening the stream at {at:.0} s: {error}")]
+    Reopening { at: f64, error: Error },
+    #[error("reading media: {0}")]
+    Reading(Error),
+}
+
+/// Asks the server to transcode again from a time (seconds into the video),
+/// or says in the viewer's language why it doesn't.
 pub type Restart =
     Arc<dyn Fn(f64) -> std::result::Result<Arc<dyn ByteSource>, String> + Send + Sync>;
 
@@ -142,7 +154,7 @@ pub struct Stats {
     pub video_decoder: String,
     pub hardware: bool,
     /// Why hardware decoding was tried and is not decoding this video.
-    pub hardware_error: Option<String>,
+    pub hardware_error: Option<Arc<Error>>,
     /// Who held the driver when it found no room for this video.
     pub hardware_holders: crate::SessionHolders,
     pub audio_decoder: String,
@@ -380,7 +392,7 @@ struct Shared {
     video_done: AtomicBool,
     audio_done: AtomicBool,
     ended: AtomicBool,
-    error: Mutex<Option<String>>,
+    error: Mutex<Option<Arc<Stopped>>>,
     cues: Mutex<Vec<Cue>>,
     external_cues: Mutex<Vec<Cue>>,
     /// The external file's script info and styles, when it is ASS or SSA.
@@ -415,9 +427,9 @@ impl Shared {
     fn frames(&self) -> MutexGuard<'_, VecDeque<Arc<VideoFrame>>> {
         lock(&self.frames)
     }
-    fn fail(&self, msg: String) {
-        log::error!("player: {msg}");
-        *lock(&self.error) = Some(msg);
+    fn fail(&self, why: Stopped) {
+        log::error!("player: {why}");
+        *lock(&self.error) = Some(Arc::new(why));
     }
     fn stats(&self) -> MutexGuard<'_, Stats> {
         lock(&self.stats)
@@ -694,7 +706,7 @@ impl Player {
         }
     }
 
-    pub fn error(&self) -> Option<String> {
+    pub fn error(&self) -> Option<Arc<Stopped>> {
         lock(&self.shared.error).clone()
     }
 
@@ -1326,7 +1338,10 @@ fn demux_thread(
                         if sh.quit.load(Ordering::Acquire) {
                             break;
                         }
-                        sh.fail(format!("opening the stream at {:.0} s: {e}", req.target));
+                        sh.fail(Stopped::Reopening {
+                            at: req.target,
+                            error: e,
+                        });
                         let serial = sh.serial();
                         sh.vpkts.push(serial, None);
                         sh.apkts.push(serial, None);
@@ -1537,7 +1552,7 @@ fn demux_thread(
                 }
                 read_errors += 1;
                 if read_errors > 20 {
-                    sh.fail(format!("reading media: {e}"));
+                    sh.fail(Stopped::Reading(e));
                     let serial = sh.serial();
                     sh.vpkts.push(serial, None);
                     sh.apkts.push(serial, None);
@@ -2024,7 +2039,7 @@ fn jump_damaged(
 /// The server's transcoding stream asked for again from `at`, with the streams `current`
 /// has (the decoders were made for those).
 fn reopen(restart: &Restart, current: &Input, at: f64, quit: Arc<AtomicBool>) -> Result<Input> {
-    let src = restart(at).map_err(Error::Unsupported)?;
+    let src = restart(at).map_err(Error::Refused)?;
     let mut next = Input::open(src, &current.name, quit)?;
     next.set_frame_sequential(current.frame_sequential());
     next.set_deinterlace(current.deinterlace());
@@ -3616,7 +3631,7 @@ mod tests {
 
         let shown = run(&p, 8.0, |p, _| p.state() == PlayerState::Ended);
         assert_eq!(p.state(), PlayerState::Ended, "err={:?}", p.error());
-        assert_eq!(p.error(), None);
+        assert!(p.error().is_none());
         assert!(!p.is_skipping_damaged());
         assert_eq!(p.stats().damaged_jumps, 1);
         let skipped = p.stats().damaged_skipped;
@@ -3662,7 +3677,7 @@ mod tests {
             (post_jump - 501.0).abs() < 0.15,
             "must step back to first good keyframe (501.0 s), landed on {post_jump:.3} s; shown={shown:?}"
         );
-        assert_eq!(p.error(), None);
+        assert!(p.error().is_none());
         assert!(!p.is_skipping_damaged());
         assert_eq!(p.stats().damaged_jumps, 1);
         let skipped = p.stats().damaged_skipped;
@@ -3715,7 +3730,7 @@ mod tests {
 
         run(&p, 6.0, |p, _| p.state() == PlayerState::Ended);
         assert_eq!(p.state(), PlayerState::Ended, "err={:?}", p.error());
-        assert_eq!(p.error(), None);
+        assert!(p.error().is_none());
         assert!(!p.is_skipping_damaged());
         assert_eq!(p.stats().damaged_jumps, 1);
         // The hole runs from 2 s to the end: those 38 s were skipped.

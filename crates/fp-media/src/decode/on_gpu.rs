@@ -8,6 +8,7 @@ use crate::gpu::Gpu;
 use crate::{Error, Result, check};
 use fp_ffmpeg_sys as ff;
 use std::ffi::CStr;
+use std::sync::Arc;
 
 pub(super) use crate::gpu::{Way, ways};
 
@@ -102,7 +103,7 @@ impl Decoder {
 
     /// Hands over from a decoder the GPU can't go on with to the next way
     /// it decodes, or to software, replaying startup packets into it.
-    pub(super) fn leave_gpu(&mut self, why: &Error) -> Result<()> {
+    pub(super) fn leave_gpu(&mut self, why: Error) -> Result<()> {
         let Some(on) = self.gpu.take() else {
             return Ok(());
         };
@@ -135,7 +136,7 @@ impl Decoder {
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.gpu.share = on.gpu.share;
         }
-        self.hardware_error = (!self.hardware).then(|| why.to_string());
+        self.hardware_error = (!self.hardware).then(|| Arc::new(why));
         self.replay_startup(on.startup);
         log::info!("now decoding with {}", self.name);
         Ok(())

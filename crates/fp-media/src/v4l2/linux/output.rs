@@ -193,7 +193,7 @@ impl V4l2Decoder {
     /// Copies `data` into a free OUTPUT buffer and queues it.
     pub(super) fn queue_bitstream(&mut self, data: &[u8], id: u64) -> Result<()> {
         let Some(index) = self.out_free.pop() else {
-            return Err(Error::Unsupported("V4L2: no free output buffer".into()));
+            return Err(Error::HardwareTaken("V4L2: no free output buffer".into()));
         };
         let m = &self.out_bufs[index as usize];
         if data.len() > m.len {

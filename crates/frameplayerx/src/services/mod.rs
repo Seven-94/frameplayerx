@@ -95,8 +95,8 @@ pub enum OpenError {
     #[error(transparent)]
     AnySource(fp_sources::Error),
     /// What its server said, asked to transcode it.
-    #[error("{0}")]
-    Transcode(String),
+    #[error(transparent)]
+    Transcode(fp_sources::Error),
     /// The player can't play it, or make sense of it.
     #[error(transparent)]
     Player(#[from] fp_media::Error),
@@ -138,7 +138,7 @@ pub struct SourcesChange {
     /// Sources that couldn't be set up.
     pub errors: Vec<SourceError>,
     /// Why the list couldn't be saved, when it couldn't.
-    pub save_error: Option<String>,
+    pub save_error: Option<fp_sources::Error>,
 }
 
 /// A configured source that could not be built.
@@ -545,7 +545,7 @@ pub struct HapticDeviceSlot {
     /// Its id in the haptics engine, once connected.
     pub id: Option<fp_haptics::DeviceId>,
     /// Why it could not connect.
-    pub error: Option<String>,
+    pub error: Option<fp_haptics::Error>,
 }
 
 fn worker_options(settings: &Settings) -> fp_library::WorkerOptions {
@@ -853,8 +853,7 @@ impl Services {
         rekey_moved_exports(&self.library, &self.source_configs, &configs);
         let save_error = fp_sources::save_configs(&Settings::sources_path(), &configs)
             .inspect_err(|e| log::error!("saving sources: {e}"))
-            .err()
-            .map(|e| e.to_string());
+            .err();
         let errors = self.opener.set_sources(&configs);
         migrate_source_locations(&self.library, &self.opener, &configs);
         self.source_configs = configs;
@@ -946,7 +945,7 @@ impl Services {
         };
         let (id, error) = match result {
             Ok(d) => (Some(engine.add_device(d)), None),
-            Err(e) => (None, Some(e.to_string())),
+            Err(e) => (None, Some(e)),
         };
         self.haptic_devices
             .push(HapticDeviceSlot { config, id, error });
@@ -998,27 +997,32 @@ impl Services {
         if cfg.token_path.is_none() {
             cfg.token_path = Some(fp_remote::config::RemoteConfig::default_token_path());
         }
+        // The log has it in English.
+        let failed = |e: &fp_remote::RemoteError| {
+            log::warn!("remote: {e}");
+            crate::errors::remote(e)
+        };
         match RemoteHub::new(cfg.clone()) {
             Ok(hub) => {
                 hub.set_page_text(crate::i18n::current(), remote_page_text());
                 if cfg.deovr_enabled
                     && let Err(e) = hub.start_deovr_server()
                 {
-                    self.remote_error = Some(tr!("remote-error-deovr", error = e.to_string()));
+                    self.remote_error = Some(tr!("remote-error-deovr", error = failed(&e)));
                 }
                 if cfg.web_enabled
                     && let Err(e) = hub.start_web()
                 {
-                    self.remote_error = Some(tr!("remote-error-web", error = e.to_string()));
+                    self.remote_error = Some(tr!("remote-error-web", error = failed(&e)));
                 }
                 if cfg.cast_enabled
                     && let Err(e) = hub.start_cast(settings.cast_devices.clone())
                 {
-                    self.remote_error = Some(tr!("remote-error-cast", error = e.to_string()));
+                    self.remote_error = Some(tr!("remote-error-cast", error = failed(&e)));
                 }
                 self.remote = Some(hub);
             }
-            Err(e) => self.remote_error = Some(e.to_string()),
+            Err(e) => self.remote_error = Some(failed(&e)),
         }
     }
 

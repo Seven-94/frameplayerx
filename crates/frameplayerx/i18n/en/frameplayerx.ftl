@@ -1857,6 +1857,9 @@ notice-pill-transcoding = Transcoding
 notice-pill-not-saved = Not saved
 notice-pill-damaged = Damaged video
 player-error-pill = Playback error
+# The two are the pill's hint: a playing video that ended early.
+player-stopped-reading = The video stopped: { $error }
+player-stopped-jump = Couldn't go to { $time }: { $error }
 decoder-notice-refused = The hardware decoder can't play this { $stream } ({ $size }), so it stutters in software
 open-not-inserted = This video is on a microSD card or USB drive that is not inserted.
 # In place of the line above on a PC.
@@ -1931,6 +1934,17 @@ error-hardware-busy = hardware decoder busy: { $error }
 error-hardware-too-big = too big for the hardware decoder: { $error }
 error-audio = audio output: { $error }
 error-interrupted = interrupted
+# After the name of what failed, as the others here.
+error-library = library error: { $error }
+error-library-gone = it is no longer in the library
+error-update = the update can't be installed: { $error }
+error-update-no-build = version { $version } has no build for this device
+# After the haptic device's name.
+error-haptics-connection = the connection failed: { $error }
+error-haptics-not-connected = not connected: { $what }
+error-haptics-config = check its settings: { $error }
+# $address is the headset's or PC's own address and port.
+error-remote-port = { $address } can't be used: { $error }
 open-no-source = no source can open this location
 
 ## Video formats, as the format panels name them

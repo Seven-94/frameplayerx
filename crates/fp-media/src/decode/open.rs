@@ -10,6 +10,7 @@ use crate::nal::NalReader;
 use crate::{Error, Result, check};
 use fp_ffmpeg_sys as ff;
 use std::ffi::{CStr, CString};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 /// Hardware decoding preference.
@@ -188,9 +189,8 @@ impl Decoder {
         // SAFETY: par is valid for the call.
         let (codec_id, kind, format) =
             unsafe { ((*par).codec_id, (*par).codec_type, (*par).format) };
-        let mut last_err = Error::Unsupported(format!("no decoder for codec id {codec_id}"));
-        let mut hardware_error = None;
-        let mut hardware_holders = crate::SessionHolders::default();
+        // Those that didn't open, and whether they were hardware.
+        let mut failed = Vec::new();
         let video = kind == ff::AVMEDIA_TYPE_VIDEO;
         // SAFETY: as above.
         let interlaced = video && crate::info::interlaced(unsafe { &*par });
@@ -239,26 +239,27 @@ impl Decoder {
             };
             match r {
                 Ok(mut d) => {
-                    if let Some(why) = hardware_error {
-                        d.set_hardware_error(why, hardware_holders);
+                    // The first hardware failure says most (the wrapper
+                    // tried next fails the same way, less clearly).
+                    if let Some((_, why)) = failed.into_iter().find(|(hardware, _)| *hardware) {
+                        let holders = match &why {
+                            Error::HardwareBusy(_, holders) => holders.clone(),
+                            _ => Default::default(),
+                        };
+                        d.set_hardware_error(Arc::new(why), holders);
                     }
                     return Ok(d);
                 }
                 Err(e) => {
                     log::info!("decoder unavailable: {e}");
-                    // The first hardware failure says most (the wrapper
-                    // tried next fails the same way, less clearly).
-                    if hardware && hardware_error.is_none() {
-                        hardware_error = Some(e.to_string());
-                        if let Error::HardwareBusy(_, holders) = &e {
-                            hardware_holders = holders.clone();
-                        }
-                    }
-                    last_err = e;
+                    failed.push((hardware, e));
                 }
             }
         }
-        Err(last_err)
+        Err(failed.pop().map_or_else(
+            || Error::Unsupported(format!("no decoder for codec id {codec_id}")),
+            |(_, e)| e,
+        ))
     }
 
     /// Opens `codec`; `all_views`: an HEVC decoder gives every view of

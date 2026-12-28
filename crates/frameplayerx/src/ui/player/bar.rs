@@ -123,7 +123,8 @@ fn title_row(
             let notice = pb.notice.clone().or_else(|| pb.damage_notice());
             match (pb.player.error(), notice) {
                 (Some(e), _) => {
-                    warning_pill(ui, tr!("player-error-pill"), theme::ERROR, false).tip(&e);
+                    warning_pill(ui, tr!("player-error-pill"), theme::ERROR, false)
+                        .tip(&crate::errors::stopped(&e));
                 }
                 (None, Some(n)) if n.free_decoder && state.bar.freeing_decoder => {
                     warning_pill(ui, tr!("decoder-pill-freeing"), theme::WARN, false)

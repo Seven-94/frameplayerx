@@ -61,7 +61,9 @@ pub use decode::{
 };
 pub use frame::{ColorInfo, PixelLayout, Q10cPicture, SharedPicture, VideoFrame};
 pub use info::{MediaInfo, StreamInfo, StreamKind};
-pub use player::{LastJump, Player, PlayerConfig, PlayerState, Restart, Stats, Timeline, Tracks};
+pub use player::{
+    LastJump, Player, PlayerConfig, PlayerState, Restart, Stats, Stopped, Timeline, Tracks,
+};
 pub use subtitle::Cue;
 pub use v4l2::free_steam_browser_decoder;
 #[cfg(target_arch = "x86_64")]
@@ -93,6 +95,19 @@ pub enum Error {
     /// even with nothing else open.
     #[error("too big for the hardware decoder: {0}")]
     HardwareTooBig(String),
+    /// The Frame lists no hardware decoder for the codec.
+    #[error("{0}")]
+    NoHardwareDecoder(String),
+    /// The hardware decoder's driver ran out of memory.
+    #[error("{0}")]
+    HardwareMemory(String),
+    /// The hardware decoder's driver had no session or buffer to spare.
+    #[error("{0}")]
+    HardwareTaken(String),
+    /// What the server said, asked for its transcoding stream from another
+    /// time.
+    #[error("{0}")]
+    Refused(String),
     #[error("audio output: {0}")]
     Audio(String),
     #[error("I/O: {0}")]
@@ -100,6 +115,10 @@ pub enum Error {
     #[error("interrupted")]
     Interrupted,
 }
+
+/// Linux's and Windows' C runtime's numbers for them, as FFmpeg passes them on.
+const ENOMEM: i32 = 12;
+const EBUSY: i32 = 16;
 
 impl Error {
     /// The file was read but can't play here: a codec or container this
@@ -111,13 +130,33 @@ impl Error {
             Error::NoStream(_)
             | Error::Unsupported(_)
             | Error::HardwareBusy(..)
-            | Error::HardwareTooBig(_) => true,
+            | Error::HardwareTooBig(_)
+            | Error::NoHardwareDecoder(_)
+            | Error::HardwareMemory(_)
+            | Error::HardwareTaken(_)
+            | Error::Refused(_) => true,
             Error::Ffmpeg { code, .. } => {
                 *code == ff::AVERROR_INVALIDDATA_
                     || *code == ff::AVERROR_DECODER_NOT_FOUND_
                     || *code == ff::AVERROR_DEMUXER_NOT_FOUND_
             }
             Error::Disc(_) | Error::Audio(_) | Error::Io(_) | Error::Interrupted => false,
+        }
+    }
+
+    /// Whether the hardware decoder had no memory, session or buffer left for
+    /// the video, which it may take once others let go of it.
+    pub fn out_of_room(&self) -> bool {
+        matches!(self, Error::HardwareBusy(..) | Error::HardwareTaken(_))
+            || self.out_of_memory()
+            || matches!(self, Error::Ffmpeg { code, .. } if *code == ff::averror(EBUSY))
+    }
+
+    pub(crate) fn out_of_memory(&self) -> bool {
+        match self {
+            Error::HardwareMemory(_) => true,
+            Error::Ffmpeg { code, .. } => *code == ff::averror(ENOMEM),
+            _ => false,
         }
     }
 
