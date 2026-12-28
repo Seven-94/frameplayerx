@@ -4,7 +4,7 @@ use super::quads::{QuadDraw, QuadTexture, QuadVertex};
 use super::reuse::{
     EyeFrames, QuadShows, REUSE_MOVE, REUSE_MOVE_CINEMA, Redraw, Shows, Still, moved, shown_params,
 };
-use super::{EyeTarget, EyeView, Renderer, SKY_BINDING, SLOTS, SUBTITLES_BINDING};
+use super::{EyeTarget, EyeView, Renderer, SHIFTS_BINDING, SKY_BINDING, SLOTS, SUBTITLES_BINDING};
 use crate::Result;
 use crate::focus::{AimFilter, MEASURE_EVERY, REMEASURE_RAD};
 use crate::foveation::Foveation;
@@ -23,14 +23,16 @@ pub(super) struct Planned {
     video: VideoParams,
     eyes: [EyeView; 2],
     vp: [Mat4; 2],
-    p: SceneParams,
+    pub(super) p: SceneParams,
     frame_desc: Option<params::FrameDesc>,
     /// The glow's eye passes, planar and for 10-bit frames read in place.
     glow_eyes: Option<[vk::Pipeline; 2]>,
     measure: Option<f32>,
     measure_glow: bool,
+    /// The frame to draw for the depth model.
+    pub(super) want_depth: Option<crate::depth3d::Want>,
     want_focus: bool,
-    tp10: bool,
+    pub(super) tp10: bool,
     sets: Vec<(vk::DescriptorSet, Option<usize>)>,
     quads: bool,
     now: std::time::Instant,
@@ -60,7 +62,20 @@ impl Renderer {
             }
             (None, None) => vec![(dummy, READ); 3],
         };
-        let slot = &mut self.slots[self.current];
+        let set = self.slots[self.current].scene_set;
+        self.write_scene_set(set, &views);
+        self.slots[self.current].scene_set_dirty = false;
+    }
+
+    /// Points `set`, one of this slot's, at a video's planes `views` and what
+    /// every eye pass reads.
+    pub(super) fn write_scene_set(
+        &self,
+        set: vk::DescriptorSet,
+        views: &[(vk::ImageView, vk::ImageLayout)],
+    ) {
+        let dummy = self.dummy.views[0];
+        let slot = &self.slots[self.current];
         let ubo = [vk::DescriptorBufferInfo::default()
             .buffer(slot.uniform.buffer)
             .range(vk::WHOLE_SIZE)];
@@ -79,24 +94,32 @@ impl Renderer {
         let sky = [vk::DescriptorImageInfo::default()
             .image_view(self.sky.as_ref().map_or(dummy, crate::sky::Sky::view))
             .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+        let shifts = [vk::DescriptorImageInfo::default()
+            .image_view(self.depth3d.view(self.current).unwrap_or(dummy))
+            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
         let mut writes = vec![
             vk::WriteDescriptorSet::default()
-                .dst_set(slot.scene_set)
+                .dst_set(set)
+                .dst_binding(SHIFTS_BINDING)
+                .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                .image_info(&shifts),
+            vk::WriteDescriptorSet::default()
+                .dst_set(set)
                 .dst_binding(SUBTITLES_BINDING)
                 .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
                 .image_info(&subtitles),
             vk::WriteDescriptorSet::default()
-                .dst_set(slot.scene_set)
+                .dst_set(set)
                 .dst_binding(SKY_BINDING)
                 .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
                 .image_info(&sky),
             vk::WriteDescriptorSet::default()
-                .dst_set(slot.scene_set)
+                .dst_set(set)
                 .dst_binding(0)
                 .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
                 .buffer_info(&ubo),
             vk::WriteDescriptorSet::default()
-                .dst_set(slot.scene_set)
+                .dst_set(set)
                 .dst_binding(1)
                 .descriptor_type(vk::DescriptorType::SAMPLER)
                 .image_info(&samplers),
@@ -104,7 +127,7 @@ impl Renderer {
         for (i, info) in images.iter().enumerate() {
             writes.push(
                 vk::WriteDescriptorSet::default()
-                    .dst_set(slot.scene_set)
+                    .dst_set(set)
                     .dst_binding(2 + i as u32)
                     .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
                     .image_info(info),
@@ -113,7 +136,6 @@ impl Renderer {
         // SAFETY: the set is not in use by any pending submission (the slot's
         // fence was waited on in begin_frame).
         unsafe { self.gpu.device.update_descriptor_sets(&writes, &[]) };
-        slot.scene_set_dirty = false;
     }
 
     /// Records both eye passes.
@@ -161,6 +183,7 @@ impl Renderer {
             cinema.room.fail();
             video.cinema = None;
         }
+        let in_depth = self.step_depth(&video);
         self.update_scene_set();
         let vp = eyes.map(|e| e.proj * e.view);
         let inv = vp.map(|m| m.inverse());
@@ -237,6 +260,14 @@ impl Renderer {
             (p.fill.z, p.fill.w) = (depth[0], depth[1]);
         }
         p.hdr = params::hdr_levels(&p, self.hdr_peak.peak_nits());
+        let want_depth = in_depth.then(|| {
+            let eye = |e: &EyeView| e.view.inverse().w_axis.truncate();
+            let between = (eye(&eyes[0]) + eye(&eyes[1])) * 0.5;
+            let screen = video.screen_pose.w_axis.truncate();
+            self.depth3d.apply(&mut p, between.distance(screen));
+            self.depth3d.due(now)
+        });
+        let want_depth = want_depth.flatten();
         // Screen glow, round a flat screen on an opaque background: not in a
         // cinema, nor over passthrough or a chroma key. Its measurements
         // also find the bars a flat video's crop takes.
@@ -346,13 +377,9 @@ impl Renderer {
                     .sky
                     .as_ref()
                     .map_or(self.dummy.views[0], crate::sky::Sky::view);
-                t.write(
-                    slot_idx,
-                    &p,
-                    pic,
-                    subtitles.unwrap_or(self.dummy.views[0]),
-                    sky,
-                );
+                let dummy = self.dummy.views[0];
+                let shifts = self.depth3d.view(slot_idx).unwrap_or(dummy);
+                t.write(slot_idx, &p, pic, [subtitles.unwrap_or(dummy), sky, shifts]);
             }),
             _ => None,
         }
@@ -452,6 +479,7 @@ impl Renderer {
             glow_eyes,
             measure,
             measure_glow,
+            want_depth,
             want_focus,
             tp10,
             sets,
@@ -475,6 +503,7 @@ impl Renderer {
         if plan.measure_glow {
             self.record_glow(self.current, plan.tp10, plan.now);
         }
+        self.record_depth(&plan);
         self.eye_frames.reused += 1;
     }
 
@@ -485,6 +514,7 @@ impl Renderer {
         };
         self.stamp(Mark::Eyes);
         let r = self.record_planned(targets, &plan);
+        self.record_depth(&plan);
         self.stamp(Mark::EyesDone);
         self.last_drawn = Some((plan.shows, plan.still));
         // Reusable here, but the runtime had none to show again.
@@ -827,7 +857,8 @@ pub(super) fn tp10_eyes(
     if !has_q10c || gpu.memory_fd.is_none() || !allowed {
         return None;
     }
-    match Tp10Eyes::new(gpu, color_format, sampler, SLOTS, shading_rate) {
+    // Past the slots' own, one each for a frame drawn for its depth.
+    match Tp10Eyes::new(gpu, color_format, sampler, 2 * SLOTS, shading_rate) {
         Ok(t) => {
             log::info!("10-bit HEVC read in place is sampled by the eye passes, not converted");
             Some(t)

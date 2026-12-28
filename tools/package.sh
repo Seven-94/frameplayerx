@@ -11,8 +11,9 @@
 #               release download URL for this version)
 #   --key       sign manifest.json with this fp-release key
 #
-# Needs: the aarch64 FFmpeg build (tools/build-ffmpeg.sh aarch64) and the
-# cross toolchain from tools/build-frame.sh.
+# Needs: the aarch64 FFmpeg build (tools/build-ffmpeg.sh aarch64), the depth
+# model (tools/build-depth.sh aarch64) and the cross toolchain from
+# tools/build-frame.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
@@ -32,6 +33,8 @@ done
 target=aarch64-unknown-linux-gnu
 ffmpeg="$root/third_party/ffmpeg/aarch64/lib"
 [ -f "$ffmpeg/libavcodec.so" ] || { echo "missing $ffmpeg; run tools/build-ffmpeg.sh aarch64" >&2; exit 1; }
+depth="$root/third_party/depth/aarch64"
+[ -f "$depth/libfpdepth.so" ] || { echo "missing $depth; run tools/build-depth.sh aarch64" >&2; exit 1; }
 
 # What's New: the version that first shipped each change.
 FP_WHATS_NEW="$(tools/whats-new.sh "$version")"
@@ -50,6 +53,8 @@ for l in avformat.so.61 avcodec.so.61 avfilter.so.10 avutil.so.59 swresample.so.
   ass.so.9 fribidi.so.0; do
   cp -L "$ffmpeg/lib$l" "$stage/lib/lib$l"
 done
+mkdir "$stage/depth"
+cp "$depth"/* "$stage/depth/"
 cp packaging/frameplayerx.sh packaging/README.txt LICENSE NOTICE "$stage/"
 cp packaging/licenses/* "$stage/licenses/"
 cp assets/steam/*.png "$stage/assets/steam/"
@@ -61,7 +66,7 @@ cargo metadata --format-version 1 --filter-platform "$target" | python3 tools/cr
 
 # Sanity: right architecture, glibc <= 2.28, libraries resolvable.
 file "$stage/frameplayerx" | grep -q "ARM aarch64" || { echo "not an aarch64 binary" >&2; exit 1; }
-max_glibc="$(objdump -T "$stage/frameplayerx" "$stage"/lib/*.so* 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+max_glibc="$(objdump -T "$stage/frameplayerx" "$stage"/lib/*.so* "$stage"/depth/*.so 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
 echo "highest glibc symbol version: $max_glibc"
 case "$max_glibc" in GLIBC_2.2[0-8]|GLIBC_2.1*|GLIBC_2.[0-9]) ;; *) echo "needs newer glibc than 2.28" >&2; exit 1 ;; esac
 # shellcheck disable=SC2016 # $ORIGIN is literal in an rpath

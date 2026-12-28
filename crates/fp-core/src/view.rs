@@ -81,6 +81,9 @@ pub struct ViewSettings {
     /// Shows both eyes the left one's picture (the right one's while they are
     /// swapped), so a 3D video plays in 2D.
     pub in_2d: bool,
+    /// Shows a flat 2D video in 3D, and how deep, 1 being gentle.
+    pub in_3d: bool,
+    pub in_3d_depth: f32,
     /// Comfort focus for stereo 180° and fisheye videos: softens close-up
     /// stereo depth when something in the scene is very near.
     pub comfort_focus: bool,
@@ -190,6 +193,8 @@ impl Default for ViewSettings {
             lens_centre: [[0.0; 2]; 2],
             swap_eyes: false,
             in_2d: false,
+            in_3d: false,
+            in_3d_depth: 1.0,
             comfort_focus: false,
             focus_own: Some(false),
             exposure: 0.0,

@@ -1072,6 +1072,18 @@ impl Player {
         }
     }
 
+    /// The frames after the current one that are decoded already, soonest
+    /// first.
+    pub fn upcoming(&self) -> Vec<Arc<VideoFrame>> {
+        let serial = self.shared.serial();
+        let frames = self.shared.frames();
+        frames
+            .iter()
+            .filter(|f| f.serial == serial)
+            .cloned()
+            .collect()
+    }
+
     /// The frame to display now. Call once per display frame: it advances the
     /// frame queue, starts the clock once the first frame after a seek is
     /// ready, pauses it while starved, and detects the end of the media.

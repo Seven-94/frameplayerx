@@ -30,6 +30,8 @@ using the app, see the [user guide](USER-GUIDE.md).
   how): zig and cargo-zigbuild for builds for the Frame, meson for dav1d and
   libass, and git-cliff for releases.
 - **For FFmpeg and libass**: ninja, nasm, pkg-config and a C++ compiler.
+- **For the depth model of Show in 3D**, which only the packages need: ninja and
+  cmake.
 
 On Ubuntu, `tools/local-xr.sh setup` installs what FFmpeg needs with apt,
 builds FFmpeg, and installs Monado to
@@ -70,11 +72,12 @@ Frame.
 
 **For Windows** it needs Visual Studio's C++ build tools, Python 3 and Git Bash,
 and for the setup program [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7.
-FFmpeg's DLLs are cross-compiled on Linux or in WSL, with MinGW-w64 (`apt
-install mingw-w64`) and the tools above:
+FFmpeg's DLLs, and the depth model for the packages, are cross-compiled on Linux
+or in WSL, with MinGW-w64 (`apt install mingw-w64`) and the tools above:
 
 ```bash
 tools/build-ffmpeg.sh x86_64-windows      # on Linux: into third_party/ffmpeg/x86_64-windows
+tools/build-depth.sh x86_64-windows       # likewise, into third_party/depth/x86_64-windows
 ```
 
 Then, in Git Bash:
@@ -169,6 +172,7 @@ cargo run -p frameplayerx
 | `packaging/` | What goes in the release zip besides the binary: the launcher, a README and the licences |
 | `site/` | The [website](#the-website) at frameplayerx.org.uk |
 | `tools/` | Build, package, preview and test scripts |
+| `tools/depth3d/` | What `tools/build-depth.sh` builds the depth model of Show in 3D from |
 | `tools/crash-relay/` | The Cloudflare Worker behind the [website](#the-website) and [crash reports](#crash-reports), and the website's build script |
 | `tools/frame-desktop-install/` | The Desktop Mode installer (see its [README](../tools/frame-desktop-install/README.md)) |
 
@@ -319,6 +323,7 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
 
 ```bash
 tools/build-frame.sh -p frameplayerx      # cross-compile for the Frame
+tools/build-depth.sh aarch64              # Show in 3D's depth model, into third_party/
 tools/package.sh                          # release zip and manifests in dist/
 frameplayerx-install --zip dist/frameplayerx-<version>-aarch64.zip
 ssh frame tail -f .local/share/frameplayerx/frameplayerx.log
@@ -336,6 +341,7 @@ Steam can't pass environment variables to an app, so the launcher reads
 | Variable | What it does |
 |---|---|
 | `FRAMEPLAYERX_DEBUG_INPUT=1` | Logs each controller's input when it changes |
+| `FRAMEPLAYERX_DEPTH_DIR` | The folder with Show in 3D's depth model and library, instead of `depth/` beside the binary, or the binary's own folder on Windows |
 | `FRAMEPLAYERX_HEADSET=1` | Makes a build for a PC act as the Frame's |
 | `FRAMEPLAYERX_V4L2=0` | Turns off the native V4L2 decoder |
 | `FRAMEPLAYERX_V4L2_DEVICE` | The V4L2 device to decode with, instead of the one found |

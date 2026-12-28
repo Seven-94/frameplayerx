@@ -69,6 +69,8 @@ pub enum LayerDraw {
 /// What to draw and do this frame.
 pub struct FrameOutput {
     pub frame: Option<Arc<VideoFrame>>,
+    /// The ones after it, while the depth of a 2D video is made.
+    pub upcoming: Vec<Arc<VideoFrame>>,
     pub video: VideoParams,
     pub quads: Vec<QuadDraw>,
     /// Drawn on top of the eyes' pictures, in order (see [`LayerDraw`]).
@@ -149,9 +151,14 @@ impl App {
             &input,
         );
         let (frame, video, passthrough) = self.video(renderer, &input, anchor);
+        let upcoming = match &self.playback {
+            Some(p) if frame.is_some() && renderer.makes_depth() => p.player.upcoming(),
+            _ => Vec::new(),
+        };
         let (quads, layers) = self.compose(&input, eye);
         FrameOutput {
             frame,
+            upcoming,
             video,
             quads,
             layers,

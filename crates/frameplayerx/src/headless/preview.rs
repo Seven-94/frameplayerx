@@ -223,6 +223,8 @@ impl Sim {
             log::warn!("set_video: {e}");
             let _ = self.renderer.set_video(None);
         }
+        self.renderer
+            .set_upcoming(std::mem::take(&mut out.upcoming));
         let proj = projection(self.camera_fov(), 0.05, 200.0);
         let ipd = if self.centered_eye { 0.0 } else { IPD };
         let right = self.head * Vec3::X * (ipd / 2.0);

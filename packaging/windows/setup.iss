@@ -53,6 +53,7 @@ Name: "zhTW"; MessagesFile: "ChineseTraditional.isl"
 [InstallDelete]
 ; The version before may have had others.
 Type: files; Name: "{app}\*.dll"
+Type: files; Name: "{app}\zipdepth_*"
 Type: filesandordirs; Name: "{app}\licenses"
 
 [Files]
@@ -67,6 +68,7 @@ Filename: "{app}\frameplayerx.exe"; Description: "{cm:LaunchProgram,FramePlayerX
 [UninstallDelete]
 ; What in-app updates brought and kept.
 Type: files; Name: "{app}\*.dll"
+Type: files; Name: "{app}\zipdepth_*"
 Type: filesandordirs; Name: "{app}\licenses"
 Type: filesandordirs; Name: "{app}.old"
 Type: filesandordirs; Name: "{app}.new"

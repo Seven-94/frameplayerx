@@ -36,6 +36,8 @@ Files
   icon.png            its icon, for the app menu
   lib/                FFmpeg 7.1.1 + dav1d 1.5.3, libass 0.17.5 + FriBidi 1.0.18
                       (LGPL / BSD / ISC), see licenses/
+  depth/              what shows 2D videos in 3D: ZipDepth (MIT), run by
+                      ncnn (BSD)
   VERSION             installed version
   LICENSE, NOTICE     FramePlayerX itself: Apache License 2.0
 

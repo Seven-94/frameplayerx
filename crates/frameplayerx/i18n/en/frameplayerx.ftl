@@ -621,6 +621,11 @@ adjust-vertical-align = Vertical align
 adjust-rotation-align = Rotation align
 adjust-in-2d = Show in 2D
 adjust-in-2d-desc = Both eyes see the same picture.
+adjust-in-3d = Show in 3D
+adjust-in-3d-desc = Adds depth to a 2D video as it plays. This device runs hotter and uses more battery.
+adjust-in-3d-desc-pc = Adds depth to a 2D video as it plays.
+# A warning under the switch, for a video of more than 30 fps or 4K.
+adjust-in-3d-heavy = This video is demanding already. In 3D it may stutter, or go back to 2D while this device is too hot.
 adjust-swap-eyes = Swap eyes
 adjust-swap-eyes-desc = For left/right swapped files.
 adjust-interlaced = Interlaced

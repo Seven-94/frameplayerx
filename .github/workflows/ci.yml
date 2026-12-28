@@ -172,6 +172,47 @@ jobs:
           path: third_party/ffmpeg
           key: ffmpeg-${{ hashFiles('tools/build-ffmpeg.sh', 'tools/ffmpeg-vulkan.patch', 'tools/requirements.txt') }}
 
+  # The depth model of Show in 3D and the libraries that run it, for every
+  # package.
+  depth:
+    if: needs.version.outputs.checks == 'true'
+    needs: [version]
+    runs-on: ubuntu-24.04
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v7
+      # As for the FFmpeg build below.
+      - name: What it is built from
+        id: key
+        run: echo "key=depth-${{ hashFiles('tools/build-depth.sh', 'tools/depth3d/**', 'tools/requirements.txt') }}" >> "$GITHUB_OUTPUT"
+      - name: Look for the depth model
+        id: cached
+        uses: actions/cache/restore@v6
+        with:
+          path: third_party/depth
+          key: ${{ steps.key.outputs.key }}
+          enableCrossOsArchive: true
+          lookup-only: true
+      - name: Install its build tools
+        if: steps.cached.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+      - name: Build it
+        if: steps.cached.outputs.cache-hit != 'true'
+        run: tools/build-depth.sh
+      - name: Save it
+        if: steps.cached.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: third_party/depth
+          key: ${{ steps.key.outputs.key }}
+          enableCrossOsArchive: true
+
   # The PC version's for Windows, in a cache of its own: Windows can't unpack
   # the links among the others.
   ffmpeg-windows:
@@ -294,7 +335,7 @@ jobs:
 
   package:
     if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg]
+    needs: [version, ffmpeg, depth]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -308,6 +349,13 @@ jobs:
         with:
           cache: package
           tools: 'true'
+      - name: The depth model
+        uses: actions/cache/restore@v6
+        with:
+          path: third_party/depth
+          key: ${{ needs.depth.outputs.key }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - name: Package for the Steam Frame (aarch64, glibc 2.28)
         env:
           FP_OPENSUBTITLES_API_KEY: ${{ secrets.FP_OPENSUBTITLES_API_KEY || vars.FP_OPENSUBTITLES_API_KEY }}
@@ -319,7 +367,7 @@ jobs:
 
   package-linux:
     if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg]
+    needs: [version, ffmpeg, depth]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -336,6 +384,13 @@ jobs:
           cache: package
           save: 'false'
           tools: 'true'
+      - name: The depth model
+        uses: actions/cache/restore@v6
+        with:
+          path: third_party/depth
+          key: ${{ needs.depth.outputs.key }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - name: Package for Linux PCs (x86_64, glibc 2.28)
         env:
           FP_OPENSUBTITLES_API_KEY: ${{ secrets.FP_OPENSUBTITLES_API_KEY || vars.FP_OPENSUBTITLES_API_KEY }}
@@ -351,7 +406,7 @@ jobs:
   # downloaded crates, as every target folder would push other caches out.
   windows:
     if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg-windows]
+    needs: [version, ffmpeg-windows, depth]
     strategy:
       matrix:
         job: [lint, test, package]
@@ -388,6 +443,14 @@ jobs:
           key: ${{ needs.ffmpeg-windows.outputs.key }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
+      - name: The depth model
+        if: matrix.job == 'package'
+        uses: actions/cache/restore@v6
+        with:
+          path: third_party/depth
+          key: ${{ needs.depth.outputs.key }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - name: Clippy
         if: matrix.job == 'lint'
         run: cargo clippy --workspace --exclude frame-probe --all-targets -- -D warnings
@@ -419,7 +482,7 @@ jobs:
   # touched nothing to check.
   check:
     if: always()
-    needs: [version, ffmpeg, ffmpeg-windows, lint, test, preview, package, package-linux, windows]
+    needs: [version, ffmpeg, ffmpeg-windows, depth, lint, test, preview, package, package-linux, windows]
     runs-on: ubuntu-24.04
     steps:
       - name: Every check passed
@@ -431,6 +494,7 @@ jobs:
             ${{ needs.test.result }} ${{ needs.preview.result }}
             ${{ needs.package.result }} ${{ needs.ffmpeg-windows.result }}
             ${{ needs.windows.result }} ${{ needs.package-linux.result }}
+            ${{ needs.depth.result }}
         run: |
           if [ "$VERSION" != success ]; then
             echo "::error::the version job ended $VERSION"

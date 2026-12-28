@@ -20,6 +20,9 @@ Files
   frameplayerx.exe    the player
   *.dll               FFmpeg 7.1.1 + dav1d 1.5.3, libass 0.17.5 + FriBidi
                       1.0.18 (LGPL / BSD / ISC), see licenses\
+  fpdepth.dll, zipdepth_*
+                      what shows 2D videos in 3D: ncnn (BSD), and the model
+                      it runs, ZipDepth (MIT)
   VERSION             installed version
   LICENSE, NOTICE     FramePlayerX itself: Apache License 2.0
 
