@@ -355,7 +355,7 @@ fn process_one(
                 written = true;
             }
             Err(e @ (Error::Cancelled | Error::Unreachable(_))) => return Err(e),
-            Err(e) => thumb_error = Some(format!("thumbnail: {e}")),
+            Err(e) => thumb_error = Some(e.said()),
         }
     }
 
@@ -663,7 +663,7 @@ fn report(
             });
         }
         Err(e) => {
-            let error = e.to_string();
+            let error = e.said();
             if !library.store_probe_error(rec, &error)? {
                 return Ok(());
             }
@@ -1296,7 +1296,10 @@ mod tests {
 
         // The failure is recorded and not retried...
         let x = lib.get(broken).unwrap().unwrap();
-        assert!(x.probe_error.unwrap().contains("cannot open"));
+        assert_eq!(
+            x.probe_error.unwrap(),
+            format!("cannot open {}", x.location)
+        );
         assert_eq!(lib.pending_metadata_count(true).unwrap(), 0);
         let (stats, _) = run(&lib, &prober, &o);
         assert_eq!(stats, WorkerStats::default());
@@ -1573,12 +1576,12 @@ mod tests {
         assert!(events.iter().any(|e| matches!(
             e,
             WorkerEvent::Processed { thumbnail: false, warning: Some(w), .. }
-                if w.contains("thumbnail")
+                if w == "decoder error"
         )));
         let r = lib.get(id).unwrap().unwrap();
         assert_eq!(r.duration, Some(10.0));
         assert!(r.thumbnail.is_none());
-        assert!(r.probe_error.is_some());
+        assert_eq!(r.probe_error.as_deref(), Some("decoder error"));
         assert_eq!(lib.pending_metadata_count(true).unwrap(), 0);
     }
 
