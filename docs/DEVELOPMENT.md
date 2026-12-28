@@ -1063,9 +1063,15 @@ stable tag.
   PC, and the Desktop Mode installer, which is the Linux PC's as well, with its
   launchers.
   Its page starts with which file is for what (`tools/release-files.sh`).
-- **`frameplayerx-install` is rebuilt only when it changed**, else taken from
-  CI's cache. The Mac's is built on Linux (`tools/build-mac-installer.sh`), as
-  GitHub has few Macs, so nothing tests it on one.
+- **FFmpeg and the depth model are built once**, by the `libraries` workflow,
+  when their scripts, zig or meson change. They are kept in the `libraries`
+  release, a pre-release that no installer or update check offers, under a name
+  that ends in a fingerprint of what they were built from. A pull request that
+  changes them adds its build there; one from a fork builds them for itself on
+  each run. Any file deleted there is built again when it is next needed.
+- **The Mac's `frameplayerx-install` is built on Linux**
+  (`tools/build-mac-installer.sh`), as GitHub has few Macs, so nothing tests it
+  on one.
 
 ### Setting up once
 

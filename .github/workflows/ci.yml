@@ -138,126 +138,57 @@ jobs:
             echo "draft=$draft"
           } >> "$GITHUB_OUTPUT"
 
-  # The checks run side by side once the FFmpeg builds are in the cache;
-  # each job sets up only what it uses (.github/actions/setup).
-  ffmpeg:
+  # FFmpeg and the depth model: those of the `libraries` release, or built now
+  # if what they're built from changed.
+  libraries:
     if: needs.version.outputs.checks == 'true'
     needs: [version]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      # A new zig or meson builds it again.
-      - name: Look for FFmpeg builds
-        id: cached
-        uses: actions/cache/restore@v6
-        with:
-          path: third_party/ffmpeg
-          key: ffmpeg-${{ hashFiles('tools/build-ffmpeg.sh', 'tools/ffmpeg-vulkan.patch', 'tools/requirements.txt') }}
-          lookup-only: true
-      - name: Install FFmpeg's build tools
-        if: steps.cached.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build nasm pkg-config
-          python3 -m venv "$RUNNER_TEMP/tools"
-          "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
-          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
-      - name: Build FFmpeg (x86_64 for tests and Linux PCs, aarch64 for the Frame)
-        if: steps.cached.outputs.cache-hit != 'true'
-        run: tools/build-ffmpeg.sh x86_64 aarch64
-      - name: Save FFmpeg builds
-        if: steps.cached.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: third_party/ffmpeg
-          key: ffmpeg-${{ hashFiles('tools/build-ffmpeg.sh', 'tools/ffmpeg-vulkan.patch', 'tools/requirements.txt') }}
+    uses: ./.github/workflows/libraries.yml
 
-  # The depth model of Show in 3D and the libraries that run it, for every
-  # package.
-  depth:
-    if: needs.version.outputs.checks == 'true'
-    needs: [version]
+  # Puts what this run built into that release, for every run after it. The
+  # pull requests of forks and Dependabot can't write there, and build for
+  # themselves.
+  keep-libraries:
+    if: >-
+      needs.libraries.outputs.built == 'true'
+      && (github.event_name != 'pull_request'
+      || (github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'))
+    needs: [libraries]
     runs-on: ubuntu-24.04
-    outputs:
-      key: ${{ steps.key.outputs.key }}
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v7
-      # As for the FFmpeg build below.
-      - name: What it is built from
-        id: key
-        run: echo "key=depth-${{ hashFiles('tools/build-depth.sh', 'tools/depth3d/**', 'tools/requirements.txt') }}" >> "$GITHUB_OUTPUT"
-      - name: Look for the depth model
-        id: cached
-        uses: actions/cache/restore@v6
+      - uses: actions/download-artifact@v8
         with:
-          path: third_party/depth
-          key: ${{ steps.key.outputs.key }}
-          enableCrossOsArchive: true
-          lookup-only: true
-      - name: Install its build tools
-        if: steps.cached.outputs.cache-hit != 'true'
+          pattern: library-*
+          path: libraries
+          merge-multiple: true
+      - name: Add them to the libraries release
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build cmake
-          python3 -m venv "$RUNNER_TEMP/tools"
-          "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
-          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
-      - name: Build it
-        if: steps.cached.outputs.cache-hit != 'true'
-        run: tools/build-depth.sh
-      - name: Save it
-        if: steps.cached.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: third_party/depth
-          key: ${{ steps.key.outputs.key }}
-          enableCrossOsArchive: true
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          # A pre-release whose tag is no version: update checks, installers
+          # and git-cliff pass over it.
+          if ! gh release view libraries > /dev/null 2>&1; then
+            gh release create libraries --prerelease --latest=false --title "Libraries for building FramePlayerX" \
+              --notes "To install FramePlayerX, get the [latest release]($repo/releases/latest) instead. These are the FFmpeg and depth model builds that go into it, kept here so they aren't built again each time. [How they are built]($repo/tree/main/tools) · [Licences]($repo/tree/main/packaging/licenses)"
+          fi
+          # One whose upload broke off is there too, but not as uploaded.
+          kept=$(gh release view libraries --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
+          for f in libraries/*; do
+            if ! grep -qxF "${f##*/}" <<< "$kept"; then
+              gh release upload libraries "$f" --clobber
+            fi
+          done
 
-  # The PC version's for Windows, in a cache of its own: Windows can't unpack
-  # the links among the others.
-  ffmpeg-windows:
-    if: needs.version.outputs.checks == 'true'
-    needs: [version]
-    runs-on: ubuntu-24.04
-    outputs:
-      key: ${{ steps.key.outputs.key }}
-    steps:
-      - uses: actions/checkout@v7
-      # Windows checks files out with other line endings, so it can't work
-      # the key out itself.
-      - name: What it is built from
-        id: key
-        run: echo "key=ffmpeg-windows-${{ hashFiles('tools/build-ffmpeg.sh', 'tools/ffmpeg-vulkan.patch', 'tools/requirements.txt') }}" >> "$GITHUB_OUTPUT"
-      - name: Look for the FFmpeg build
-        id: cached
-        uses: actions/cache/restore@v6
-        with:
-          path: third_party/ffmpeg/x86_64-windows
-          key: ${{ steps.key.outputs.key }}
-          enableCrossOsArchive: true
-          lookup-only: true
-      - name: Install FFmpeg's build tools
-        if: steps.cached.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build nasm pkg-config mingw-w64
-          python3 -m venv "$RUNNER_TEMP/tools"
-          "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
-          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
-      - name: Build FFmpeg for Windows
-        if: steps.cached.outputs.cache-hit != 'true'
-        run: tools/build-ffmpeg.sh x86_64-windows
-      - name: Save the FFmpeg build
-        if: steps.cached.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: third_party/ffmpeg/x86_64-windows
-          key: ${{ steps.key.outputs.key }}
-          enableCrossOsArchive: true
-
+  # The checks run side by side; each job sets up only what it uses
+  # (.github/actions/setup).
   lint:
     if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg]
+    needs: [version, libraries]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -290,7 +221,7 @@ jobs:
 
   test:
     if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg]
+    needs: [version, libraries]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -312,7 +243,7 @@ jobs:
   # the whole app run once on the way: a panic or a broken screen fails it.
   preview:
     if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg]
+    needs: [version, libraries]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -335,7 +266,7 @@ jobs:
 
   package:
     if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg, depth]
+    needs: [version, libraries]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -349,13 +280,9 @@ jobs:
         with:
           cache: package
           tools: 'true'
-      - name: The depth model
-        uses: actions/cache/restore@v6
+      - uses: ./.github/actions/library
         with:
-          path: third_party/depth
-          key: ${{ needs.depth.outputs.key }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
+          name: depth
       - name: Package for the Steam Frame (aarch64, glibc 2.28)
         env:
           FP_OPENSUBTITLES_API_KEY: ${{ secrets.FP_OPENSUBTITLES_API_KEY || vars.FP_OPENSUBTITLES_API_KEY }}
@@ -367,7 +294,7 @@ jobs:
 
   package-linux:
     if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg, depth]
+    needs: [version, libraries]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -384,13 +311,9 @@ jobs:
           cache: package
           save: 'false'
           tools: 'true'
-      - name: The depth model
-        uses: actions/cache/restore@v6
+      - uses: ./.github/actions/library
         with:
-          path: third_party/depth
-          key: ${{ needs.depth.outputs.key }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
+          name: depth
       - name: Package for Linux PCs (x86_64, glibc 2.28)
         env:
           FP_OPENSUBTITLES_API_KEY: ${{ secrets.FP_OPENSUBTITLES_API_KEY || vars.FP_OPENSUBTITLES_API_KEY }}
@@ -406,7 +329,7 @@ jobs:
   # downloaded crates, as every target folder would push other caches out.
   windows:
     if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg-windows, depth]
+    needs: [version, libraries]
     strategy:
       matrix:
         job: [lint, test, package]
@@ -436,21 +359,13 @@ jobs:
           path: target/
           key: windows-libraries-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: windows-libraries-${{ hashFiles('rust-toolchain.toml') }}-
-      - name: FFmpeg build
-        uses: actions/cache/restore@v6
+      - uses: ./.github/actions/library
         with:
-          path: third_party/ffmpeg/x86_64-windows
-          key: ${{ needs.ffmpeg-windows.outputs.key }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
-      - name: The depth model
+          name: ffmpeg-windows
+      - uses: ./.github/actions/library
         if: matrix.job == 'package'
-        uses: actions/cache/restore@v6
         with:
-          path: third_party/depth
-          key: ${{ needs.depth.outputs.key }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
+          name: depth
       - name: Clippy
         if: matrix.job == 'lint'
         run: cargo clippy --workspace --exclude frame-probe --all-targets -- -D warnings
@@ -482,7 +397,7 @@ jobs:
   # touched nothing to check.
   check:
     if: always()
-    needs: [version, ffmpeg, ffmpeg-windows, depth, lint, test, preview, package, package-linux, windows]
+    needs: [version, libraries, lint, test, preview, package, package-linux, windows]
     runs-on: ubuntu-24.04
     steps:
       - name: Every check passed
@@ -490,11 +405,10 @@ jobs:
           VERSION: ${{ needs.version.result }}
           CHECKS: ${{ needs.version.outputs.checks }}
           RESULTS: >-
-            ${{ needs.ffmpeg.result }} ${{ needs.lint.result }}
+            ${{ needs.libraries.result }} ${{ needs.lint.result }}
             ${{ needs.test.result }} ${{ needs.preview.result }}
-            ${{ needs.package.result }} ${{ needs.ffmpeg-windows.result }}
-            ${{ needs.windows.result }} ${{ needs.package-linux.result }}
-            ${{ needs.depth.result }}
+            ${{ needs.package.result }} ${{ needs.package-linux.result }}
+            ${{ needs.windows.result }}
         run: |
           if [ "$VERSION" != success ]; then
             echo "::error::the version job ended $VERSION"
@@ -511,39 +425,15 @@ jobs:
             fi
           done
 
-  # The PC-side installers come from the cache, as the FFmpeg builds do,
-  # until something they're built from changes; then the installer job builds
-  # them. Of pull requests only beta's into main builds them, as it stays open
-  # a while before a release: a cache saved by a pull request serves only that
-  # pull request, and the workspace tests cover the installer on Linux. The
-  # cache is full, so GitHub drops whatever was used least recently: restoring
-  # them, not only looking, keeps them in. A run that finds them gone builds
-  # them again.
-  installer-cache:
-    if: needs.version.outputs.checks == 'true'
-    needs: [version]
-    runs-on: ubuntu-24.04
-    outputs:
-      key: ${{ steps.key.outputs.key }}
-      hit: ${{ steps.cached.outputs.cache-hit }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: What the installers are built from
-        id: key
-        run: echo "key=installers-${{ hashFiles('crates/frameplayerx-install/**', 'crates/fp-updater/**', 'Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'tools/build-mac-installer.sh', 'tools/requirements.txt', '.github/workflows/ci.yml') }}" >> "$GITHUB_OUTPUT"
-      - name: Look for the installers
-        id: cached
-        uses: actions/cache/restore@v6
-        with:
-          path: installers
-          key: ${{ steps.key.outputs.key }}
-
+  # The PC-side installers, built beside the checks, which take longer. Of pull
+  # requests only beta's into main builds them, to show before a release what
+  # would stop them; the workspace tests cover the installer in the others.
   installer:
     if: >-
-      needs.installer-cache.outputs.hit != 'true'
+      needs.version.outputs.checks == 'true'
       && (github.event_name != 'pull_request'
       || (github.head_ref == 'beta' && github.base_ref == 'main'))
-    needs: [installer-cache]
+    needs: [version]
     strategy:
       matrix:
         include:
@@ -563,15 +453,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install Rust
         run: rustup toolchain install
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: cargo-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml') }}-
       - name: Test and build
         if: ${{ !matrix.target }}
         shell: bash
@@ -594,32 +475,13 @@ jobs:
           name: ${{ matrix.name }}
           path: out/
 
-  installer-save:
-    needs: [installer-cache, installer]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: frameplayerx-install-*
-          path: installers
-          merge-multiple: true
-      - uses: actions/cache/save@v6
-        with:
-          path: installers
-          key: ${{ needs.installer-cache.outputs.key }}
-
-  # The installers come from the cache whether or not this run built them.
-  # Without all of them there it is skipped: re-running the job that didn't
-  # finish runs it too.
   release:
     if: >-
       !cancelled()
       && needs.version.outputs.is_release == 'true'
       && needs.check.result == 'success'
-      && needs.installer-cache.result == 'success'
-      && (needs.installer-cache.outputs.hit == 'true'
-      || needs.installer-save.result == 'success')
-    needs: [version, check, installer-cache, installer, installer-save]
+      && needs.installer.result == 'success'
+    needs: [version, check, installer]
     runs-on: ubuntu-24.04
     # One at a time, so two runs can't publish the same version.
     concurrency: release
@@ -646,11 +508,11 @@ jobs:
         with:
           name: frameplayerx-linux
           path: dist
-      - uses: actions/cache/restore@v6
+      - uses: actions/download-artifact@v8
         with:
+          pattern: frameplayerx-install-*
           path: installers
-          key: ${{ needs.installer-cache.outputs.key }}
-          fail-on-cache-miss: true
+          merge-multiple: true
       - uses: actions/checkout@v7
         with:
           path: src

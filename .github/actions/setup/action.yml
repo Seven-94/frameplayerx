@@ -1,8 +1,7 @@
 name: Set up a build
 description: >-
-  Rust from rust-toolchain.toml, a cargo cache, the FFmpeg builds the ffmpeg
-  job left in the cache, and the Ubuntu packages and build tools a job asks
-  for.
+  Rust from rust-toolchain.toml, a cargo cache, FFmpeg, and the Ubuntu packages
+  and build tools a job asks for.
 
 inputs:
   cache:
@@ -65,9 +64,6 @@ runs:
         python3 -m venv "$RUNNER_TEMP/tools"
         "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
         echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
-    - name: FFmpeg builds
-      uses: actions/cache/restore@v6
+    - uses: ./.github/actions/library
       with:
-        path: third_party/ffmpeg
-        key: ffmpeg-${{ hashFiles('tools/build-ffmpeg.sh', 'tools/ffmpeg-vulkan.patch', 'tools/requirements.txt') }}
-        fail-on-cache-miss: true
+        name: ffmpeg-linux

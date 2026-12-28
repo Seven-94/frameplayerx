@@ -1,0 +1,22 @@
+name: Take a library
+description: >-
+  Unpacks into third_party/ a library that libraries.yml left among this run's
+  artifacts.
+
+inputs:
+  name:
+    description: ffmpeg-linux, ffmpeg-windows or depth.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: library-${{ inputs.name }}
+        path: third_party/artifact
+    - name: Unpack it
+      shell: bash
+      run: |
+        tar -xzf third_party/artifact/*.tar.gz
+        rm -r third_party/artifact
