@@ -138,11 +138,10 @@ jobs:
             echo "draft=$draft"
           } >> "$GITHUB_OUTPUT"
 
-  # FFmpeg and the depth model: those of the `libraries` release, or built now
-  # if what they're built from changed.
+  # FFmpeg, the depth model and cargo-xwin: those of the `libraries` release, or
+  # built now if what they're built from changed. It doesn't wait for version,
+  # so it also looks for them when there turns out to be nothing to build.
   libraries:
-    if: needs.version.outputs.checks == 'true'
-    needs: [version]
     uses: ./.github/workflows/libraries.yml
 
   # Puts what this run built into that release, for every run after it. The
@@ -186,7 +185,7 @@ jobs:
 
   # The checks run side by side; each job sets up only what it uses
   # (.github/actions/setup).
-  lint:
+  lint-linux:
     if: needs.version.outputs.checks == 'true'
     needs: [version, libraries]
     runs-on: ubuntu-24.04
@@ -218,7 +217,20 @@ jobs:
         working-directory: tools/frame-desktop-install
         run: python3 -m unittest
 
-  test:
+  # The downloaded crates are all it keeps, as every target folder takes room
+  # from other caches.
+  lint-windows:
+    if: needs.version.outputs.checks == 'true'
+    needs: [version, libraries]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-windows
+      - name: Clippy
+        shell: bash
+        run: cargo clippy --workspace --exclude frame-probe --all-targets -- -D warnings
+
+  test-linux:
     if: needs.version.outputs.checks == 'true'
     needs: [version, libraries]
     runs-on: ubuntu-24.04
@@ -232,9 +244,32 @@ jobs:
         env:
           LD_LIBRARY_PATH: ${{ github.workspace }}/third_party/ffmpeg/x86_64/lib
           VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
-          # Tests the app as the Frame's; the windows job tests a PC's.
+          # Tests the app as the Frame's; test-windows tests a PC's.
           FRAMEPLAYERX_HEADSET: 1
         run: cargo test --workspace
+      - name: Leave our own crates out of the cache
+        run: tools/clean-own-crates.sh
+
+  # The runners have no GPU, so the drawing tests pass over themselves here.
+  test-windows:
+    if: needs.version.outputs.checks == 'true'
+    needs: [version, libraries]
+    runs-on: windows-latest
+    env:
+      # Enough for a backtrace's files and lines; the tests build faster.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-windows
+        with:
+          libraries: 'true'
+      - name: Tests
+        run: |
+          export PATH="$PWD/third_party/ffmpeg/x86_64-windows/lib:$PATH"
+          cargo test --workspace --exclude frame-probe --exclude frameplayerx-install
       - name: Leave our own crates out of the cache
         run: tools/clean-own-crates.sh
 
@@ -263,7 +298,7 @@ jobs:
           name: ui-preview
           path: ui-preview/
 
-  package:
+  package-headset:
     if: needs.version.outputs.checks == 'true'
     needs: [version, libraries]
     runs-on: ubuntu-24.04
@@ -363,7 +398,7 @@ jobs:
 
   # Starts what Linux built, and makes its setup program, which only Windows
   # can.
-  windows-setup:
+  setup-program:
     if: needs.version.outputs.checks == 'true'
     needs: [version, package-windows]
     runs-on: windows-latest
@@ -381,64 +416,23 @@ jobs:
           name: frameplayerx-windows-setup
           path: dist/
 
-  # The PC version's lint and tests on Windows itself, side by side. The
-  # runners have no GPU, so the drawing tests pass over themselves here. The
-  # tests keep their built libraries; lint, the quicker, only its downloaded
-  # crates, as every target folder takes room from other caches.
-  windows:
-    if: needs.version.outputs.checks == 'true'
-    needs: [version, libraries]
-    name: windows (${{ matrix.job }})
-    strategy:
-      matrix:
-        job: [lint, test]
-    runs-on: windows-latest
-    env:
-      # Enough for a backtrace's files and lines; the tests build faster.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install Rust
-        run: rustup toolchain install
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-          key: cargo-windows-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-windows-
-      - name: Built libraries
-        if: matrix.job == 'test'
-        uses: actions/cache@v6
-        with:
-          path: target/
-          key: windows-test-libraries-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: windows-test-libraries-${{ hashFiles('rust-toolchain.toml') }}-
-      - uses: ./.github/actions/library
-        with:
-          name: ffmpeg-windows
-      - name: Clippy
-        if: matrix.job == 'lint'
-        run: cargo clippy --workspace --exclude frame-probe --all-targets -- -D warnings
-      - name: Tests
-        if: matrix.job == 'test'
-        run: |
-          export PATH="$PWD/third_party/ffmpeg/x86_64-windows/lib:$PATH"
-          cargo test --workspace --exclude frame-probe --exclude frameplayerx-install
-      - name: Leave our own crates out of the cache
-        if: matrix.job == 'test'
-        run: tools/clean-own-crates.sh
-
   # One result for the checks above, under the name branch protection asks
   # for: it fails when any of them didn't pass, and passes when a change
   # touched nothing to check.
   check:
     if: always()
-    needs: [version, libraries, lint, test, preview, package, package-linux, package-windows, windows-setup, windows]
+    needs:
+      - version
+      - libraries
+      - lint-linux
+      - lint-windows
+      - test-linux
+      - test-windows
+      - preview
+      - package-headset
+      - package-linux
+      - package-windows
+      - setup-program
     runs-on: ubuntu-24.04
     steps:
       - name: Every check passed
@@ -446,11 +440,12 @@ jobs:
           VERSION: ${{ needs.version.result }}
           CHECKS: ${{ needs.version.outputs.checks }}
           RESULTS: >-
-            ${{ needs.libraries.result }} ${{ needs.lint.result }}
-            ${{ needs.test.result }} ${{ needs.preview.result }}
-            ${{ needs.package.result }} ${{ needs.package-linux.result }}
-            ${{ needs.package-windows.result }}
-            ${{ needs.windows-setup.result }} ${{ needs.windows.result }}
+            ${{ needs.libraries.result }}
+            ${{ needs.lint-linux.result }} ${{ needs.lint-windows.result }}
+            ${{ needs.test-linux.result }} ${{ needs.test-windows.result }}
+            ${{ needs.preview.result }} ${{ needs.package-headset.result }}
+            ${{ needs.package-linux.result }} ${{ needs.package-windows.result }}
+            ${{ needs.setup-program.result }}
         run: |
           if [ "$VERSION" != success ]; then
             echo "::error::the version job ended $VERSION"

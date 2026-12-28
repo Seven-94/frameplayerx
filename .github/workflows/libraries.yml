@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       missing: ${{ steps.find.outputs.missing }}
+      files: ${{ steps.find.outputs.files }}
     steps:
       - uses: actions/checkout@v7
       - name: Look for them in the release
@@ -38,7 +39,7 @@ jobs:
           ffmpeg=$(fingerprint 'ziglang|meson' tools/build-ffmpeg.sh tools/ffmpeg-vulkan.patch)
           depth=$(fingerprint ziglang tools/build-depth.sh tools/depth3d)
           xwin=$(fingerprint cargo-xwin tools/build-cargo-xwin.sh)
-          missing='[]'
+          missing='[]' files='{}'
           for file in "ffmpeg-linux-$ffmpeg.tar.gz" "ffmpeg-windows-$ffmpeg.tar.gz" \
             "depth-$depth.tar.gz" "cargo-xwin-$xwin.tar.gz"; do
             name=${file%-*}
@@ -47,10 +48,12 @@ jobs:
             else
               echo "$file has to be built"
               rm -rf "found/$name"
-              missing=$(jq -c --arg name "$name" --arg file "$file" '. + [{$name, $file}]' <<< "$missing")
+              missing=$(jq -c --arg name "$name" '. + [$name]' <<< "$missing")
+              files=$(jq -c --arg name "$name" --arg file "$file" '. + {($name): $file}' <<< "$files")
             fi
           done
           echo "missing=$missing" >> "$GITHUB_OUTPUT"
+          echo "files=$files" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: library-ffmpeg-linux
@@ -79,7 +82,6 @@ jobs:
   build:
     if: needs.find.outputs.missing != '[]'
     needs: [find]
-    name: build ${{ matrix.library.name }}
     strategy:
       fail-fast: false
       matrix:
@@ -89,8 +91,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build
         env:
-          NAME: ${{ matrix.library.name }}
-          FILE: ${{ matrix.library.file }}
+          NAME: ${{ matrix.library }}
+          FILE: ${{ fromJSON(needs.find.outputs.files)[matrix.library] }}
         run: |
           case "$NAME" in
             # x86_64 is for the tests and Linux PCs, aarch64 for the Frame.
@@ -122,7 +124,7 @@ jobs:
           tar -czf "$FILE" "$folder"
       - uses: actions/upload-artifact@v7
         with:
-          name: library-${{ matrix.library.name }}
-          path: ${{ matrix.library.file }}
+          name: library-${{ matrix.library }}
+          path: ${{ fromJSON(needs.find.outputs.files)[matrix.library] }}
           if-no-files-found: error
           compression-level: 0

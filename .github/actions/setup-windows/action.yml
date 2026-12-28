@@ -1,0 +1,34 @@
+name: Set up a build on Windows
+description: >-
+  Rust from rust-toolchain.toml, the downloaded crates, and FFmpeg.
+
+inputs:
+  libraries:
+    description: Keep the built libraries (target/) between runs as well.
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust
+      shell: bash
+      run: rustup toolchain install
+    - name: Downloaded crates
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+        key: cargo-windows-${{ hashFiles('Cargo.lock') }}
+        restore-keys: cargo-windows-
+    - name: Built libraries
+      if: inputs.libraries == 'true'
+      uses: actions/cache@v6
+      with:
+        path: target/
+        key: windows-test-libraries-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+        restore-keys: windows-test-libraries-${{ hashFiles('rust-toolchain.toml') }}-
+    - uses: ./.github/actions/library
+      with:
+        name: ffmpeg-windows

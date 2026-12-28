@@ -1084,7 +1084,7 @@ stable tag.
   (`tools/build-mac-installer.sh`), as GitHub has few Macs, so nothing tests it
   on one.
 - **The PC version for Windows is compiled on Linux** as well, by the
-  `package-windows` job. The `windows-setup` job then starts it on Windows and
+  `package-windows` job. The `setup-program` job then starts it on Windows and
   makes its setup program, and lint and tests run there too.
 
 ### Setting up once
