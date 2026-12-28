@@ -582,9 +582,13 @@ Frame's V4L2 decoder, and anything it can't take is decoded in software. The
 projection shader then maps each pixel of each eye onto the video, for the
 video's projection and stereo layout.
 
-- `fp-media/src/v4l2/` is the decoder: what its driver allows and needs in a file
-  for each subject, which build and are tested everywhere, and the device itself
-  in `linux/`. Its `mod.rs` explains the driver.
+- `fp-media/src/decode/` has the `Decoder` the player uses. It picks the best way
+  to decode a stream, and goes on to another when one fails. The Frame's decoder
+  and a PC's GPU have a file each there (`native.rs`, `on_gpu.rs`), with a
+  stand-in for systems without one, so the rest has no platform checks.
+- `fp-media/src/v4l2/` is the Frame's decoder: what its driver allows and needs
+  in a file for each subject, which build and are tested everywhere, and the
+  device itself in `linux/`. Its `mod.rs` explains the driver.
 - `fp-render/src/renderer/` records each frame: the video, the panels, and the
   two eye passes, which are drawn again only when something changed
   (`reuse.rs`).
