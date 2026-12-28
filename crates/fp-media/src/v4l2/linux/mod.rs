@@ -192,6 +192,10 @@ pub(crate) struct V4l2Decoder {
     dpb: Option<crate::nal::Dpb>,
     /// CAPTURE buffers flagged as broken since the last good picture.
     broken_in_a_row: u32,
+    /// Packets queued since the decoder last gave a CAPTURE buffer back.
+    unanswered: u32,
+    /// It made no progress for [`STALL`].
+    stalled: bool,
     out_free: Vec<u32>,
     /// Filtered packets waiting for a free OUTPUT buffer, with their ids.
     pending: VecDeque<(Packet, u64)>,
@@ -344,6 +348,8 @@ impl V4l2Decoder {
             clamped_dpb: false,
             dpb,
             broken_in_a_row: 0,
+            unanswered: 0,
+            stalled: false,
             out_free: Vec::new(),
             pending: VecDeque::new(),
             ts: Timestamps::default(),
@@ -406,6 +412,11 @@ impl V4l2Decoder {
     /// can't decode this stream, however it is fed.
     pub(crate) fn pictures_broken(&self) -> bool {
         self.broken_in_a_row >= MAX_BROKEN_PICTURES
+    }
+
+    /// It took packets and went silent.
+    pub(crate) fn stalled(&self) -> bool {
+        self.stalled
     }
 
     /// End of stream was sent (until a flush).
@@ -476,6 +487,7 @@ impl V4l2Decoder {
         self.pts_floor = None;
         self.arm_floor = true;
         self.broken_in_a_row = 0;
+        self.unanswered = 0;
         if !self.stop_sent || self.drc_pending {
             // Mid-stream (a pending resolution change is handled by the
             // next receive): nothing to restart.

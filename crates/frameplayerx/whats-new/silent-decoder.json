@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "A video no longer stays on Buffering for good when the headset's video decoder stops answering: after a few seconds it plays without it.",
+  "de": "Ein Video bleibt nicht mehr dauerhaft bei „Puffert“ stehen, wenn der Videodecoder des Headsets nicht mehr antwortet: Nach ein paar Sekunden läuft es ohne ihn.",
+  "es": "Un vídeo ya no se queda para siempre en «Cargando búfer» cuando el decodificador de vídeo del visor deja de responder: a los pocos segundos se reproduce sin él.",
+  "fr": "Une vidéo ne reste plus bloquée sur « Mise en mémoire tampon » quand le décodeur vidéo du casque ne répond plus : après quelques secondes, elle est lue sans lui.",
+  "pl": "Film nie zatrzymuje się już na stałe na komunikacie Buforowanie, gdy dekoder wideo gogli przestaje odpowiadać: po kilku sekundach odtwarza się bez niego.",
+  "ja": "ヘッドセットのビデオデコーダーが応答しなくなったとき、動画が「バッファリング中」のまま止まることがなくなりました。数秒後にデコーダーを使わずに再生されます。",
+  "zh-CN": "当头显的视频解码器停止响应时，视频不再一直停在“正在缓冲”：几秒后会改为不使用它继续播放。",
+  "zh-TW": "當頭戴顯示器的視訊解碼器停止回應時，影片不再一直停在「緩衝中」：幾秒後會改為不使用它繼續播放。"
+}
