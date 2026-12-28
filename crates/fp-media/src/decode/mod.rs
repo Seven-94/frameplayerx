@@ -28,7 +28,7 @@ mod wrapper;
 
 pub(crate) use hardware::{HW_SESSIONS, SHARED_QUEUE};
 pub use hardware::{
-    av1_hardware, hardware_sessions, hevc_10bit_hardware, set_hevc_10bit_hardware,
+    av1_hardware, hardware_sessions, hevc_10bit_hardware, pc_hardware, set_hevc_10bit_hardware,
     set_shared_frames, shared_frames,
 };
 pub use open::HwDecode;

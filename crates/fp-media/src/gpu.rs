@@ -66,6 +66,17 @@ pub(crate) fn ways(codec: ff::AVCodecID) -> (&'static [Way], &'static CStr) {
     }
 }
 
+/// Whether [`ways`] has one for the codec FFmpeg calls `name` that a Frame's
+/// decoder doesn't take, in 8 bits or, with `ten_bit`, in 10.
+pub(crate) fn takes_besides(name: &str, ten_bit: bool) -> bool {
+    cfg!(windows)
+        && match name {
+            "vp9" => true,
+            "mpeg2video" | "vc1" => !ten_bit,
+            _ => false,
+        }
+}
+
 /// Whether the GPU decodes 8-bit AV1.
 pub(crate) fn has_av1() -> bool {
     #[cfg(windows)]
