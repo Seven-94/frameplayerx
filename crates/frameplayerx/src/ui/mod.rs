@@ -89,6 +89,8 @@ pub struct UiState {
     pub delete_file: delete_file::State,
     pub profiles: profiles::State,
     pub settings_page: settings::State,
+    /// The VR controllers last seen.
+    pub controllers: fp_xr::Controllers,
     pub controller: controller_map::State,
     pub km: km_settings::State,
     pub bar: player::Bar,
@@ -112,6 +114,14 @@ pub struct UiState {
 }
 
 impl UiState {
+    /// Whose names a gamepad's and VR controllers' buttons go by.
+    pub fn button_names(&self) -> crate::input::km_bindings::Names {
+        crate::input::km_bindings::Names {
+            pad: self.km.status.gamepad.unwrap_or_default(),
+            controllers: self.controllers,
+        }
+    }
+
     /// Tab `s` pressed: back where it was left, or to its top when it is
     /// the tab showing. What was being done rather than where (choosing a
     /// playlist, typing a PIN) closes either way.

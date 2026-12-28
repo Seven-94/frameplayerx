@@ -7,6 +7,7 @@ use crate::input::evdev::KmEvent;
 use crate::input::hands_free::{self, HeadPointer};
 use crate::input::mouse::{MouseFrame, MousePointer};
 use crate::input::stabilize::AimStabilizer;
+use fp_xr::Controllers;
 use glam::{Mat4, Quat, Vec3};
 
 /// How the hands are steadied, and how the head and the mouse point.
@@ -46,7 +47,11 @@ impl App {
         for hand in input.hands.iter_mut().filter(|h| h.tracked) {
             hand.squeeze = 0.0;
         }
-        pull_triggers(&mut input.hands, &self.settings.controls);
+        if self.ui.controllers == Controllers::Frame {
+            pull_triggers(&mut input.hands, &self.settings.controls);
+        } else {
+            self.read_hand_buttons(&mut input.hands);
+        }
     }
 
     /// Whether the head or the mouse points, and what a click does there.

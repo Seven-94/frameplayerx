@@ -6,6 +6,7 @@ pub mod controls;
 pub mod evdev;
 pub mod gamepad;
 pub mod gaze;
+pub mod hand_buttons;
 pub mod hands_free;
 pub mod ime;
 pub mod km_bindings;

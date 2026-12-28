@@ -79,7 +79,7 @@ use fp_core::format::Projection;
 use fp_library::Library;
 use fp_media::{PlayerState, VideoFrame};
 use fp_render::{QuadDraw, Renderer, VideoParams};
-use fp_xr::Hand;
+use fp_xr::{Controllers, Hand};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use std::collections::HashMap;
 use std::sync::Arc;

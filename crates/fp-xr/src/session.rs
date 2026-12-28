@@ -364,6 +364,9 @@ impl XrSession {
                     log::info!("system recenter");
                     self.recenter_at = Some(e.change_time());
                 }
+                xr::Event::InteractionProfileChanged(_) => {
+                    self.actions.find_controllers(&self.session);
+                }
                 xr::Event::InstanceLossPending(_) => return Ok(SessionEvent::Exit),
                 _ => {}
             }
@@ -728,6 +731,12 @@ impl XrSession {
         self.stream
             .end(time, self.blend_mode, &all)
             .ctx("xrEndFrame")
+    }
+
+    /// The eye pictures' width the runtime recommends: on SteamVR, what its
+    /// resolution settings come to.
+    pub fn recommended_width(&self) -> Result<u32> {
+        Ok(self.ctx.eye_sizes()?.0.0)
     }
 
     /// Controller state at `time`.

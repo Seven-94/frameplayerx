@@ -96,7 +96,7 @@ impl Reader {
                         self.held_buttons.push(*button);
                     }
                 }
-                KmEvent::Pad(_) => {}
+                KmEvent::Pad(_) | KmEvent::Hand(_) => {}
             }
             out.push(event);
         }

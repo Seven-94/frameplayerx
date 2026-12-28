@@ -188,7 +188,7 @@ impl Default for HouseLights {
 pub const HOUSE_LIGHTS_DIM_SECS: std::ops::RangeInclusive<f32> = 0.5..=10.0;
 pub const DEFAULT_HOUSE_LIGHTS_DIM_SECS: f32 = 1.4;
 
-/// Settings › Controller › Hold time, in seconds. Below the least, a glance
+/// Settings › Frame controller › Hold time, in seconds. Below the least, a glance
 /// across the panel would press what it passes.
 pub const HANDS_FREE_HOLD_SECS: std::ops::RangeInclusive<f32> = 0.4..=2.0;
 pub const DEFAULT_HANDS_FREE_HOLD_SECS: f32 = 0.75;
@@ -908,6 +908,12 @@ impl Settings {
                         s.default_view.key_own = Some(false);
                     }
                     let saved_without = |at: &str, field: &str| saved[at].get(field).is_none();
+                    // Saved on a PC before Automatic: the start value becomes it,
+                    // and one that was chosen stays.
+                    if fp_core::on_a_pc() && saved_without("display", "auto_resolution") {
+                        let start = fp_core::display::Display::default().eye_resolution;
+                        s.display.auto_resolution = s.display.eye_resolution == start;
+                    }
                     // Saved before height existed: the right grip's up / down
                     // was free then, so it gets the new default.
                     if saved_without("default_view", "height")
@@ -1012,6 +1018,28 @@ mod tests {
         let mut other = Settings::default();
         other.take_headset(&mine);
         assert_eq!(other.headset(), mine.headset());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_resolution_saved_on_a_pc_before_automatic_stays_only_if_chosen() {
+        let dir = std::env::temp_dir().join(format!("fpx-resolution-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        let load = |display: &str| {
+            std::fs::write(&file, format!(r#"{{"display": {display}}}"#)).unwrap();
+            Settings::load(&file).display
+        };
+        let on_a_pc = fp_core::on_a_pc();
+        assert_eq!(load(r#"{"eye_resolution": 3744}"#).auto_resolution, on_a_pc);
+        let chosen = load(r#"{"eye_resolution": 3072}"#);
+        assert_eq!(
+            (chosen.eye_resolution, chosen.auto_resolution),
+            (3072, false)
+        );
+        // Picked since, that number stays too.
+        let picked = r#"{"eye_resolution": 3744, "auto_resolution": false}"#;
+        assert!(!load(picked).auto_resolution);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

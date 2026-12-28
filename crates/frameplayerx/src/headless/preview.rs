@@ -13,13 +13,14 @@
 //! | `recenter` | recenter on where the head faces |
 //! | `gaze YAW PITCH` / `gaze off` | where the eyes look, in degrees from where the head faces (simulated eye tracking) |
 //! | `hands-free on/off` | set Settings › Controls › Hands-free navigation |
-//! | `point-with-head on/off` | set Settings › Bluetooth and USB › Point with your head |
+//! | `point-with-head on/off` | set Settings › Input devices › Point with your head |
 //! | `key SPEC` | press and release a keyboard shortcut or character (`space`, `shift+left`, `k`) |
 //! | `mouse-move DX DY` | move the virtual mouse pointer by DX, DY counts |
 //! | `mouse-click [left\|right\|middle\|back\|forward]` | press and release a mouse button |
 //! | `wheel DY [DX]` | turn the mouse scroll wheel |
 //! | `keyboard LANGUAGE [TYPED [CHOICE ...]]` | show the on-screen keyboard of a language (`de`, `zh-TW`), as if TYPED were being composed and the CHOICEs offered for it |
 //! | `km-devices [NAMES]` | list connected keyboard/mouse names in Settings › Controls |
+//! | `controllers frame/touch/index/vive` | the VR controllers are of that kind |
 //! | `gamepad xbox/playstation/off` | a gamepad is connected, its buttons named so |
 //! | `pad BUTTON [FRAMES]` | press a gamepad button or push a stick (`south`, `right_trigger`, `left_stick_up`), hold it for FRAMES and let go |
 //! | `look-at PANEL X Y` | turn the head to a panel's fractional X, Y: when the head points, its dot goes there |
@@ -77,7 +78,7 @@ use crate::platform::audio_outputs::{AudioOutput, AudioOutputs};
 use fp_render::capture::OffscreenEyes;
 use fp_render::math::{Fov, projection, view};
 use fp_render::{EyeView, Gpu, Renderer};
-use fp_xr::Hand;
+use fp_xr::{Controllers, Hand};
 use glam::{EulerRot, Quat, Vec2, Vec3};
 use std::io::Write;
 use std::path::Path;
@@ -116,6 +117,7 @@ struct Sim {
     /// Where the eyes look, from where the head faces.
     gaze: Option<Quat>,
     hand: Hand,
+    controllers: Controllers,
     headset_off: bool,
     start: Instant,
     last: Instant,
@@ -197,6 +199,7 @@ impl Sim {
                 head,
                 head_aim: head,
                 hands,
+                controllers: Some(self.controllers),
                 passthrough_available: true,
                 layers: false,
                 frame_ms: None,
@@ -457,14 +460,14 @@ impl Sim {
                         "picture" => SettingsTab::Picture,
                         "sound" => SettingsTab::Sound,
                         "passthrough" => SettingsTab::Passthrough,
-                        "controller" => SettingsTab::Controller,
-                        // The Controller tab with the right A button's choices open.
+                        "controller" => SettingsTab::FrameController,
+                        // The Frame controller tab with the right A button's choices open.
                         "controller-open" => {
                             ui.controller.open = Some(crate::ui::RemapSlot::Button(
                                 crate::input::bindings::RIGHT,
                                 crate::input::bindings::Button::South,
                             ));
-                            SettingsTab::Controller
+                            SettingsTab::FrameController
                         }
                         // ...with the right Y's grip choices open.
                         "controller-grip" => {
@@ -473,7 +476,7 @@ impl Sim {
                                 crate::input::bindings::RIGHT,
                                 crate::input::bindings::Button::North,
                             ));
-                            SettingsTab::Controller
+                            SettingsTab::FrameController
                         }
                         // ...and with the left thumbstick's choices open.
                         "controller-stick" => {
@@ -481,12 +484,12 @@ impl Sim {
                                 crate::input::bindings::LEFT,
                                 crate::input::bindings::Axis::StickX,
                             ));
-                            SettingsTab::Controller
+                            SettingsTab::FrameController
                         }
-                        "keyboard" => SettingsTab::BluetoothUsb,
+                        "keyboard" => SettingsTab::InputDevices,
                         "keyboard-listening" => {
                             ui.km.listening = Some(crate::input::km_bindings::KeyAction::PlayPause);
-                            SettingsTab::BluetoothUsb
+                            SettingsTab::InputDevices
                         }
                         "haptics" => SettingsTab::Haptics,
                         "remote" => SettingsTab::Remote,
@@ -1115,6 +1118,16 @@ impl Sim {
                 status.keyboard = !status.connected.is_empty();
                 status.keys = status.keyboard;
                 self.app.repaint_all();
+                self.run_frames(2)?;
+            }
+            Some("controllers") => {
+                self.controllers = match parts.get(1) {
+                    Some(&"frame") => Controllers::Frame,
+                    Some(&"touch") => Controllers::Touch,
+                    Some(&"index") => Controllers::Index,
+                    Some(&"vive") => Controllers::Vive,
+                    _ => return Err("controllers needs frame, touch, index or vive".into()),
+                };
                 self.run_frames(2)?;
             }
             Some("gamepad") => {
@@ -2154,7 +2167,7 @@ pub fn run(args: &Args, out: &Path) -> Result<(), Error> {
         ),
         (
             "Controllers".into(),
-            "Steam Frame, Touch, Simple controller, Hand tracking".into(),
+            "Steam Frame, Touch, Index, Vive, Simple controller, Hand tracking".into(),
         ),
     ]);
     if let Some(o) = &args.open {
@@ -2189,6 +2202,7 @@ pub fn run(args: &Args, out: &Path) -> Result<(), Error> {
             aim: None,
             ..Default::default()
         },
+        controllers: Controllers::default(),
         headset_off: false,
         start: Instant::now(),
         last: Instant::now(),

@@ -14,8 +14,8 @@ use std::collections::BTreeMap;
 const PAD_LIST: &str = include_str!("../../assets/gamecontrollerdb.txt");
 
 /// How far a stick is pushed to count as pressed that way, and let go.
-const STICK_PRESS: f32 = 0.6;
-const STICK_RELEASE: f32 = 0.35;
+pub(crate) const STICK_PRESS: f32 = 0.6;
+pub(crate) const STICK_RELEASE: f32 = 0.35;
 /// The same for a trigger, or anything else that reports how far it is in.
 const PULL_PRESS: f32 = 0.5;
 const PULL_RELEASE: f32 = 0.35;

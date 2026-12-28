@@ -1,11 +1,11 @@
 {
   "kind": "feat",
-  "en": "Click with a bumper, or any other button: pick Click for it in Settings › Controller. It does all the trigger does, and the trigger keeps working too.",
-  "de": "Klicken Sie mit einer Schultertaste oder jeder anderen Taste: Wählen Sie dafür unter Einstellungen › Controller die Aktion „Klicken“. Sie tut dann alles, was der Trigger tut, und der Trigger funktioniert weiterhin.",
-  "es": "Haz clic con un botón superior o con cualquier otro: elige Hacer clic para él en Ajustes › Mando. Hace todo lo que hace el gatillo, que sigue funcionando.",
-  "fr": "Cliquez avec un bouton de tranche, ou tout autre bouton : choisissez Cliquer pour celui-ci dans Paramètres › Manette. Il fait tout ce que fait la gâchette, qui continue de fonctionner.",
-  "pl": "Klikaj bumperem lub dowolnym innym przyciskiem: wybierz dla niego Kliknięcie w Ustawienia › Kontroler. Robi wszystko to, co spust, a spust nadal działa.",
-  "ja": "バンパーなど好きなボタンでクリックできるようになりました。「設定」›「コントローラー」でそのボタンに「クリック」を選んでください。トリガーと同じことがすべてでき、トリガーもこれまでどおり使えます。",
-  "zh-CN": "现在可以用肩键或任意其他按键点击：在“设置”›“控制器”中为它选择“点击”。它能完成扳机的全部操作，扳机也照常可用。",
-  "zh-TW": "您可以用肩鍵或任何其他按鈕來點選：在「設定 › 控制器」中將它設為「點選」。它能做到扳機的所有功能，而扳機也仍可使用。"
+  "en": "Click with a bumper, or any other button: pick Click for it in Settings › Frame controller. It does all the trigger does, and the trigger keeps working too.",
+  "de": "Klicken Sie mit einer Schultertaste oder jeder anderen Taste: Wählen Sie dafür unter Einstellungen › Frame-Controller die Aktion „Klicken“. Sie tut dann alles, was der Trigger tut, und der Trigger funktioniert weiterhin.",
+  "es": "Haz clic con un botón superior o con cualquier otro: elige Hacer clic para él en Ajustes › Mando de Frame. Hace todo lo que hace el gatillo, que sigue funcionando.",
+  "fr": "Cliquez avec un bouton de tranche, ou tout autre bouton : choisissez Cliquer pour celui-ci dans Paramètres › Manette du Frame. Il fait tout ce que fait la gâchette, qui continue de fonctionner.",
+  "pl": "Klikaj bumperem lub dowolnym innym przyciskiem: wybierz dla niego Kliknięcie w Ustawienia › Kontroler Frame. Robi wszystko to, co spust, a spust nadal działa.",
+  "ja": "バンパーなど好きなボタンでクリックできるようになりました。「設定」›「Frame コントローラー」でそのボタンに「クリック」を選んでください。トリガーと同じことがすべてでき、トリガーもこれまでどおり使えます。",
+  "zh-CN": "现在可以用肩键或任意其他按键点击：在“设置”›“Frame 控制器”中为它选择“点击”。它能完成扳机的全部操作，扳机也照常可用。",
+  "zh-TW": "您可以用肩鍵或任何其他按鈕來點選：在「設定 › Frame 控制器」中將它設為「點選」。它能做到扳機的所有功能，而扳機也仍可使用。"
 }

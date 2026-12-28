@@ -567,6 +567,11 @@ folders that have one (`profiles.rs`). A picture is one of the icon font's
   then only the copy is read, or each press would count twice.
 - With no gamepad at hand, the preview's `gamepad` and `pad` commands press its
   buttons, and Linux's `uinput` can make one for `evdev.rs` to read.
+- The buttons of VR controllers other than the Frame's are shortcuts too, listed
+  with the rest in Settings › Input devices, which then takes the place of the
+  Frame controller page. `hand_buttons.rs` names them and says which are pressed,
+  and `controls.rs` keeps what can't be changed. The preview's
+  `controllers touch`, `index` and `vive` show the player with each.
 - The on-screen keyboard (`ui/keyboard.rs`) takes its keys from
   `ui/keyboard_layouts.rs`. A test fails when an interface language has none.
 - Chinese and Japanese go through `app/typing.rs` to `input/ime/`, which runs a
@@ -981,6 +986,9 @@ What the code relies on about the platform.
   `/interaction_profiles/valve/frame_controller_valve`, from
   `XR_VALVE_frame_controller_interaction`. Without it SteamVR presents them as
   Touch controllers.
+- On a PC the headset's name doesn't say which it is, so the player goes by its
+  controllers. Touch, Index and Vive ones have profiles in `fp-xr`. SteamVR maps
+  the others it knows, such as Pico's and PlayStation VR2's, to Touch.
 - SteamVR runs each app at its own refresh rate, and
   `XR_FB_display_refresh_rate` refuses requests. Setting the app's
   `preferredRefreshRate` with `vrcmd` changes it at once, which is how the

@@ -1,7 +1,11 @@
 //! Controller commands that are not pointing at a panel.
 
 use super::*;
-use crate::input::controls::{Cmd, Context, Controls};
+use crate::input::bindings::Bindings;
+use crate::input::controls::{Cmd, Context, Controls, GRIP};
+use crate::input::evdev::KmEvent;
+use crate::input::hand_buttons::{self, HandButtons};
+use crate::input::mouse::KmControls;
 use crate::playback::NextAudio;
 use crate::ui::{AdjustAction, LibraryAction, PlayerAction, TrackAction};
 
@@ -9,6 +13,11 @@ use crate::ui::{AdjustAction, LibraryAction, PlayerAction, TrackAction};
 #[derive(Default)]
 pub(super) struct Gestures {
     controls: Controls,
+    /// On controllers other than the Frame's: what is pressed, what changed
+    /// this frame, and what it does.
+    buttons: HandButtons,
+    changes: Vec<KmEvent>,
+    shortcuts: KmControls,
     /// The held thumbstick is moving along the seek bar.
     scrub: Option<Scrub>,
     /// Yaw/pitch when a dome drag began.
@@ -22,6 +31,18 @@ impl Gestures {
     pub(super) fn moves_picture(&self) -> bool {
         self.drag_start.is_some() || self.move_start.is_some()
     }
+
+    /// See [`Gestures::changes`].
+    pub(super) fn changes(&self) -> &[KmEvent] {
+        &self.changes
+    }
+
+    /// Lets go of what is pressed, as other controllers are in use now.
+    pub(super) fn let_go(&mut self) {
+        self.buttons = HandButtons::default();
+        self.changes.clear();
+        self.shortcuts.clear();
+    }
 }
 
 /// A held thumbstick moving along the seek bar.
@@ -34,6 +55,56 @@ struct Scrub {
 }
 
 impl App {
+    /// What is pressed on controllers other than the Frame's, which pulls
+    /// the trigger where it is set to click.
+    pub(super) fn read_hand_buttons(&mut self, hands: &mut [Hand; 2]) {
+        let kind = self.ui.controllers;
+        let asked = self.ui.km.listening.is_some();
+        let g = &mut self.gestures;
+        g.changes = g.buttons.changes(hands, kind);
+        g.buttons.keep_from_page(hands, asked);
+        if !asked {
+            let settings = &self.settings.keyboard_mouse;
+            g.buttons.pull_triggers(hands, settings, kind);
+        }
+    }
+
+    /// Does what was pressed on them, and keeps from `h` and `ctx` the
+    /// thumbsticks that it used.
+    fn run_hand_buttons(
+        &mut self,
+        h: &mut [Hand; 2],
+        ctx: &mut Context,
+        input: &FrameInput,
+        buzz: &mut Vec<(usize, f32, i64)>,
+    ) -> bool {
+        let settings = &self.settings.keyboard_mouse;
+        let g = &mut self.gestures;
+        if self.ui.km.listening.is_some() {
+            g.shortcuts.clear();
+            return false;
+        }
+        let menus = [0, 1].map(|i| {
+            let over_ui = ctx.over_ui && !GRIP.begins(h[i].squeeze);
+            ctx.holding[i] || !ctx.playing || over_ui
+        });
+        let drags = g.controls.dragging();
+        let cmds =
+            g.shortcuts
+                .update_hands(&g.changes, settings, ctx.playing, menus, drags, ctx.dt);
+        for (hand, busy) in h.iter_mut().zip(g.shortcuts.busy_hands()) {
+            if busy {
+                hand.stick = Vec2::ZERO;
+            }
+        }
+        ctx.steps_frames = [0, 1].map(|i| hand_buttons::grip_steps_frames(settings, i));
+        let any = !cmds.is_empty();
+        for c in cmds {
+            self.run_km_cmd(c, input, buzz);
+        }
+        any
+    }
+
     /// DeoVR-style controller bindings (see controls.rs).
     pub(super) fn controller(
         &mut self,
@@ -43,31 +114,38 @@ impl App {
         anchor: Mat4,
         buzz: &mut Vec<(usize, f32, i64)>,
     ) {
-        let h = input.hands;
+        let mut h = input.hands;
         let playing = self.playback.is_some();
         let anchor_rot = anchor.to_scale_rotation_translation().1;
         let holding = [self.placement.held_by(), self.screen.held_by()];
-        let cmds = self.gestures.controls.update(
-            &h,
-            anchor_rot,
-            Context {
-                over_ui,
-                click_outside,
-                grip_outside,
-                playing,
-                movable: self.screen_movable() && self.pointer.rays_shown,
-                holding: [0, 1].map(|i| holding.contains(&Some(i))),
-                dt: input.dt,
-            },
-            &self.settings.controls,
-        );
+        let mut ctx = Context {
+            over_ui,
+            click_outside,
+            grip_outside,
+            playing,
+            movable: self.screen_movable() && self.pointer.rays_shown,
+            holding: [0, 1].map(|i| holding.contains(&Some(i))),
+            steps_frames: [false; 2],
+            dt: input.dt,
+        };
+        let frame = self.ui.controllers == Controllers::Frame;
+        let pressed = !frame && self.run_hand_buttons(&mut h, &mut ctx, input, buzz);
+        // Those buttons are listed elsewhere: only what is fixed is left.
+        let none = Bindings::none();
+        let bindings = if frame {
+            &self.settings.controls
+        } else {
+            &none
+        };
+        let cmds = self.gestures.controls.update(&h, anchor_rot, ctx, bindings);
         // Taking hold of the screen buzzes as taking a panel does.
         if let Some(hand) = grip_outside
             && cmds.contains(&Cmd::MoveBegin)
         {
             buzz.push((hand, 0.3, 14));
         }
-        self.activity.track(&h, over_ui, !cmds.is_empty());
+        self.activity
+            .track(&input.hands, over_ui, pressed || !cmds.is_empty());
         for c in cmds {
             self.run_cmd(c, input, buzz);
         }
