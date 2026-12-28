@@ -496,9 +496,16 @@ impl Syncing {
     }
 }
 
-/// What a source's error means for a download.
+/// The library not answering ends a download.
+fn unsaved(e: &fp_library::Error) -> Stop {
+    log::warn!("downloads: {e}");
+    Stop::Failed(crate::errors::library(e))
+}
+
+/// What a source's error means for a download, which the log has in English.
 fn stop_for(e: &fp_sources::Error) -> Stop {
     use fp_sources::Error as E;
+    log::warn!("downloads: {e}");
     let text = crate::errors::source(e);
     match e {
         E::Io(_)
@@ -704,7 +711,7 @@ impl Worker {
         let record = self
             .library
             .get(id)
-            .map_err(|e| Stop::Failed(crate::errors::library(&e)))?
+            .map_err(|e| unsaved(&e))?
             .ok_or(Stop::Cancelled)?;
         let source = self
             .opener
@@ -720,7 +727,7 @@ impl Worker {
             match self.library.set_download_file(id, &name) {
                 Ok(true) => file = name,
                 Ok(false) => {}
-                Err(e) => return Err(Stop::Failed(crate::errors::library(&e))),
+                Err(e) => return Err(unsaved(&e)),
             }
         }
         let size = original.reader.size().or(d.size);
@@ -780,6 +787,7 @@ impl Worker {
                 Err(e) => {
                     let _ = out.sync_all();
                     let _ = self.library.set_download_progress(id, offset, size);
+                    log::warn!("downloads: {e}");
                     return Err(Stop::Again(crate::errors::io(&e)));
                 }
             };
