@@ -602,6 +602,18 @@ class Uninstall(unittest.TestCase):
             self.assertTrue(fai.ask('Close Steam?'))
             self.assertFalse(fai.ask('Delete your data?', assume=False))
 
+    def test_enter_never_deletes_data(self):
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {'FRAMEPLAYERX_INSTALL_YES': '', 'DISPLAY': ':0'}), \
+                patch.object(fai.shutil, 'which', return_value='/usr/bin/x'), \
+                patch.object(fai.subprocess, 'run') as run:
+            fai.ask('Close Steam?')
+            self.assertEqual(run.call_args.args[0][0], 'kdialog')
+            fai.ask('Delete your data?', assume=False)
+            self.assertEqual(run.call_args.args[0][0], 'zenity')
+            self.assertIn('--default-cancel', run.call_args.args[0])
+
 
 if __name__ == '__main__':
     unittest.main()

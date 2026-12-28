@@ -108,14 +108,16 @@ def say(msg=''):
 
 
 def ask(question, assume=True):
-    """Yes/no question: a KDE dialog when there is a desktop, else the terminal.
-    FRAMEPLAYERX_INSTALL_YES=1 answers yes, except with assume=False (for
-    questions whose yes deletes the user's data)."""
+    """Yes/no question: a dialog when there is a desktop, else the terminal.
+    FRAMEPLAYERX_INSTALL_YES=1 answers yes. With assume=False, for questions
+    whose yes deletes the user's data, it doesn't, and Enter means no."""
     if assume and os.environ.get('FRAMEPLAYERX_INSTALL_YES') == '1':
         return True
     if os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'):
-        for cmd in (['kdialog', '--title', 'FramePlayerX', '--yesno', question],
-                    ['zenity', '--question', '--title=FramePlayerX', f'--text={question}']):
+        kdialog = ['kdialog', '--title', 'FramePlayerX', '--yesno', question]
+        zenity = ['zenity', '--question', '--title=FramePlayerX', f'--text={question}']
+        # Only zenity can start on No.
+        for cmd in (kdialog, zenity) if assume else (zenity + ['--default-cancel'], kdialog):
             if shutil.which(cmd[0]):
                 return subprocess.run(cmd).returncode == 0
     if sys.stdin.isatty():
@@ -870,7 +872,7 @@ def main():
     ap.add_argument('--repo', help='GitHub repository to check for releases (default: %(default)s)', default=REPO)
     ap.add_argument('--remove', action='store_true', help='remove the app and its library or menu entry')
     ap.add_argument('--purge', action='store_true',
-                    help='with --remove: also delete the settings, sources and watch history')
+                    help='with --remove: also delete the settings, sources, watch history and downloads')
     args = ap.parse_args()
     if args.purge and not args.remove:
         ap.error('--purge only goes with --remove')
@@ -930,13 +932,15 @@ def main():
             say(f"  Removed {dest}{' and its library entry' if ids else ''}.")
             # A test copy shares its data with the main one: only on request.
             if args.purge or (not args.name_suffix and ask(
-                    'Also delete your FramePlayerX settings, sources and watch history?\n'
-                    'Your videos stay where they are.', assume=False)):
+                    'Also delete your FramePlayerX settings, sources, watch history and downloads?\n\n'
+                    'Choose No if you have another copy of FramePlayerX installed or plan to '
+                    'install it again, as every copy uses the same ones.\n\n'
+                    'Your own videos stay where they are.', assume=False)):
                 for d in data_dirs():
                     shutil.rmtree(d, ignore_errors=True)
-                say('  Deleted your settings, sources and watch history.')
+                say('  Deleted your settings, sources, watch history and downloads.')
             else:
-                say('  Kept your settings and watch history.')
+                say('  Kept your settings, sources, watch history and downloads.')
             continue
 
         if args.zip:
