@@ -512,14 +512,13 @@ jobs:
           done
 
   # The PC-side installers come from the cache, as the FFmpeg builds do,
-  # until something they're built from changes; then the installer job
-  # builds and tests them on each desktop OS. That spares most runs the wait
-  # for one of GitHub's few macOS runners. Of pull requests only beta's into
-  # main builds them, as it stays open a while before a release: a cache
-  # saved by a pull request serves only that pull request, and the workspace
-  # tests cover the installer on Linux. The cache is full, so GitHub
-  # drops whatever was used least recently: restoring them, not only looking,
-  # keeps them in. A run that finds them gone builds them again.
+  # until something they're built from changes; then the installer job builds
+  # them. Of pull requests only beta's into main builds them, as it stays open
+  # a while before a release: a cache saved by a pull request serves only that
+  # pull request, and the workspace tests cover the installer on Linux. The
+  # cache is full, so GitHub drops whatever was used least recently: restoring
+  # them, not only looking, keeps them in. A run that finds them gone builds
+  # them again.
   installer-cache:
     if: needs.version.outputs.checks == 'true'
     needs: [version]
@@ -531,7 +530,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: What the installers are built from
         id: key
-        run: echo "key=installers-${{ hashFiles('crates/frameplayerx-install/**', 'crates/fp-updater/**', 'Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.github/workflows/ci.yml') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=installers-${{ hashFiles('crates/frameplayerx-install/**', 'crates/fp-updater/**', 'Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'tools/build-mac-installer.sh', 'tools/requirements.txt', '.github/workflows/ci.yml') }}" >> "$GITHUB_OUTPUT"
       - name: Look for the installers
         id: cached
         uses: actions/cache/restore@v6
@@ -554,9 +553,11 @@ jobs:
           - os: windows-latest
             name: frameplayerx-install-windows-x86_64
             exe: frameplayerx-install.exe
-          - os: macos-latest
+          # Not on a Mac: GitHub has few, and a release waited for one.
+          - os: ubuntu-24.04
             name: frameplayerx-install-macos-arm64
             exe: frameplayerx-install
+            target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -569,15 +570,25 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: cargo-installer-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-installer-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
-      - run: cargo test -p frameplayerx-install
-      - run: cargo build --release -p frameplayerx-install
+          key: cargo-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml') }}-
+      - name: Test and build
+        if: ${{ !matrix.target }}
+        shell: bash
+        run: |
+          cargo test -p frameplayerx-install
+          cargo build --release -p frameplayerx-install
+      - name: Build for Macs
+        if: matrix.target
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
+          PATH="$RUNNER_TEMP/tools/bin:$PATH" tools/build-mac-installer.sh
       - name: Stage
         shell: bash
         run: |
           mkdir -p out
-          cp "target/release/${{ matrix.exe }}" "out/${{ matrix.name }}${{ endsWith(matrix.exe, '.exe') && '.exe' || '' }}"
+          cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" "out/${{ matrix.name }}${{ endsWith(matrix.exe, '.exe') && '.exe' || '' }}"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
@@ -598,8 +609,8 @@ jobs:
           key: ${{ needs.installer-cache.outputs.key }}
 
   # The installers come from the cache whether or not this run built them.
-  # Without all of them there, as when GitHub has no Mac free, it is skipped:
-  # re-running the job that didn't finish runs it too.
+  # Without all of them there it is skipped: re-running the job that didn't
+  # finish runs it too.
   release:
     if: >-
       !cancelled()

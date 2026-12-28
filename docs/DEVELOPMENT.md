@@ -27,8 +27,8 @@ using the app, see the [user guide](USER-GUIDE.md).
 - **Rust** through rustup, which installs the version in `rust-toolchain.toml`
   with clippy, rustfmt and the ARM64 target.
 - **The tools in `tools/requirements.txt`**, from a virtualenv (the file says
-  how): zig and cargo-zigbuild for builds for the Frame, meson for dav1d and
-  libass, and git-cliff for releases.
+  how): zig and cargo-zigbuild for builds for the Frame and of the Mac's
+  installer, meson for dav1d and libass, and git-cliff for releases.
 - **For FFmpeg and libass**: ninja, nasm, pkg-config and a C++ compiler.
 - **For the depth model of Show in 3D**, which only the packages need: ninja and
   cmake.
@@ -1064,9 +1064,8 @@ stable tag.
   launchers.
   Its page starts with which file is for what (`tools/release-files.sh`).
 - **`frameplayerx-install` is rebuilt only when it changed**, else taken from
-  CI's cache, so a release doesn't wait for a macOS runner. When it did change
-  and GitHub has none free for 15 minutes, nothing is released: re-run the job
-  that didn't finish.
+  CI's cache. The Mac's is built on Linux (`tools/build-mac-installer.sh`), as
+  GitHub has few Macs, so nothing tests it on one.
 
 ### Setting up once
 
