@@ -207,6 +207,17 @@ impl Opener {
         errors
     }
 
+    /// Names the sources that always exist in the interface's language, once
+    /// that changed.
+    pub fn name_builtin_sources(&self) {
+        let mut sources = write(&self.sources);
+        for c in builtin_sources() {
+            if let Ok(s) = fp_sources::build(&c) {
+                sources.insert(c.id().to_string(), Arc::from(s));
+            }
+        }
+    }
+
     pub fn source(&self, id: &str) -> Option<Arc<dyn Source>> {
         read(&self.sources).get(id).cloned()
     }
@@ -1409,6 +1420,26 @@ mod tests {
         assert!(matches!(over, Err(OpenError::TooLarge(16))));
         assert_eq!(whole.unwrap(), [7; 17]);
         assert!(opener.fetch(&path, 17).unwrap_err().gone());
+    }
+
+    #[test]
+    fn built_in_sources_are_named_again() {
+        let named = |name: &str| {
+            Arc::from(
+                fp_sources::build(&SourceConfig::Local(fp_sources::LocalConfig {
+                    id: REMOVABLE_SOURCE.into(),
+                    name: name.into(),
+                    root: REMOVABLE_ROOT.into(),
+                }))
+                .unwrap(),
+            )
+        };
+        let opener = Opener::new();
+        opener.insert_source(named("Another language"));
+        opener.name_builtin_sources();
+        let source = opener.source(REMOVABLE_SOURCE).unwrap();
+        assert_ne!(source.name(), "Another language");
+        assert!(!source.name().is_empty());
     }
 
     /// A file of `len` bytes that hands out at most 1000 bytes a read, as

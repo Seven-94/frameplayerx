@@ -95,6 +95,7 @@ impl App {
         if self.settings.language != self.applied.settings.language {
             crate::i18n::set_language(&self.settings.interface_language());
             self.services.set_remote_language();
+            self.name_own_places();
             // Chinese or Japanese forms of the characters they share.
             for p in self.panels.iter_mut() {
                 ui::theme::set_fonts(&p.ctx);
