@@ -400,14 +400,11 @@ pub fn start(
     p: &Profile,
     sources: &[fp_sources::SourceConfig],
     from: &crate::settings::Settings,
-) -> Result<(), String> {
+) -> fp_sources::Result<()> {
     let config = dirs::profile_dir(dirs::config_dir(), p.id.as_deref());
-    first_settings(sources, from)
-        .save(&config.join("settings.json"))
-        .map_err(|e| e.to_string())?;
+    first_settings(sources, from).save(&config.join("settings.json"))?;
     if !sources.is_empty() {
-        fp_sources::save_configs(&config.join("sources.json"), sources)
-            .map_err(|e| e.to_string())?;
+        fp_sources::save_configs(&config.join("sources.json"), sources)?;
     }
     Ok(())
 }

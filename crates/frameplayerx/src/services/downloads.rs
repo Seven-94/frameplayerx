@@ -314,7 +314,7 @@ impl Downloads {
     /// Stops and forgets video `id`'s download, deleting its files; the
     /// video and its history stay. Touches the disk, so not on the frame
     /// loop.
-    pub fn remove(&self, id: MediaId) -> Result<(), String> {
+    pub fn remove(&self, id: MediaId) -> fp_library::Result<()> {
         let folder = self.forget(id)?;
         if let Some(folder) = folder {
             delete_folder(&folder);
@@ -332,7 +332,7 @@ impl Downloads {
         })
     }
 
-    fn forget(&self, id: MediaId) -> Result<Option<String>, String> {
+    fn forget(&self, id: MediaId) -> fp_library::Result<Option<String>> {
         {
             let mut st = lock(&self.shared.state);
             if st.current.is_some_and(|p| p.media_id == id) {
@@ -341,10 +341,7 @@ impl Downloads {
             st.generation += 1;
         }
         let location = self.library.get(id).ok().flatten().map(|r| r.location);
-        let removed = self
-            .library
-            .remove_download(id)
-            .map_err(|e| e.to_string())?;
+        let removed = self.library.remove_download(id)?;
         if let Some(location) = location {
             self.opener.set_local_copy(&location, None);
         }

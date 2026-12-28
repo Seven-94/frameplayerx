@@ -83,7 +83,7 @@ impl App {
         self.jobs
             .spawn("download-remove", move || match downloads.remove(id) {
                 Ok(()) => Job::Done,
-                Err(e) => Job::Toast(tr!("download-remove-failed", error = e)),
+                Err(e) => Job::Toast(tr!("download-remove-failed", error = e.to_string())),
             });
     }
 

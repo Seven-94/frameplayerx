@@ -406,7 +406,7 @@ impl App {
             .filter(|c| f.copy.contains(c.id()) && profiles::copyable(c))
             .map(profiles::copy_for_another)
             .collect();
-        profiles::start(&p, &sources, &self.settings)?;
+        profiles::start(&p, &sources, &self.settings).map_err(|e| crate::errors::source(&e))?;
         log::info!("profile added, with {} sources", sources.len());
         Ok(tr!("profiles-added", name = p.name.as_str()))
     }

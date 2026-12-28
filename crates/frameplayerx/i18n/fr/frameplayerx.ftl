@@ -1251,6 +1251,7 @@ queue-steps-round = { $at } sur { $of } · X et Y parcourent la liste en boucle
 queue-now-playing = En cours de lecture
 queue-loop = En boucle
 library-error-no-folder = Ce dossier n’existe pas
+library-error-full-path = Saisissez le chemin complet du dossier
 library-error-choose-folder = Choisissez un dossier sur le casque ou sur une carte
 library-error-choose-folder-pc = Choisissez un dossier sur votre PC
 library-error-no-id = Ce support n’a pas d’identifiant pour le distinguer des autres cartes

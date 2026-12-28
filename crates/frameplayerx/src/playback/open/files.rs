@@ -184,12 +184,16 @@ pub(super) fn load_scripts(
     source_id: Option<&str>,
     locations: &[String],
 ) -> Vec<(Axis, Script)> {
+    let read = |loc: &str| -> Result<_, Box<dyn std::error::Error>> {
+        let bytes = opener.fetch_in(source_id, loc, 64 << 20)?;
+        Ok(fp_haptics::funscript::parse_script_file(
+            &last_segment(loc),
+            &bytes,
+        )?)
+    };
     let mut scripts = Vec::new();
     for loc in locations {
-        match opener.fetch_in(source_id, loc, 64 << 20).and_then(|bytes| {
-            fp_haptics::funscript::parse_script_file(&last_segment(loc), &bytes)
-                .map_err(|e| e.to_string())
-        }) {
+        match read(loc) {
             Ok(mut s) => scripts.append(&mut s),
             Err(e) => log::warn!("script {loc}: {e}"),
         }

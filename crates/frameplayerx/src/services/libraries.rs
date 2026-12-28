@@ -7,10 +7,25 @@ use fp_core::volume::{self, Volume};
 use fp_sources::{CardRef, LibraryConfig, SourceConfig};
 use std::path::{Path, PathBuf};
 
+/// Why a folder can't be a library; [`crate::errors::folder`] puts it in
+/// words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderError {
+    NotFound,
+    /// It isn't a full path.
+    NotWhole,
+    /// Its name can't be read.
+    Name,
+    /// The folder cards and drives are in, or a whole Windows drive's.
+    HoldsDrives,
+    /// On a card with no ID to know it by.
+    NoCardId,
+}
+
 /// The library of the folder at `path`: on a card, by the card's ID.
-pub fn config_for(id: String, name: String, path: &Path) -> Result<LibraryConfig, String> {
+pub fn config_for(id: String, name: String, path: &Path) -> Result<LibraryConfig, FolderError> {
     if path.is_absolute() && !path.is_dir() {
-        return Err(tr!("library-error-no-folder").into());
+        return Err(FolderError::NotFound);
     }
     config_in(&volume::mounted(), id, name, path)
 }
@@ -21,14 +36,14 @@ pub fn config_in(
     id: String,
     name: String,
     path: &Path,
-) -> Result<LibraryConfig, String> {
+) -> Result<LibraryConfig, FolderError> {
     if !path.is_absolute() {
-        return Err("Enter the folder's full path".into());
+        return Err(FolderError::NotWhole);
     }
     let path: PathBuf = path.components().collect();
-    let text = fp_core::local::location(&path).ok_or(tr!("library-error-name"))?;
+    let text = fp_core::local::location(&path).ok_or(FolderError::Name)?;
     if volume::holds_drives(&text) {
-        return Err(tr!("library-error-choose-folder").into());
+        return Err(FolderError::HoldsDrives);
     }
     let stable = volume::stable_in(volumes, &text);
     if let Some((card, folder)) = volume::split(&stable) {
@@ -48,7 +63,12 @@ pub fn config_in(
         });
     }
     if path.starts_with(volume::REMOVABLE_ROOT) {
-        return Err(tr!("library-error-no-id").into());
+        let holds_a_card = |v: &Volume| v.mount != path && v.mount.starts_with(&path);
+        return Err(if volumes.iter().any(holds_a_card) {
+            FolderError::HoldsDrives
+        } else {
+            FolderError::NoCardId
+        });
     }
     Ok(LibraryConfig {
         id,
@@ -192,14 +212,16 @@ mod tests {
         assert_eq!(home.card, None);
         assert_eq!(home.root(), movies);
 
-        let refused = |p: &str| config_in(&v, "x".into(), "x".into(), Path::new(p)).is_err();
-        assert!(refused("Videos"), "relative");
-        assert!(refused(ABOVE), "holds the cards, or all of Windows");
-        assert!(refused("/"), "holds the cards");
+        let refused = |p: &str| config_in(&v, "x".into(), "x".into(), Path::new(p)).unwrap_err();
+        assert_eq!(refused("Videos"), FolderError::NotWhole);
+        // The one the cards are in, or all of Windows.
+        assert_eq!(refused(ABOVE), FolderError::HoldsDrives);
         if cfg!(windows) {
+            assert_eq!(refused("/"), FolderError::NotWhole, "of no drive");
             assert_eq!(lib(&v, "nas", USB).root(), USB, "a drive without an ID");
         } else {
-            assert!(refused(&format!("{USB}/x")), "a drive without an ID");
+            assert_eq!(refused("/"), FolderError::HoldsDrives);
+            assert_eq!(refused(&format!("{USB}/x")), FolderError::NoCardId);
         }
     }
 

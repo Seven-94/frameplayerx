@@ -1,20 +1,41 @@
-//! Why a video didn't open, and the source and media crates' errors, in the
-//! interface's language. The
-//! crates word them in English for the log; what a server, a file or a
-//! library said inside one is kept as it was said.
+//! What went wrong, in the interface's language: what `services/` answers with
+//! an error of its own, and the source and media crates' errors. Each words
+//! itself in English for the log; what a server, a file or a library said
+//! inside one is kept as it was said.
 
-use crate::services::OpenError;
+use crate::services::libraries::FolderError;
+use crate::services::{DeleteError, OpenError};
 
 pub fn open(e: &OpenError) -> String {
     match e {
         OpenError::NoSource => tr!("open-no-source").to_string(),
         OpenError::NotInserted => tr!("open-not-inserted").to_string(),
         OpenError::File { path, error, .. } => format!("{path}: {error}"),
-        OpenError::Subtitle(e) => e.to_string(),
+        OpenError::Read(e) => e.to_string(),
+        OpenError::TooLarge(limit) => tr!("error-too-large", mb = (*limit >> 20)),
         OpenError::Source(e) | OpenError::AnySource(e) => source(e),
         OpenError::Transcode(said) => said.clone(),
         OpenError::Player(e) => media(e),
         OpenError::Of(name, e) => format!("{name}: {}", open(e)),
+    }
+}
+
+pub fn delete(e: &DeleteError) -> String {
+    match e {
+        DeleteError::NoSource => tr!("open-no-source").to_string(),
+        DeleteError::NotInserted => tr!("open-not-inserted").to_string(),
+        DeleteError::NotAllowed => tr!("delete-not-allowed").to_string(),
+        DeleteError::Source(e) => source(e),
+    }
+}
+
+pub fn folder(e: FolderError) -> &'static str {
+    match e {
+        FolderError::NotFound => tr!("library-error-no-folder"),
+        FolderError::NotWhole => tr!("library-error-full-path"),
+        FolderError::Name => tr!("library-error-name"),
+        FolderError::HoldsDrives => tr!("library-error-choose-folder"),
+        FolderError::NoCardId => tr!("library-error-no-id"),
     }
 }
 

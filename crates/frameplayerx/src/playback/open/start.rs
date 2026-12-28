@@ -102,11 +102,11 @@ impl Start<'_> {
         if let Some(server) = self.server
             && let Some(session) = &server.session
         {
-            return (server.source.open_playback(location, session)).map_err(OpenError::Source);
+            return Ok(server.source.open_playback(location, session)?);
         }
         match &self.video.download {
-            Some(d) => opener.open_video(None, &d.video_location()),
-            None => opener.open_video(self.req.opened_through().as_deref(), location),
+            Some(d) => opener.open(&d.video_location()),
+            None => opener.open_in(self.req.opened_through().as_deref(), location),
         }
     }
 

@@ -1251,6 +1251,7 @@ queue-steps-round = { $at } von { $of } · X und Y gehen im Kreis durch die List
 queue-now-playing = Läuft gerade
 queue-loop = Wiederholen
 library-error-no-folder = Diesen Ordner gibt es nicht
+library-error-full-path = Geben Sie den vollständigen Pfad des Ordners ein
 library-error-choose-folder = Wählen Sie einen Ordner auf dem Headset oder auf einer Karte
 library-error-choose-folder-pc = Wählen Sie einen Ordner auf Ihrem PC
 library-error-no-id = Dieses Laufwerk hat keine Kennung, um es von anderen Karten zu unterscheiden

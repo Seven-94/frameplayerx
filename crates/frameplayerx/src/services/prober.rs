@@ -98,8 +98,8 @@ impl FfmpegProber {
         let file = self
             .opener
             .open_in(Some(&video.source_id), location)
-            .map_err(|error| Failure {
-                error,
+            .map_err(|e| Failure {
+                error: crate::errors::open(&e),
                 unread: true,
             })?;
         let file = Arc::new(Noting {

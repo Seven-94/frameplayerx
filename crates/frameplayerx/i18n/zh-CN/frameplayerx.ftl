@@ -1196,6 +1196,7 @@ queue-steps-round = { $at }/{ $of } · 用 X 和 Y 在列表中循环切换
 queue-now-playing = 正在播放
 queue-loop = 循环
 library-error-no-folder = 没有这个文件夹
+library-error-full-path = 请输入文件夹的完整路径
 library-error-choose-folder = 请选择头显或存储卡上的文件夹
 library-error-choose-folder-pc = 请选择电脑上的文件夹
 library-error-no-id = 此驱动器没有可与其他存储卡区分的 ID

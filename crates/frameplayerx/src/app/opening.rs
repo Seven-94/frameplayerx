@@ -197,10 +197,9 @@ impl App {
                 self.note_what_plays();
             }
             Err(e) => {
-                let e = crate::errors::open(&e);
                 log::warn!("open failed: {e}");
                 self.cast_opened(false);
-                self.ui.opening.error = Some(e);
+                self.ui.opening.error = Some(crate::errors::open(&e));
             }
         }
     }

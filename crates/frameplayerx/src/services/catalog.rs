@@ -96,7 +96,7 @@ pub enum Loaded {
         by_id: bool,
     },
     /// Failing quietly: the drawer says so, the page goes on.
-    Facets(Result<CatalogFacets, String>),
+    Facets(fp_sources::Result<CatalogFacets>),
     Series {
         series: Box<CatalogItem>,
         seasons: Vec<CatalogItem>,
@@ -205,7 +205,7 @@ pub fn run(src: &dyn Catalog, load: &Load) -> fp_sources::Result<Loaded> {
                 by_id: false,
             }
         }
-        Load::Facets(q) => Loaded::Facets(src.facets(q).map_err(|e| crate::errors::source(&e))),
+        Load::Facets(q) => Loaded::Facets(src.facets(q)),
         // Extras are asked for beside the page's own requests, so they
         // don't hold it up.
         Load::Series { id, season } => std::thread::scope(|s| -> fp_sources::Result<Loaded> {

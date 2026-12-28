@@ -1195,6 +1195,7 @@ queue-steps-round = { $at }/{ $of } · 用 X 與 Y 在清單中循環切換
 queue-now-playing = 正在播放
 queue-loop = 循環播放
 library-error-no-folder = 沒有這個資料夾
+library-error-full-path = 請輸入資料夾的完整路徑
 library-error-choose-folder = 請選擇頭戴顯示器或記憶卡上的資料夾
 library-error-choose-folder-pc = 請選擇電腦上的資料夾
 library-error-no-id = 此磁碟機沒有可與其他記憶卡區分的 ID

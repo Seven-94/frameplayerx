@@ -1196,6 +1196,7 @@ queue-steps-round = { $at } / { $of } · X と Y でリストを循環して移�
 queue-now-playing = 再生中
 queue-loop = ループ
 library-error-no-folder = そのフォルダーはありません
+library-error-full-path = フォルダーのフルパスを入力してください
 library-error-choose-folder = ヘッドセットかカード上のフォルダーを選んでください
 library-error-choose-folder-pc = PC上のフォルダーを選んでください
 library-error-no-id = このドライブには、ほかのカードと区別するための ID がありません

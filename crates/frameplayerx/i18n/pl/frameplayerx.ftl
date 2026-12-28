@@ -1276,6 +1276,7 @@ queue-steps-round = { $at } z { $of } · X i Y przechodzą po liście w kółko
 queue-now-playing = Teraz odtwarzane
 queue-loop = Zapętl
 library-error-no-folder = Nie ma takiego folderu
+library-error-full-path = Wpisz pełną ścieżkę folderu
 library-error-choose-folder = Wybierz folder na goglach lub na karcie
 library-error-choose-folder-pc = Wybierz folder na komputerze
 library-error-no-id = Ten dysk nie ma identyfikatora odróżniającego go od innych kart

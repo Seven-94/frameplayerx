@@ -16,7 +16,7 @@ pub mod subtitles;
 pub mod trickplay;
 pub mod watch;
 
-use crate::services::Opener;
+use crate::services::{OpenError, Opener};
 use crate::settings::Settings;
 use crate::wording::fmt_time;
 use file_tracks::FileTracks;
@@ -254,15 +254,14 @@ impl<T: Send + 'static> SecondReader<T> {
             .spawn(move || {
                 crate::services::prober::background();
                 let began = Instant::now();
-                let look = || -> Result<Option<T>, String> {
+                let look = || -> Result<Option<T>, OpenError> {
                     let src = opener.open_in(source_id.as_deref(), &location)?;
-                    let mut grabber = Grabber::open(src, &last_segment(&location), stop)
-                        .map_err(|e| e.to_string())?;
+                    let mut grabber = Grabber::open(src, &last_segment(&location), stop)?;
                     grabber.pick_video(video);
                     let length = Some(grabber.info().duration)
                         .filter(|d| *d > 0.0)
                         .unwrap_or(duration);
-                    find(&mut grabber, length).map_err(|e| e.to_string())
+                    Ok(find(&mut grabber, length)?)
                 };
                 let found = look().unwrap_or_else(|e| {
                     log::warn!("looking for the {what} of {location}: {e}");
@@ -430,10 +429,14 @@ fn subtitle_signature(
 pub fn read_subtitle_file(
     opener: &Opener,
     file: &SubtitleFile,
-) -> Result<fp_media::subtitle::Subtitles, String> {
+) -> Result<fp_media::subtitle::Subtitles, OpenError> {
     let read = opener.open(&file.location).and_then(|s| {
-        fp_media::subtitle::load_file(s, &last_segment(&file.location), file.language.as_deref())
-            .map_err(|e| e.to_string())
+        let name = last_segment(&file.location);
+        Ok(fp_media::subtitle::load_file(
+            s,
+            &name,
+            file.language.as_deref(),
+        )?)
     });
     if let Err(e) = &read {
         log::warn!("subtitles {}: {e}", file.location);

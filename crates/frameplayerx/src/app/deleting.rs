@@ -54,7 +54,9 @@ impl App {
             if wait_playback {
                 let _ = playback::wait_closed(Duration::from_secs(5));
             }
-            let result = opener.delete_in(target.source_id.as_deref(), &target.location);
+            let result = opener
+                .delete_in(target.source_id.as_deref(), &target.location)
+                .map_err(|e| crate::errors::delete(&e));
             Job::Deleted {
                 target,
                 playing: wait_playback,

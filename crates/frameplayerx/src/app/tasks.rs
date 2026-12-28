@@ -119,7 +119,7 @@ pub(super) enum Job {
     Device(
         crate::settings::HapticDeviceConfig,
         u64,
-        Result<Box<dyn fp_haptics::Device>, String>,
+        fp_haptics::Result<Box<dyn fp_haptics::Device>>,
     ),
     /// The answer to pairing code request number `.0`.
     QuickConnectInitiated(u64, Result<fp_sources::QuickConnectState, String>),

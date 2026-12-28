@@ -1265,6 +1265,7 @@ queue-steps-round = { $at } de { $of } · X e Y recorren la lista en bucle
 queue-now-playing = Reproduciendo
 queue-loop = Repetir
 library-error-no-folder = Esa carpeta no existe
+library-error-full-path = Introduce la ruta completa de la carpeta
 library-error-choose-folder = Elige una carpeta del visor o de una tarjeta
 library-error-choose-folder-pc = Elige una carpeta de tu PC
 library-error-no-id = Esta unidad no tiene un ID que la distinga de otras tarjetas

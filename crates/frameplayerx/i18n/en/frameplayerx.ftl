@@ -1761,6 +1761,7 @@ queue-loop = Loop
 ## Libraries, the performance overlay, decoders, About
 
 library-error-no-folder = There is no such folder
+library-error-full-path = Enter the folder's full path
 library-error-choose-folder = Choose a folder on the headset or on a card
 # In place of the line above on a PC.
 library-error-choose-folder-pc = Choose a folder on your PC
