@@ -420,20 +420,30 @@ impl std::fmt::Display for AddedCount {
     }
 }
 
+/// Packets the decoder may take without giving a buffer back before it is
+/// waited for as if it were full. One that takes them all and says nothing
+/// would otherwise never be found out: with nothing pending, nothing waits
+/// for it. More than any stream keeps it from answering (its bitstream
+/// buffers, the pictures it reorders and the leading ones it skips after a
+/// seek), and less than the packets read ahead at 16 fps.
+pub(crate) const MAX_UNANSWERED: u32 = 64;
+
 /// The error for a decoder that produced no picture for `seconds` while it
-/// had bitstream to decode: what was waiting and where its buffers were,
-/// so a stall can be explained from the log. `capture` is (buffers, lent,
-/// held, kept); `None` before CAPTURE was set up.
+/// had bitstream to decode: what was waiting, how many packets it took
+/// since its last answer and where its buffers were, so a stall can be
+/// explained from the log. `capture` is (buffers, lent, held, kept); `None`
+/// before CAPTURE was set up.
 pub(crate) fn stalled(
     seconds: u64,
     pending: usize,
+    unanswered: u32,
     bitstream: (usize, usize),
     capture: Option<(usize, usize, bool, u32)>,
 ) -> crate::Error {
     let (queued, buffers) = bitstream;
     let mut message = format!(
         "V4L2 decoder stalled: no picture for {seconds} s with {pending} packets pending, \
-         {queued} of {buffers} bitstream buffers queued"
+         {unanswered} taken since the last, {queued} of {buffers} bitstream buffers queued"
     );
     match capture {
         Some((buffers, lent, held, keep)) => {
@@ -871,16 +881,16 @@ mod tests {
 
     #[test]
     fn a_stall_says_where_the_buffers_were() {
-        let e = stalled(5, 4, (6, 6), Some((13, 7, false, 6)));
+        let e = stalled(5, 4, 9, (6, 6), Some((13, 7, false, 6)));
         assert!(!e.out_of_room());
         assert_eq!(
             e.to_string(),
-            "unsupported: V4L2 decoder stalled: no picture for 5 s with 4 packets pending, 6 of \
-             6 bitstream buffers queued; capture buffers: 6 of 13 queued to the driver, 7 lent, \
-             0 held, 6 kept for the decoder"
+            "unsupported: V4L2 decoder stalled: no picture for 5 s with 4 packets pending, 9 \
+             taken since the last, 6 of 6 bitstream buffers queued; capture buffers: 6 of 13 \
+             queued to the driver, 7 lent, 0 held, 6 kept for the decoder"
         );
         assert!(
-            stalled(5, 0, (0, 6), None)
+            stalled(5, 0, 64, (0, 6), None)
                 .to_string()
                 .ends_with("; capture not set up")
         );

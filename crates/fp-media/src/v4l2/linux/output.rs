@@ -218,6 +218,7 @@ impl V4l2Decoder {
             self.out_free.push(index);
             return Err(err("QBUF output", e));
         }
+        self.unanswered += 1;
         Ok(())
     }
 

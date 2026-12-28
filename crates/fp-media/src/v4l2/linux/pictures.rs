@@ -2,7 +2,7 @@
 
 use super::device::{err, ioctl};
 use super::{Capture, Dequeued, Layout, STALL, V4l2Decoder};
-use crate::v4l2::buffers::{MAX_BROKEN_PICTURES, stalled};
+use crate::v4l2::buffers::{MAX_BROKEN_PICTURES, MAX_UNANSWERED, stalled};
 use crate::v4l2::sys::*;
 use crate::v4l2::timestamps::Timestamps;
 use crate::{Error, Result};
@@ -244,6 +244,7 @@ impl V4l2Decoder {
             self.dequeue_events()?;
             if let Some(d) = self.dequeue_capture()? {
                 idle_since = None;
+                self.unanswered = 0;
                 let last = d.flags & BUF_FLAG_LAST != 0;
                 // Broken pictures keep coming, so the stall check never
                 // fires: count them, but not the primer's or those from
@@ -308,8 +309,12 @@ impl V4l2Decoder {
                 }
             }
             // Nothing decoded yet. Return for more input unless the
-            // bitstream queue is full or we are draining.
-            let waiting = !self.pending.is_empty() || self.eos_input || self.drc_pending;
+            // bitstream queue is full, we are draining, or the decoder
+            // took plenty and gave nothing back.
+            let waiting = !self.pending.is_empty()
+                || self.eos_input
+                || self.drc_pending
+                || self.unanswered >= MAX_UNANSWERED;
             if !waiting {
                 return Ok(None);
             }
@@ -323,9 +328,11 @@ impl V4l2Decoder {
                     self.finished = true;
                     return Ok(Some(false));
                 }
+                self.stalled = true;
                 return Err(stalled(
                     STALL.as_secs(),
                     self.pending.len(),
+                    self.unanswered,
                     (
                         self.out_bufs.len() - self.out_free.len(),
                         self.out_bufs.len(),

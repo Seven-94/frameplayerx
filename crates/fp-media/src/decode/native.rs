@@ -186,8 +186,9 @@ impl Decoder {
         // FFmpeg's V4L2 wrapper feeds the device the same way, so a stream
         // the hardware flags as broken goes straight to software, as does
         // one it couldn't start with nothing else on it: firmware refusing
-        // a session refuses the wrapper's too.
-        let next_hw = if dec.pictures_broken() || alone {
+        // a session refuses the wrapper's too. So does one it went silent
+        // on, as nothing tells when the wrapper gets no answer.
+        let next_hw = if dec.pictures_broken() || dec.stalled() || alone {
             HwDecode::Off
         } else {
             hw
