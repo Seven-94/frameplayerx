@@ -3,7 +3,8 @@
 FramePlayerX plays flat, 180°, 360° and fisheye videos, in 2D or 3D, on the
 Steam Frame. Your videos can be on the headset, a microSD card, a USB drive,
 your network or a media server. It runs standalone on the headset, or
-[on a PC](#on-a-pc) through SteamVR.
+[on a PC](#on-a-pc) through SteamVR, where
+[other headsets](#other-headsets) should work too.
 
 - **Set up**: [Install](#install), [Updating](#updating),
   [Uninstall](#uninstall)
@@ -132,8 +133,8 @@ to the headset, unzip it into your home folder, and add
 1. Download the [setup program](https://frameplayerx.org.uk/download/windows),
    `FramePlayerX-PC-Setup`, and run it. If Windows says that it protected your
    PC, press **More info**, then **Run anyway**.
-2. Start FramePlayerX from the Start menu, and connect the headset to the PC with
-   Steam Link.
+2. Start FramePlayerX from the Start menu, and connect the headset to the PC, a
+   Steam Frame with Steam Link.
 
 The player starts SteamVR if it isn't running, and waits until the headset is
 connected. [On a PC](#on-a-pc) has the rest.
@@ -148,8 +149,8 @@ connected. [On a PC](#on-a-pc) has the rest.
    curl -fsSL https://frameplayerx.org.uk/install.sh | bash
    ```
 
-3. Start FramePlayerX from the app menu, and connect the headset to the PC with
-   Steam Link.
+3. Start FramePlayerX from the app menu, and connect the headset to the PC, a
+   Steam Frame with Steam Link.
 
 The player starts SteamVR if it isn't running, and waits until the headset is
 connected. [On a PC](#on-a-pc) has the rest.
@@ -869,7 +870,8 @@ Videos of a source locked with a PIN are left out until you unlock it.
 ## Controls
 
 The right hand runs playback and the left hand the picture. Play/pause and
-seeking are under either thumb.
+seeking are under either thumb. These are the Steam Frame's controllers;
+[other headsets](#other-headsets)' have fewer buttons.
 
 | Control | Right hand | Left hand |
 |---|---|---|
@@ -981,7 +983,7 @@ Some things move together:
 | The keyboard | The keyboard and the panel you are typing in |
 
 Hand tracking can't move things: use a controller, or a
-[mouse](#bluetooth-and-usb-devices).
+[mouse](#input-devices).
 
 ### Recentering
 
@@ -1051,8 +1053,8 @@ shows above the control bar's right end while they play.
 
 ### Changing the controls
 
-In Settings › Controller, point at a button, pull the trigger and pick what it
-does. **Grip + press** above the controllers sets what it does with the grip
+In Settings › Frame controller, point at a button, pull the trigger and pick
+what it does. **Grip + press** above the controllers sets what it does with the grip
 held. **Reset to defaults** puts everything back.
 
 For example, to zoom with the right thumbstick, set its **↑↓ Up / down** to
@@ -1066,17 +1068,19 @@ each press.
 A few can't be changed: the trigger, moving things with the grip, both grips to
 recenter, and the thumbstick on menus and sliders.
 
-### Bluetooth and USB devices
+[Other headsets](#other-headsets)' controllers have theirs in Settings › Input
+devices.
+
+### Input devices
 
 Pair a Bluetooth keyboard, mouse, trackpad, media remote or
 [gamepad](#gamepads) in **Steam Settings › Bluetooth**, or plug one in by USB.
 FramePlayerX picks it up right away.
 
-**Settings › Bluetooth and USB** has the mouse's **Pointer speed**, what its
-wheel does over a video (**Volume** to begin with) and **Natural scrolling**.
-To change a shortcut, press **Add** beside an action, then the key, mouse
-button or gamepad button. A chip's **×** removes it, and **Reset to defaults**
-puts them all back.
+**Settings › Input devices** has the mouse's **Pointer speed**, what its wheel
+does over a video (**Volume** to begin with) and **Natural scrolling**. To
+change a shortcut, press **Add** beside an action, then the key or button. A
+chip's **×** removes it, and **Reset to defaults** puts them all back.
 
 To use the menus with a keyboard or gamepad and no mouse, turn on **Point with
 your head** there. The dot follows your head, and `Enter` or a gamepad's trigger
@@ -1138,12 +1142,12 @@ controllers do:
 | View | Share or Create | Recenter |
 
 To use the menus with only a gamepad, turn on **Point with your head** in
-**Settings › Bluetooth and USB**: point your head at a button and pull a trigger
-to press it. On a menu, either stick scrolls and turns pages.
+**Settings › Input devices**: point your head at a button and pull a trigger to
+press it. On a menu, either stick scrolls and turns pages.
 
 Chapters, bookmarks, subtitles, zoom and the rest have no gamepad button at
-first. Give them one in **Settings › Bluetooth and USB**, which shows the
-gamepad's buttons while it is connected. If FramePlayerX doesn't know your
+first. Give them one in **Settings › Input devices**, which shows the gamepad's
+buttons while it is connected. If FramePlayerX doesn't know your
 gamepad, its buttons show there as **Button 1**, **Button 2** and so on once you
 have given them something to do.
 
@@ -1189,11 +1193,11 @@ for the Frame.
 library's top bar and put the controllers down.
 
 - **To press something**, point your head at it and hold still until the ring
-  round the dot fills. **Hold time** in Settings › Controller sets how long
-  that takes. To press the same button again, look away and back. `Enter` on a
-  keyboard, or a [gamepad](#gamepads)'s trigger, presses it at once. If you
+  round the dot fills. **Hold time** in Settings › Frame controller sets how
+  long that takes. To press the same button again, look away and back. `Enter`
+  on a keyboard, or a [gamepad](#gamepads)'s trigger, presses it at once. If you
   always use one of those, turn on
-  [Point with your head](#bluetooth-and-usb-devices) instead, where holding
+  [Point with your head](#input-devices) instead, where holding
   still presses nothing.
 - **To scroll**, use the keys just outside the panel's right edge.
 - **While a video plays**, look down to where the control bar was, and rest the
@@ -1510,7 +1514,9 @@ track back. Each track keeps its own timing with the video, up to 10 seconds
 either way. Subtitles inside the video can go at most 3.5 seconds earlier.
 
 If Bluetooth headphones lag behind every video, use **Audio timing** in
-Settings › Sound and subtitles instead.
+Settings › Sound and subtitles instead. A [PC](#on-a-pc) streaming to the headset
+can't tell when Bluetooth headphones are connected to it, so set it there
+yourself: about −125 ms is a good start.
 
 ### Style
 
@@ -1773,12 +1779,68 @@ picks.
 
 ## On a PC
 
-The PC version runs on a PC with Windows or Linux and streams to the headset
+The PC version runs on a PC with Windows or Linux and streams to the Steam Frame
 through Steam Link. The PC does the work, so it suits videos too demanding for
 the headset, videos on the PC itself, and sound through a receiver or speakers.
+It should work with [other headsets](#other-headsets) too.
 
 How to install it is under [Windows PC](#windows-pc) and [Linux PC](#linux-pc),
 and how to remove it under [Uninstall the PC version](#uninstall-the-pc-version).
+
+### Other headsets
+
+The PC version is made for any headset that works with SteamVR, such as a Valve
+Index, Meta Quest, HTC Vive or Pico. We have only tried it on the Steam Frame
+ourselves so far, so if you use another,
+[tell us how it goes](https://github.com/remotesojourner/frameplayerx/issues),
+well or badly.
+
+Connect the headset to the PC as for any SteamVR game. Pointing, the trigger and
+[moving things with the grip](#moving-the-screen-and-panels) work as they do with
+the Frame's controllers. The buttons do this:
+
+| What it does | Touch and most others | Index | Vive |
+|---|---|---|---|
+| Play / pause | A | Right A | Left menu button |
+| Back | B | Right B | Right menu button |
+| Previous / next video | X / Y | Left A / left B | |
+| Browse | Menu | | |
+| Seek | Either thumbstick left / right | The same | Either pad's left / right edge |
+| Volume | Right thumbstick up / down | The same | Right pad's top / bottom edge |
+| Mute | Right thumbstick press | The same | Middle of the right pad |
+| Tilt the picture | Left thumbstick up / down | The same | Left pad's top / bottom edge |
+| Reset the picture | Left thumbstick press | The same | Middle of the left pad |
+
+**With that controller's grip held:**
+
+| What it does | Touch and most others | Index | Vive |
+|---|---|---|---|
+| Bookmark where you are | A | Right A | Left menu button |
+| Previous / next chapter or bookmark | X / Y | Left A / left B | |
+| Subtitles on or off | Right thumbstick press | The same | Middle of the right pad |
+| One frame back or forward | Right thumbstick left / right | The same | Right pad's left / right edge |
+| Raise or lower you, or a flat screen | Right thumbstick up / down | The same | Right pad's top / bottom edge |
+| Turn the picture | Left thumbstick left / right | The same | Left pad's left / right edge |
+| Zoom out / in | Left thumbstick up / down | The same | Left pad's top / bottom edge |
+
+- **Touch and most others**: SteamVR passes on Pico, PlayStation VR2 and other
+  controllers as Meta's Touch ones, so the player shows their buttons by Touch's
+  names.
+- **On a Vive controller** the pad stands for the thumbstick: press it down at an
+  edge or in the middle. Touching it does nothing.
+- **On an Index controller** squeeze the grip firmly. Holding the controller
+  doesn't count.
+- **To change what a button does**, go to **Settings › Input devices**, press
+  **Add** beside an action, then the button. For a button with the grip held,
+  hold the grip first. A chip's **×** removes one.
+- **Settings › Frame controller** isn't there with other controllers. **Hold
+  time** for [hands-free navigation](#hands-free-navigation) is at the end of
+  Input devices instead.
+- **Your room and eye tracking** work only if SteamVR offers them on your
+  headset.
+- **Sharpness**: **Render resolution** starts at **Automatic**, which is what
+  SteamVR recommends for your headset. If playback isn't smooth, pick a lower one
+  in the [display settings](#display).
 
 ### Two graphics chips
 
@@ -1808,7 +1870,7 @@ may be too much for it. The
 While the player runs, a small window is open on the PC. Close it to quit.
 
 While that window is in front and you wear the headset, the PC's keyboard and
-mouse control the player, with the same [shortcuts](#bluetooth-and-usb-devices).
+mouse control the player, with the same [shortcuts](#input-devices).
 Press `Alt + Tab` or take the headset off to use them for something else. On
 Linux, click in the window first, so that it gets the mouse.
 
@@ -1827,6 +1889,8 @@ and start it from there, so that Steam passes the gamepad on.
 - **Refresh rate** isn't among the display settings: set it in SteamVR on the PC,
   under **Settings › Video**. SteamVR's default is 90 Hz, and 120 Hz shows 24, 30
   and 60 fps videos evenly.
+- **Render resolution** starts at **Automatic**: 3744 for a Steam Frame, and what
+  SteamVR recommends for another headset.
 - **Remote control** and **Casting**: the first time you turn one on, Windows
   asks whether FramePlayerX may use your network. Allow it, or phones can't reach
   the player. Your phone needs the PC's network, not the headset's.
@@ -1969,8 +2033,8 @@ and you can move it with the grip. Amber marks trouble.
 
 - **"Is SteamVR running?"** Start FramePlayerX from the Steam library, not from
   a desktop terminal.
-- **"Waiting for your headset"**, in the window on a PC: open Steam Link on the
-  headset and connect it to that PC.
+- **"Waiting for your headset"**, in the window on a PC: connect the headset to
+  that PC. On a Steam Frame, open Steam Link to do so.
 - **"Check that SteamVR is installed…"**, on a PC: SteamVR didn't start, or
   another program is set to run VR apps in its place. Start SteamVR by itself to
   see whether it works, and make it the current OpenXR runtime in its settings.

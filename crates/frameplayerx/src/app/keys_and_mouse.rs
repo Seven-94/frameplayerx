@@ -64,14 +64,16 @@ impl App {
     ) {
         let on_km_settings = self.panels[MAIN].visible
             && self.ui.screen == Screen::Settings
-            && self.ui.settings_page.tab == SettingsTab::BluetoothUsb;
+            && self.ui.settings_page.tab == SettingsTab::InputDevices;
         if !on_km_settings {
             self.ui.km.listening = None;
         }
 
         if let Some(target_action) = self.ui.km.listening {
             self.km.controls.clear();
-            if let Some(bind) = events.iter().find_map(KmEvent::pressed) {
+            let controllers = self.gestures.changes();
+            let mut pressed = events.iter().chain(controllers);
+            if let Some(bind) = pressed.find_map(KmEvent::pressed) {
                 self.ui.km.listening = None;
                 // Esc cancels, as a keyboard user expects.
                 let cancel = bind == InputBind::key(KeyCode::Escape);
@@ -81,7 +83,7 @@ impl App {
                 if let Some(prev) = moved {
                     self.ui.toast(tr!(
                         "toast-km-rebound",
-                        input = bind.label(self.ui.km.status.gamepad.unwrap_or_default()),
+                        input = bind.label(self.ui.button_names()),
                         action = prev.label()
                     ));
                 }
@@ -199,7 +201,12 @@ impl App {
         }
     }
 
-    fn run_km_cmd(&mut self, cmd: KmCmd, input: &FrameInput, buzz: &mut Vec<(usize, f32, i64)>) {
+    pub(super) fn run_km_cmd(
+        &mut self,
+        cmd: KmCmd,
+        input: &FrameInput,
+        buzz: &mut Vec<(usize, f32, i64)>,
+    ) {
         match cmd {
             KmCmd::Control(c) => self.run_cmd(c, input, buzz),
             KmCmd::Scroll(points) => {
@@ -223,6 +230,7 @@ mod tests {
     use crate::settings::Settings;
     use crate::ui;
     use fp_library::Library;
+    use fp_xr::{Controllers, Hand};
     use std::time::{Duration, Instant};
 
     fn test_app() -> App {
@@ -430,7 +438,7 @@ mod tests {
         let mut app = test_app();
         app.panels[MAIN].visible = true;
         app.ui.screen = Screen::Settings;
-        app.ui.settings_page.tab = SettingsTab::BluetoothUsb;
+        app.ui.settings_page.tab = SettingsTab::InputDevices;
         app.ui.km.listening = Some(KeyAction::Mute);
 
         let mut buzz = Vec::new();
@@ -463,11 +471,87 @@ mod tests {
     }
 
     #[test]
+    fn a_page_waiting_for_a_button_takes_one_with_the_grip_held() {
+        use crate::input::hand_buttons::HandButton;
+        let mut app = test_app();
+        app.panels[MAIN].visible = true;
+        app.ui.screen = Screen::Settings;
+        app.ui.settings_page.tab = SettingsTab::InputDevices;
+        app.ui.controllers = Controllers::Index;
+        app.ui.km.listening = Some(KeyAction::Mute);
+        let frame = |app: &mut App, squeeze, south| {
+            let mut hands = [Hand::default(); 2];
+            hands[1].squeeze = squeeze;
+            hands[1].south = south;
+            app.read_hand_buttons(&mut hands);
+            let input = FrameInput {
+                hands,
+                dt: 0.016,
+                ..Default::default()
+            };
+            let (outside, mut buzz) = ((false, None), Vec::new());
+            app.controller(&input, true, outside, glam::Mat4::IDENTITY, &mut buzz);
+            app.keyboard_and_mouse(&input, &[], Vec::new(), true, 0.0, &mut buzz);
+            hands[1].squeeze
+        };
+        assert_eq!(frame(&mut app, 1.0, false), 0.0, "the page stays put");
+        assert_eq!(app.ui.km.listening, Some(KeyAction::Mute));
+        frame(&mut app, 1.0, true);
+        assert_eq!(app.ui.km.listening, None);
+        let given = InputBind::gripped(HandButton::A);
+        let km = &app.settings.keyboard_mouse;
+        assert_eq!(km.action_for(given), Some(KeyAction::Mute));
+        assert_eq!(km.hands(KeyAction::PlayPause).len(), 1, "A alone is kept");
+        assert!(app.ui.toast.is_some(), "it was Bookmark's");
+        assert_eq!(frame(&mut app, 1.0, false), 0.0, "still held");
+        frame(&mut app, 0.0, false);
+        assert_eq!(frame(&mut app, 1.0, false), 1.0);
+    }
+
+    #[test]
+    fn other_controllers_buttons_do_what_is_listed() {
+        let mut app = test_app();
+        app.panels[MAIN].visible = true;
+        let press = |app: &mut App, kind| {
+            app.ui.controllers = kind;
+            app.ui.screen = Screen::Settings;
+            app.ui.km.listening = None;
+            for east in [true, false] {
+                let mut hands = [Hand::default(); 2];
+                hands[1].east = east;
+                app.read_hand_buttons(&mut hands);
+                let input = FrameInput {
+                    hands,
+                    dt: 0.016,
+                    ..Default::default()
+                };
+                let outside = (false, None);
+                app.controller(
+                    &input,
+                    false,
+                    outside,
+                    glam::Mat4::IDENTITY,
+                    &mut Vec::new(),
+                );
+            }
+            app.ui.screen != Screen::Settings
+        };
+        assert!(press(&mut app, Controllers::Touch), "B goes back");
+        let b = InputBind::hand(crate::input::hand_buttons::HandButton::B);
+        app.settings.keyboard_mouse.unbind(KeyAction::Back, b);
+        assert!(!press(&mut app, Controllers::Touch));
+        // The Frame's own have their own settings.
+        app.settings.controls.right.east = crate::input::bindings::ButtonAction::Nothing;
+        app.settings.keyboard_mouse = Default::default();
+        assert!(press(&mut app, Controllers::Touch));
+    }
+
+    #[test]
     fn escape_cancels_waiting_for_a_key() {
         let mut app = test_app();
         app.panels[MAIN].visible = true;
         app.ui.screen = Screen::Settings;
-        app.ui.settings_page.tab = SettingsTab::BluetoothUsb;
+        app.ui.settings_page.tab = SettingsTab::InputDevices;
         app.ui.km.listening = Some(KeyAction::Mute);
         let before = app.settings.keyboard_mouse.clone();
 

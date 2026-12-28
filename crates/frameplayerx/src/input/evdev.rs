@@ -14,6 +14,7 @@
 #![cfg_attr(windows, allow(dead_code))]
 
 use crate::input::gamepad::{self, PadChange, PadNames};
+use crate::input::hand_buttons::HandChange;
 use crate::input::km_bindings::{InputBind, KeyCode, Modifiers, MouseBtn};
 #[cfg(target_os = "linux")]
 use std::collections::BTreeSet;
@@ -25,7 +26,7 @@ pub enum RawMouseButton {
     Other(MouseBtn),
 }
 
-/// One normalized keyboard, mouse or gamepad event for [`crate::app::App`].
+/// One normalized keyboard, mouse, gamepad or VR controller event for [`crate::app::App`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum KmEvent {
     Key {
@@ -52,6 +53,8 @@ pub enum KmEvent {
         dy: f32,
     },
     Pad(PadChange),
+    /// A VR controller other than the Frame's.
+    Hand(HandChange),
 }
 
 impl KmEvent {
@@ -73,12 +76,13 @@ impl KmEvent {
             KmEvent::Pad(change) if change.push > 0.0 && !change.held => {
                 Some(InputBind::pad(change.button))
             }
+            KmEvent::Hand(change) if change.push > 0.0 && !change.held => Some(change.bind()),
             _ => None,
         }
     }
 }
 
-/// Connected devices for Settings › Bluetooth and USB.
+/// Connected devices for Settings › Input devices.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeviceStatus {
     /// Those that can be read, deduplicated.

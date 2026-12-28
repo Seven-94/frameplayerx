@@ -1,4 +1,4 @@
-//! Settings > Controller: both Frame controllers face-on, every remappable
+//! Settings › Frame controller: both Frame controllers face-on, every remappable
 //! button glowing, a label beside each saying what it does, pressed alone
 //! or (switched over above them) with the grip held. Pointing at a button
 //! and pulling the trigger opens its choices below.
@@ -16,7 +16,7 @@ use egui::{Align2, Color32, CornerRadius, Pos2, Rect, Sense, Shape, Stroke, Stro
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Settings › Controller.
+/// Settings › Frame controller.
 #[derive(Default)]
 pub struct State {
     /// The input whose choices are open.

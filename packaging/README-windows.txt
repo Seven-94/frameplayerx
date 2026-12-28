@@ -1,8 +1,8 @@
-FramePlayerX — a VR video player for PC and the Valve Steam Frame
-================================================================
+FramePlayerX — a VR video player for the Valve Steam Frame and SteamVR
+=====================================================================
 
 Needs Windows 10 or 11, SteamVR, and a headset connected to the PC: a
-Steam Frame through Steam Link.
+Steam Frame through Steam Link, or another that works with SteamVR.
 
 1. If you unzipped it, move this folder to where it can stay, such as
    C:\Users\<you>\AppData\Local\Programs. In-app updates need a folder you
@@ -11,7 +11,7 @@ Steam Frame through Steam Link.
    video straight away, drop it on frameplayerx.exe, or run:
    frameplayerx.exe VIDEO
    On a PC with two graphics chips it first asks which one to use.
-3. Connect the headset with Steam Link, if it isn't yet.
+3. Connect the headset, a Steam Frame with Steam Link, if it isn't yet.
 
 A small window opens on the PC. While it is in front, the PC's keyboard and
 mouse control the player in the headset. Closing it closes the player.

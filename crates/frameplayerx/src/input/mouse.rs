@@ -1,4 +1,5 @@
-//! 3D mouse pointer and keyboard/mouse/gamepad shortcut state machine.
+//! 3D mouse pointer and keyboard/mouse/gamepad shortcut state machine, which
+//! runs the buttons of VR controllers other than the Frame's too.
 //!
 //! A Bluetooth mouse gives 2D relative deltas (`dx`, `dy`) rather than a 3D
 //! pose, so [`MousePointer`] maintains angular `(yaw, pitch)` coordinates in
@@ -13,7 +14,8 @@ use crate::input::controls::{
     angles, repeats, scrub_push, wrap,
 };
 use crate::input::evdev::{KmEvent, RawMouseButton};
-use crate::input::gamepad::{PadButton, PadChange, StickPush};
+use crate::input::gamepad::{PadButton, StickPush};
+use crate::input::hand_buttons::{HandButton, HandChange, steps_frame};
 use crate::input::km_bindings::{
     InputBind, KeyAction, KeyCode, KeyboardMouseSettings, Modifiers, MouseBtn, WheelAction,
 };
@@ -352,14 +354,35 @@ enum PhysicalTrigger {
     Key(KeyCode),
     Mouse(MouseBtn),
     Pad(PadButton),
+    Hand(HandButton),
 }
 
 impl PhysicalTrigger {
+    /// The way a stick this is pushes.
+    fn stick(self) -> Option<StickPush> {
+        match self {
+            Self::Pad(button) => button.stick(),
+            Self::Hand(button) => button.stick(),
+            Self::Key(_) | Self::Mouse(_) => None,
+        }
+    }
+
+    /// The gamepad or VR controller button an event is of, and how far it is
+    /// pushed.
+    fn pushed_by(ev: &KmEvent) -> Option<(Self, f32)> {
+        match *ev {
+            KmEvent::Pad(change) => Some((Self::Pad(change.button), change.push)),
+            KmEvent::Hand(change) => Some((Self::Hand(change.button), change.push)),
+            _ => None,
+        }
+    }
+
     fn of(bind: InputBind) -> Self {
         match bind {
             InputBind::Key { code, .. } => Self::Key(code),
             InputBind::Mouse { button } => Self::Mouse(button),
             InputBind::Pad { button } => Self::Pad(button),
+            InputBind::Hand { button, .. } => Self::Hand(button),
         }
     }
 
@@ -375,17 +398,18 @@ impl PhysicalTrigger {
                 pressed: false,
                 ..
             } => Some(Self::Mouse(button)),
-            KmEvent::Pad(change) if change.push == 0.0 => Some(Self::Pad(change.button)),
-            _ => None,
+            _ => Self::pushed_by(ev)
+                .filter(|&(_, push)| push == 0.0)
+                .map(|(trigger, _)| trigger),
         }
     }
 }
 
-/// A gamepad stick that seeks, as the controllers' do: let go soon it skips,
+/// A stick that seeks, as the Frame controllers' do: let go soon it skips,
 /// held it moves along the seek bar.
 #[derive(Clone, Copy, Debug)]
 struct StickSeek {
-    button: PadButton,
+    stick: PhysicalTrigger,
     /// -1 back, 1 forward.
     dir: i32,
     /// None in the middle, on its way to the other side.
@@ -470,22 +494,21 @@ impl KmControls {
         for ev in events {
             if let Some(trigger) = PhysicalTrigger::let_go_by(ev) {
                 self.held.retain(|h| h.trigger != trigger);
-                if let PhysicalTrigger::Pad(button) = trigger {
-                    self.let_go_seek(button, &mut out);
-                }
+                self.let_go_seek(trigger, &mut out);
             } else if let Some(bind) = ev.pressed() {
-                match *ev {
-                    KmEvent::Pad(PadChange { button, push, .. })
-                        if self.push_stick(button, push, settings, playing, over_ui, &mut out) => {}
-                    _ => self.press(bind, settings, playing, &mut out),
+                let action = settings.does(bind);
+                match PhysicalTrigger::pushed_by(ev) {
+                    Some((stick, push))
+                        if self.push_stick(stick, push, action, playing, over_ui, &mut out) => {}
+                    _ => self.press(bind, action, playing, &mut out),
                 }
-            } else if let KmEvent::Pad(PadChange { button, push, .. }) = *ev {
+            } else if let Some((trigger, push)) = PhysicalTrigger::pushed_by(ev) {
                 for h in &mut self.held {
-                    if h.trigger == PhysicalTrigger::Pad(button) {
+                    if h.trigger == trigger {
                         h.push = push;
                     }
                 }
-                if let Some(seek) = self.seek.as_mut().filter(|s| s.button == button) {
+                if let Some(seek) = self.seek.as_mut().filter(|s| s.stick == trigger) {
                     seek.push = push;
                 }
             }
@@ -537,13 +560,13 @@ impl KmControls {
     fn press(
         &mut self,
         bind: InputBind,
-        settings: &KeyboardMouseSettings,
+        action: Option<KeyAction>,
         playing: bool,
         out: &mut Vec<KmCmd>,
     ) {
         let trigger = PhysicalTrigger::of(bind);
         self.held.retain(|h| h.trigger != trigger);
-        let Some(action) = settings.action_for(bind) else {
+        let Some(action) = action else {
             return;
         };
         if !action.is_continuous() {
@@ -565,21 +588,19 @@ impl KmControls {
 
     /// A stick does as a controller's: on a menu it pages and scrolls,
     /// whatever it is set to, and set to seek it moves along the seek bar.
-    /// False if `button` is no stick, or does as a button would.
+    /// False if `stick` is none, or does as a button would.
     fn push_stick(
         &mut self,
-        button: PadButton,
+        stick: PhysicalTrigger,
         push: f32,
-        settings: &KeyboardMouseSettings,
+        action: Option<KeyAction>,
         playing: bool,
         over_ui: bool,
         out: &mut Vec<KmCmd>,
     ) -> bool {
-        let Some(way) = button.stick() else {
+        let Some(way) = stick.stick() else {
             return false;
         };
-        let trigger = PhysicalTrigger::Pad(button);
-        let action = settings.action_for(InputBind::pad(button));
         let seek = match action {
             Some(KeyAction::SeekBack) => Some(-1),
             Some(KeyAction::SeekForward) => Some(1),
@@ -588,19 +609,19 @@ impl KmControls {
         match (&mut self.seek, seek) {
             // The other way along the seek bar, wherever the dot now is.
             (Some(s), Some(dir)) if s.scrubbing && s.push == 0.0 => {
-                (s.button, s.dir, s.push, s.secs) = (button, dir, push, 0.0);
+                (s.stick, s.dir, s.push, s.secs) = (stick, dir, push, 0.0);
             }
             (Some(_), Some(_)) => {}
             _ if !playing || over_ui => match way {
                 StickPush::Sideways(dir) => {
                     out.push(KmCmd::Control(Cmd::Page(dir)));
-                    self.hold(trigger, Does::Page(dir), push);
+                    self.hold(stick, Does::Page(dir), push);
                 }
-                StickPush::UpDown(dir) => self.hold(trigger, Does::Scroll(dir), push),
+                StickPush::UpDown(dir) => self.hold(stick, Does::Scroll(dir), push),
             },
             (None, Some(dir)) => {
                 self.seek = Some(StickSeek {
-                    button,
+                    stick,
                     dir,
                     push,
                     scrubbing: false,
@@ -608,15 +629,82 @@ impl KmControls {
                 });
             }
             _ => match action.filter(|a| a.is_continuous()) {
-                Some(action) => self.hold(trigger, Does::Run(action), push),
+                Some(action) => self.hold(stick, Does::Run(action), push),
                 None => return false,
             },
         }
         true
     }
 
-    fn let_go_seek(&mut self, button: PadButton, out: &mut Vec<KmCmd>) {
-        let Some(s) = self.seek.as_mut().filter(|s| s.button == button) else {
+    /// Forgets what a VR controller's thumbstick was doing, let-go included,
+    /// but for moving along the seek bar: that goes on wherever it points.
+    /// With `frames` it may go on stepping frames.
+    fn drop_hand_stick(&mut self, hand: usize, frames: bool) {
+        let its = |t: PhysicalTrigger| matches!(t, PhysicalTrigger::Hand(b) if b.stick_hand() == Some(hand));
+        self.held.retain(|h| {
+            let steps = matches!(h.does, Does::Run(action) if steps_frame(action));
+            !its(h.trigger) || (frames && steps)
+        });
+        self.seek = self.seek.filter(|s| s.scrubbing || !its(s.stick));
+    }
+
+    /// Runs VR controllers' `changes`. `menus` are the hands whose
+    /// thumbsticks are for menus or for what they hold, and `drags` the one
+    /// that moves the picture, whose thumbstick may only step frames.
+    pub fn update_hands(
+        &mut self,
+        changes: &[KmEvent],
+        settings: &KeyboardMouseSettings,
+        playing: bool,
+        menus: [bool; 2],
+        drags: Option<usize>,
+        dt: f32,
+    ) -> Vec<KmCmd> {
+        for hand in [0, 1] {
+            if menus[hand] || drags == Some(hand) {
+                self.drop_hand_stick(hand, !menus[hand]);
+            }
+        }
+        let scrubbing = self.scrubbing_hand();
+        let runs = |c: &HandChange| {
+            let Some(hand) = c.stick_hand().filter(|_| c.push > 0.0 && !c.held) else {
+                return true;
+            };
+            let frames = settings.does(c.bind()).is_some_and(steps_frame);
+            scrubbing == Some(hand) || !(menus[hand] || (drags == Some(hand) && !frames))
+        };
+        let changes: Vec<KmEvent> = changes
+            .iter()
+            .filter(|ev| !matches!(ev, KmEvent::Hand(c) if !runs(c)))
+            .cloned()
+            .collect();
+        self.update(&changes, settings, playing, false, 0.0, dt)
+    }
+
+    /// The hand whose thumbstick moves along the seek bar.
+    fn scrubbing_hand(&self) -> Option<usize> {
+        match self.seek.filter(|s| s.scrubbing)?.stick {
+            PhysicalTrigger::Hand(button) => button.stick_hand(),
+            _ => None,
+        }
+    }
+
+    /// The hands whose thumbsticks do something here, so nothing on a menu.
+    pub fn busy_hands(&self) -> [bool; 2] {
+        let mut busy = [false; 2];
+        let held = self.held.iter().map(|h| h.trigger);
+        for trigger in held.chain(self.seek.map(|s| s.stick)) {
+            if let PhysicalTrigger::Hand(button) = trigger
+                && let Some(hand) = button.stick_hand()
+            {
+                busy[hand] = true;
+            }
+        }
+        busy
+    }
+
+    fn let_go_seek(&mut self, stick: PhysicalTrigger, out: &mut Vec<KmCmd>) {
+        let Some(s) = self.seek.as_mut().filter(|s| s.stick == stick) else {
             return;
         };
         if s.scrubbing {
@@ -707,6 +795,7 @@ fn continuous_cmd(action: KeyAction, playing: bool, dt: f32) -> Option<Cmd> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::gamepad::PadChange;
 
     #[test]
     fn mouse_activates_on_move_and_yields_to_controller() {

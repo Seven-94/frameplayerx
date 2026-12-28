@@ -1,5 +1,5 @@
 //! Controller input to commands. What each button and thumbstick axis does
-//! comes from [`Bindings`] (remappable in Settings > Controller); the
+//! comes from [`Bindings`] (remappable in Settings › Frame controller); the
 //! defaults:
 //!
 //! | Input | Right hand | Left hand |
@@ -121,6 +121,10 @@ pub struct Context {
     pub movable: bool,
     /// Each hand holds a panel by its grip.
     pub holding: [bool; 2],
+    /// Each hand's thumbstick, pushed sideways with its grip held, steps
+    /// single frames though these bindings don't say so (see
+    /// [`crate::input::hand_buttons`]).
+    pub steps_frames: [bool; 2],
     pub dt: f32,
 }
 
@@ -369,6 +373,11 @@ pub fn pull_triggers(hands: &mut [Hand; 2], bindings: &Bindings) {
 }
 
 impl Controls {
+    /// The hand turning or moving the picture.
+    pub fn dragging(&self) -> Option<usize> {
+        self.drag.map(|d| d.hand)
+    }
+
     pub fn update(
         &mut self,
         hands: &[Hand; 2],
@@ -487,8 +496,11 @@ impl Controls {
                 // of a flat screen.
                 let steps = self.held[i][Axis::GripX.index()];
                 self.held[i] = Default::default();
-                if dragging && s.x.abs() > s.y.abs() && map.axis(Axis::GripX) == AxisAction::Frames
-                {
+                let sideways = dragging && s.x.abs() > s.y.abs();
+                if sideways && ctx.steps_frames[i] {
+                    continue;
+                }
+                if sideways && map.axis(Axis::GripX) == AxisAction::Frames {
                     self.held[i][Axis::GripX.index()] = steps;
                     if let Some(dir) = self.step(i, Axis::GripX, s.x, ctx.dt, true) {
                         out.push(Cmd::Frame(dir));

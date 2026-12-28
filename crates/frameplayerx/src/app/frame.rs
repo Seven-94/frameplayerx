@@ -22,6 +22,8 @@ pub struct FrameInput {
     /// what hands-free navigation points with.
     pub head_aim: Option<(Vec3, Quat)>,
     pub hands: [Hand; 2],
+    /// Which controllers those are, where they needn't be the Frame's.
+    pub controllers: Option<Controllers>,
     pub passthrough_available: bool,
     /// The compositor can draw panels and rays as quad layers (OpenXR);
     /// otherwise (the desktop preview) everything is drawn into the eyes.
@@ -92,6 +94,15 @@ impl App {
         if input.recentred {
             self.recenter();
             self.aiming.recentred();
+        }
+        if let Some(controllers) = input.controllers
+            && controllers != self.ui.controllers
+        {
+            self.ui.controllers = controllers;
+            self.gestures.let_go();
+            self.ui.controller.open = None;
+            self.ui.km.listening = None;
+            self.panels[MAIN].request_repaint();
         }
         self.steady_hands(&mut input);
         let mut km_events = self.read_devices(input.unfocused);

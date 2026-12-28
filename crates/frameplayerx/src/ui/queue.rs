@@ -8,6 +8,7 @@ use crate::playback::OpenRequest;
 use crate::wording::{display_title, fmt_time, format_short};
 use fp_core::format::VideoFormat;
 use fp_library::Library;
+use fp_xr::Controllers;
 
 /// Playing videos, and Up next.
 #[derive(Clone, Debug)]
@@ -163,6 +164,10 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
         (0, ..) => tr!("queue-empty").to_string(),
         (_, true, false) => tr!("queue-plays-through", at = at, of = n),
         (_, true, true) => tr!("queue-plays-round", at = at, of = n),
+        // Theirs have no X and Y.
+        _ if matches!(v.state.controllers, Controllers::Index | Controllers::Vive) => {
+            tr!("toast-queue-position", at = at, of = n)
+        }
         (_, false, false) => tr!("queue-steps", at = at, of = n),
         (_, false, true) => tr!("queue-steps-round", at = at, of = n),
     };

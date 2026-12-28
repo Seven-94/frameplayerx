@@ -84,7 +84,7 @@ SADIE II database, subject D1 (Neumann KU 100 dummy head): Copyright 2018
 
 Pictures embedded in the frameplayerx binary:
 
-Steam Frame controllers (Settings > Controller): renders of Valve's own
+Steam Frame controllers (Settings > Frame controller): renders of Valve's own
   controller models as SteamVR ships them, made with Blender
   (crates/frameplayerx/assets/controllers/). The controllers' design and
   models are Valve Corporation's; these pictures are not covered by

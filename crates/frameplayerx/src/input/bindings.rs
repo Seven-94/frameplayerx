@@ -496,6 +496,14 @@ impl Default for Bindings {
 }
 
 impl Bindings {
+    /// Every button and thumbstick does nothing.
+    pub fn none() -> Self {
+        Self {
+            left: HandBindings::default(),
+            right: HandBindings::default(),
+        }
+    }
+
     pub fn hand(&self, i: usize) -> &HandBindings {
         if i == LEFT { &self.left } else { &self.right }
     }

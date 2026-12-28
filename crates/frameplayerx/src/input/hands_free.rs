@@ -1,7 +1,7 @@
 //! Hands-free navigation: the head points, and holding the dot on a control
 //! for the hold time presses it, as a trigger pulled there would. A key or a
 //! gamepad button set to click presses it at once, which is all that does with
-//! Settings › Bluetooth and USB › Point with your head.
+//! Settings › Input devices › Point with your head.
 
 use crate::world::{Panel, ray_to_plane};
 use egui::{Context, Event, Id, Modifiers, PointerButton, Pos2, Rect};

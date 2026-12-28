@@ -1,8 +1,8 @@
-FramePlayerX — a VR video player for PC and the Valve Steam Frame
-================================================================
+FramePlayerX — a VR video player for the Valve Steam Frame and SteamVR
+=====================================================================
 
 Needs a 64-bit PC with Linux, SteamVR from Steam, and a headset connected to
-the PC: a Steam Frame through Steam Link.
+the PC: a Steam Frame through Steam Link, or another that works with SteamVR.
 
 1. Move this folder to where it can stay and you can write to, such as your
    home folder. Not into ~/.local/share: the player keeps its library in a
@@ -10,7 +10,7 @@ the PC: a Steam Frame through Steam Link.
 2. Run ./frameplayerx.sh. It starts SteamVR if it isn't running. To open a
    video straight away, run: ./frameplayerx.sh VIDEO
    On a PC with two graphics chips it first asks which one to use.
-3. Connect the headset with Steam Link, if it isn't yet.
+3. Connect the headset, a Steam Frame with Steam Link, if it isn't yet.
 
 Or let the installer do it, which also adds the player to your app menu:
   curl -fsSL https://frameplayerx.org.uk/install.sh | bash

@@ -14,7 +14,7 @@ use crate::settings::Settings;
 use crate::{Error, playback};
 use fp_core::display::Display;
 use fp_render::{Gpu, Renderer};
-use fp_xr::{SessionEvent, XrContext, XrSession};
+use fp_xr::{Controllers, SessionEvent, XrContext, XrSession};
 use frame_log::FrameLog;
 use layers::QuadLayers;
 use std::sync::Arc;
@@ -228,6 +228,7 @@ pub fn run(args: &Args, mut running: Option<running::Running>) -> Result<(), Err
         }
     );
     let mut quads = QuadLayers::default();
+    let recommended = session.recommended_width()?;
     loop {
         // Once quitting, a copy started meanwhile waits for this one to close.
         if !quitting
@@ -259,6 +260,10 @@ pub fn run(args: &Args, mut running: Option<running::Running>) -> Result<(), Err
         let recentred = session.recentred_by(frame.state.predicted_display_time);
         let work = Instant::now();
         let input = session.input(frame.state.predicted_display_time);
+        // On the Steam Frame itself they are always its own.
+        let controllers = input.controllers.filter(|_| fp_core::on_a_pc());
+        // Only they tell a Steam Frame from another headset.
+        let on_a_frame = controllers.is_none_or(|c| c == Controllers::Frame);
         let dt = last.elapsed().as_secs_f32().min(0.1);
         last = Instant::now();
         let read = input.gaze.map(|(_, q)| q * glam::Vec3::NEG_Z);
@@ -280,6 +285,7 @@ pub fn run(args: &Args, mut running: Option<running::Running>) -> Result<(), Err
                 head: frame.head,
                 head_aim: frame.head_aim,
                 hands: input.hands,
+                controllers,
                 passthrough_available: session.supports_passthrough_blend(),
                 layers,
                 frame_ms: last_frame_ms,
@@ -328,7 +334,8 @@ pub fn run(args: &Args, mut running: Option<running::Running>) -> Result<(), Err
             app = app::next_app(app, &mut renderer, change)?;
             quads.forget_panels();
         }
-        let want = app.settings.display;
+        let mut want = app.settings.display;
+        want.eye_resolution = want.across(on_a_frame, recommended);
         if display != Some(want) {
             show_with(want, display, &mut session, &mut renderer);
             display = Some(want);

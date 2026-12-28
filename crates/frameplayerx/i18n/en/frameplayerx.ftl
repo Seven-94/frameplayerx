@@ -43,7 +43,7 @@ settings-sound = Sound and subtitles
 # Short: a tab.
 settings-passthrough = Passthrough
 # Short: a tab.
-settings-controller = Controller
+settings-frame-controller = Frame controller
 # Short: a tab.
 settings-haptics = Haptics
 # Short: a tab.
@@ -79,6 +79,10 @@ settings-refresh-rate = Refresh rate
 settings-refresh-rate-desc = 120 Hz shows 24, 30 and 60 fps video evenly. A lower rate gives each frame more time and saves battery.
 settings-render-resolution = Render resolution
 settings-render-resolution-desc = Pixels across each eye's picture. Higher is sharper and shimmers less, and works the GPU harder.
+# In place of the line above on a PC. "Automatic" is the chip below.
+settings-render-resolution-automatic-desc = Pixels across each eye's picture. Higher is sharper and shimmers less, and works the GPU harder. Automatic is what suits your headset.
+# Short: a chip under Render resolution.
+settings-render-resolution-automatic = Automatic
 settings-foveation = Foveated rendering
 settings-foveation-desc = Less detail where you aren't looking, following your eyes, so high resolutions keep up. High gives up more.
 # Short: a chip.
@@ -354,10 +358,10 @@ settings-update-check = Check now
 
 # A heading over the controls that can't be changed.
 settings-controls-fixed = Always
-# A heading in Settings › Controller, and the tooltip of its key in the
+# A heading in Settings › Frame controller, and the tooltip of its key in the
 # library's top bar.
 settings-hands-free = Hands-free navigation
-# Under the heading in Settings › Controller.
+# Under the heading in Settings › Frame controller.
 settings-hands-free-note = Turn it on or off with its key in the top bar, beside Room. Point with your head and rest the dot on a button until its ring fills. The screen and menus stay where they are, and a controller works as soon as you move or press it.
 settings-hands-free-hold = Hold time
 settings-hands-free-hold-desc = How long the dot rests on a button before it is pressed.
@@ -395,7 +399,7 @@ settings-update-installed = Version { $version } is installed
 
 settings-about-tagline = FramePlayerX { $version } · a native VR video player for the Steam Frame
 # In place of the line above on a PC.
-settings-about-tagline-pc = FramePlayerX { $version } · a VR video player for your PC and the Steam Frame
+settings-about-tagline-pc = FramePlayerX { $version } · a VR video player for the Steam Frame and SteamVR
 settings-about-headset = This headset
 # In place of the line above on a PC.
 settings-about-headset-pc = This PC
@@ -2220,10 +2224,10 @@ settings-download-card = { $card } · { $size } free
 settings-download-card-out = { $card } · not inserted
 # In place of the line above on a PC.
 settings-download-card-out-pc = { $card } · not connected
-## Settings › Bluetooth and USB
+## Settings › Input devices
 
-# Short: a settings tab for keyboards, mice, trackpads, media remotes and gamepads plugged in by USB or paired over Bluetooth.
-settings-bluetooth-usb = Bluetooth and USB
+# Short: a settings tab for keyboards, mice, trackpads, media remotes, gamepads and the VR controllers of other headsets.
+settings-input-devices = Input devices
 # Heading over the connected keyboards, mice, remotes and gamepads.
 settings-km-devices = Devices
 settings-km-connected = Connected · { $devices }
@@ -2254,8 +2258,8 @@ settings-km-alt-drag = Hold Alt + left drag
 settings-km-alt-drag-desc = Move a panel, or swing a flat screen round you
 # Heading over the view and panel shortcuts.
 settings-km-view-panels = View and panels
-# Shown on a shortcut row while waiting for a key, a mouse button or a gamepad button.
-settings-km-press-input = Press a key, mouse button or gamepad button…
+# Shown on a shortcut row while waiting for a key or a button of a mouse, gamepad or VR controller.
+settings-km-press-any = Press a key or button…
 # Shown when an action has no keys or buttons assigned.
 settings-km-unbound = None
 # Toast when assigning $input removes it from $action.
@@ -2269,6 +2273,25 @@ pad-triangle = Triangle
 # Short: a gamepad's sticks; an arrow after it says which way one is pushed.
 pad-left-stick = Left stick
 pad-right-stick = Right stick
+# Short: a VR controller's A or B button, where both controllers have one ($button).
+hand-left-button = Left { $button }
+hand-right-button = Right { $button }
+# Short: the menu button of a Vive controller.
+hand-left-menu = Left menu
+hand-right-menu = Right menu
+# Short: pressing a VR controller's thumbstick in.
+hand-left-stick-press = Left stick press
+hand-right-stick-press = Right stick press
+# Short: a Vive controller's touchpad; an arrow after it says which edge is pressed.
+hand-left-pad = Left pad
+hand-right-pad = Right pad
+# Short: pressing the middle of a Vive controller's touchpad.
+hand-left-pad-press = Left pad press
+hand-right-pad-press = Right pad press
+# Short: a VR controller's button pressed with its grip held.
+hand-grip = Grip + { $button }
+# In the list of what is connected: $name is Touch, Index or Vive.
+hand-controllers = { $name } controllers
 # Short: a button of a gamepad FramePlayerX has no name for, by its number.
 pad-button = Button { $number }
 # Toast when changing playback speed ($speed is 0.5, 1, 1.25…).
@@ -2332,7 +2355,7 @@ window-starting = Starting SteamVR…
 window-starting-desc = Put on your headset once it's ready.
 window-waiting = Waiting for your headset
 # Steam Link is an app of Steam's, on the headset.
-window-waiting-desc = Connect it with Steam Link, and FramePlayerX opens in it.
+window-waiting-desc = Connect it by cable or Steam Link, and FramePlayerX opens in it.
 window-running = FramePlayerX is in your headset
 window-running-desc = While this window is in front, your keyboard and mouse control the player. Press Alt+Tab to use them elsewhere, or take the headset off. Close this window to quit.
 # A message box on the PC's screen, with what went wrong under it.

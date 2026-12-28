@@ -27,6 +27,7 @@ If applicable, add screenshots to help explain your problem.
  - FramePlayerX version: [e.g. 0.24.0, in Settings › About]
  - SteamOS version: [e.g. 0.5.12]
  - On a PC instead: [e.g. Windows 11 or Fedora 45, GeForce RTX 4060]
+ - Headset and controllers, if not a Steam Frame: [e.g. Valve Index]
  - Video codec: [e.g. HEVC 10-bit]
  - Diagnostics reference: [e.g. D-142, from Send diagnostics in Settings › About]
 

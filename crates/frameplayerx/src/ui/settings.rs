@@ -11,6 +11,7 @@ use crate::platform::audio_outputs::AudioOutput;
 use crate::settings::{AUTOMATIC, HapticDeviceConfig, SCREEN_HEIGHT_MAX, SoundSettings};
 use crate::wording::{fmt_size, fmt_time, language_name};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
+use fp_xr::Controllers;
 
 /// What the Settings page asks for, beyond changing the settings.
 #[derive(Clone, Debug)]
@@ -54,9 +55,11 @@ pub enum SettingsTab {
     /// Sound and subtitles.
     Sound,
     Passthrough,
-    Controller,
-    /// Keyboards, mice, trackpads and media remotes.
-    BluetoothUsb,
+    /// Listed only while no other VR controllers are in use.
+    FrameController,
+    /// Keyboards, mice, trackpads, media remotes, gamepads and other VR
+    /// controllers.
+    InputDevices,
     Haptics,
     Remote,
     Updates,
@@ -146,11 +149,15 @@ fn tabs() -> [(SettingsTab, Option<&'static str>, &'static str); 13] {
             Some(icons::EYEGLASSES),
             tr!("settings-passthrough"),
         ),
-        (SettingsTab::Controller, None, tr!("settings-controller")),
         (
-            SettingsTab::BluetoothUsb,
+            SettingsTab::FrameController,
+            None,
+            tr!("settings-frame-controller"),
+        ),
+        (
+            SettingsTab::InputDevices,
             Some(icons::KEYBOARD),
-            tr!("settings-bluetooth-usb"),
+            tr!("settings-input-devices"),
         ),
         (
             SettingsTab::Haptics,
@@ -177,6 +184,10 @@ pub fn settings(ui: &mut egui::Ui, v: &mut View) {
     if v.state.settings_page.tab == SettingsTab::Haptics && !haptics_on {
         v.state.settings_page.tab = SettingsTab::General;
     }
+    let frame_controllers = v.state.controllers == Controllers::Frame;
+    if v.state.settings_page.tab == SettingsTab::FrameController && !frame_controllers {
+        v.state.settings_page.tab = SettingsTab::InputDevices;
+    }
     ui.add_space(12.0);
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 28.0;
@@ -188,7 +199,12 @@ pub fn settings(ui: &mut egui::Ui, v: &mut View) {
                 .show_list(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     for (t, icon, label) in tabs() {
-                        if t == SettingsTab::Haptics && !haptics_on {
+                        let listed = match t {
+                            SettingsTab::Haptics => haptics_on,
+                            SettingsTab::FrameController => frame_controllers,
+                            _ => true,
+                        };
+                        if !listed {
                             continue;
                         }
                         if side_tab(ui, icon, label, v.state.settings_page.tab == t).clicked() {
@@ -224,8 +240,14 @@ pub fn settings(ui: &mut egui::Ui, v: &mut View) {
                         SettingsTab::Picture => picture(ui, v),
                         SettingsTab::Sound => sound(ui, v),
                         SettingsTab::Passthrough => passthrough(ui, v),
-                        SettingsTab::Controller => controller(ui, v),
-                        SettingsTab::BluetoothUsb => super::km_settings::keyboard_mouse(ui, v),
+                        SettingsTab::FrameController => controller(ui, v),
+                        SettingsTab::InputDevices => {
+                            super::km_settings::input_devices(ui, v);
+                            // Else on the Frame controller's page.
+                            if !frame_controllers {
+                                hands_free(ui, v);
+                            }
+                        }
                         SettingsTab::Haptics => haptics(ui, v),
                         SettingsTab::Remote => remote(ui, v),
                         SettingsTab::Updates => updates(ui, v),
@@ -314,40 +336,42 @@ fn note(ui: &mut egui::Ui, text: &str) {
     );
 }
 
+/// What VR controllers do that can't be changed.
+pub(super) fn fixed_controls(r: &mut widgets::Rows<'_>) {
+    for (k, d) in [
+        (tr!("settings-trigger"), tr!("settings-trigger-desc")),
+        (tr!("settings-grip-panel"), tr!("settings-grip-panel-desc")),
+        (
+            tr!("settings-grip-corner"),
+            tr!("settings-grip-corner-desc"),
+        ),
+        (
+            tr!("settings-grip-trigger"),
+            tr!("settings-grip-trigger-desc"),
+        ),
+        (
+            tr!("settings-holding-stick"),
+            tr!("settings-holding-stick-desc"),
+        ),
+        (tr!("settings-both-grips"), tr!("settings-both-grips-desc")),
+        (
+            tr!("settings-pointing-menu"),
+            tr!("settings-pointing-menu-desc"),
+        ),
+        (
+            tr!("settings-pointing-slider"),
+            tr!("settings-pointing-slider-desc"),
+        ),
+    ] {
+        r.info(k, d);
+    }
+}
+
 fn controller(ui: &mut egui::Ui, v: &mut View) {
     use crate::input::bindings::Bindings;
-    use crate::settings::{DEFAULT_HANDS_FREE_HOLD_SECS, HANDS_FREE_HOLD_SECS};
     super::controller_map::controller_map(ui, v);
     heading(ui, tr!("settings-controls-fixed"));
-    widgets::rows(ui, |r| {
-        for (k, d) in [
-            (tr!("settings-trigger"), tr!("settings-trigger-desc")),
-            (tr!("settings-grip-panel"), tr!("settings-grip-panel-desc")),
-            (
-                tr!("settings-grip-corner"),
-                tr!("settings-grip-corner-desc"),
-            ),
-            (
-                tr!("settings-grip-trigger"),
-                tr!("settings-grip-trigger-desc"),
-            ),
-            (
-                tr!("settings-holding-stick"),
-                tr!("settings-holding-stick-desc"),
-            ),
-            (tr!("settings-both-grips"), tr!("settings-both-grips-desc")),
-            (
-                tr!("settings-pointing-menu"),
-                tr!("settings-pointing-menu-desc"),
-            ),
-            (
-                tr!("settings-pointing-slider"),
-                tr!("settings-pointing-slider-desc"),
-            ),
-        ] {
-            r.info(k, d);
-        }
-    });
+    widgets::rows(ui, fixed_controls);
     ui.add_space(6.0);
     let defaults = Bindings::default();
     ui.add_enabled_ui(v.settings.controls != defaults, |ui| {
@@ -363,6 +387,11 @@ fn controller(ui: &mut egui::Ui, v: &mut View) {
             v.state.controller.open = None;
         }
     });
+    hands_free(ui, v);
+}
+
+fn hands_free(ui: &mut egui::Ui, v: &mut View) {
+    use crate::settings::{DEFAULT_HANDS_FREE_HOLD_SECS, HANDS_FREE_HOLD_SECS};
     heading(ui, tr!("settings-hands-free"));
     note(ui, tr!("settings-hands-free-note"));
     ui.add_space(6.0);
@@ -727,10 +756,11 @@ fn server_on_home(
 /// row's chips go right to left, so the first choice is added last.
 fn display(ui: &mut egui::Ui, d: &mut fp_core::display::Display) {
     use fp_core::display::{EYE_RESOLUTIONS, Foveation, REFRESH_RATES};
+    let on_a_pc = fp_core::on_a_pc();
     heading(ui, tr!("settings-display"));
     widgets::rows(ui, |r| {
         // A PC streams at the rate set in SteamVR.
-        if !fp_core::on_a_pc() {
+        if !on_a_pc {
             r.row(
                 tr!("settings-refresh-rate"),
                 Some(tr!("settings-refresh-rate-desc")),
@@ -745,12 +775,23 @@ fn display(ui: &mut egui::Ui, d: &mut fp_core::display::Display) {
         }
         r.row(
             tr!("settings-render-resolution"),
-            Some(tr!("settings-render-resolution-desc")),
+            Some(if on_a_pc {
+                tr!("settings-render-resolution-automatic-desc")
+            } else {
+                tr!("settings-render-resolution-desc")
+            }),
             |ui| {
+                let automatic = on_a_pc && d.auto_resolution;
                 for px in EYE_RESOLUTIONS.into_iter().rev() {
-                    if widgets::chip(ui, &px.to_string(), d.eye_resolution == px).clicked() {
+                    let on = !automatic && d.eye_resolution == px;
+                    if widgets::chip(ui, &px.to_string(), on).clicked() {
                         d.eye_resolution = px;
+                        d.auto_resolution = false;
                     }
+                }
+                let label = tr!("settings-render-resolution-automatic");
+                if on_a_pc && widgets::chip(ui, label, automatic).clicked() {
+                    d.auto_resolution = true;
                 }
             },
         );

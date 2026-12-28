@@ -1,11 +1,11 @@
 {
   "kind": "feat",
-  "en": "Two new jobs for a controller button: switch to the next audio track, and give the video a star. Pick them in Settings › Controller.",
-  "de": "Zwei neue Aufgaben für eine Controllertaste: zur nächsten Tonspur wechseln und dem Video einen Stern geben. Wählen Sie sie unter Einstellungen › Controller aus.",
-  "es": "Dos funciones nuevas para un botón del mando: pasar a la pista de audio siguiente y dar una estrella al vídeo. Elígelas en Ajustes › Mando.",
-  "fr": "Deux nouvelles actions pour un bouton de la manette : passer à la piste audio suivante et donner une étoile à la vidéo. Choisissez-les dans Paramètres › Manette.",
-  "pl": "Dwa nowe zadania dla przycisku kontrolera: przejście do następnej ścieżki dźwiękowej i dodanie filmowi gwiazdki. Wybierzesz je w Ustawieniach › Kontroler.",
-  "ja": "コントローラーのボタンに割り当てられる操作が2つ増えました。次の音声トラックへの切り替えと、映像に星を付ける操作です。設定 › コントローラーで選べます。",
-  "zh-CN": "控制器按钮新增两种功能：切换到下一条音轨，以及给视频加一颗星。可在“设置 › 控制器”中选择。",
-  "zh-TW": "控制器按鈕新增兩種功能：切換到下一條音軌，以及給影片加一顆星。可在「設定 › 控制器」中選擇。"
+  "en": "Two new jobs for a controller button: switch to the next audio track, and give the video a star. Pick them in Settings › Frame controller.",
+  "de": "Zwei neue Aufgaben für eine Controllertaste: zur nächsten Tonspur wechseln und dem Video einen Stern geben. Wählen Sie sie unter Einstellungen › Frame-Controller aus.",
+  "es": "Dos funciones nuevas para un botón del mando: pasar a la pista de audio siguiente y dar una estrella al vídeo. Elígelas en Ajustes › Mando de Frame.",
+  "fr": "Deux nouvelles actions pour un bouton de la manette : passer à la piste audio suivante et donner une étoile à la vidéo. Choisissez-les dans Paramètres › Manette du Frame.",
+  "pl": "Dwa nowe zadania dla przycisku kontrolera: przejście do następnej ścieżki dźwiękowej i dodanie filmowi gwiazdki. Wybierzesz je w Ustawieniach › Kontroler Frame.",
+  "ja": "コントローラーのボタンに割り当てられる操作が2つ増えました。次の音声トラックへの切り替えと、映像に星を付ける操作です。設定 › Frame コントローラーで選べます。",
+  "zh-CN": "控制器按钮新增两种功能：切换到下一条音轨，以及给视频加一颗星。可在“设置 › Frame 控制器”中选择。",
+  "zh-TW": "控制器按鈕新增兩種功能：切換到下一條音軌，以及給影片加一顆星。可在「設定 › Frame 控制器」中選擇。"
 }

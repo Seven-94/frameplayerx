@@ -13,7 +13,7 @@
 [![GitHub Sponsors](https://img.shields.io/badge/sponsor-30363D?style=for-the-badge&logo=GitHub-Sponsors&logoColor=EA4AAA)](https://github.com/sponsors/remotesojourner)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-F16061?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/remotesojourner)
 
-A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fisheye videos, in 2D or 3D, from the headset, a microSD card, a USB drive or a media server. It runs standalone on the headset, where it plays 8K video smoothly with the display at 120 Hz, or on a Windows or Linux PC through SteamVR, which streams it to the headset.
+A VR video player for the Valve Steam Frame and SteamVR. It plays flat, 180°, 360° and fisheye videos, in 2D or 3D, from the headset, a microSD card, a USB drive or a media server. It runs standalone on the Frame, where it plays 8K video smoothly with the display at 120 Hz, or on a Windows or Linux PC through SteamVR, which streams it to the Frame and should work with [other headsets](docs/USER-GUIDE.md#other-headsets) too.
 
 <a href="https://frameplayerx.org.uk/"><img src="assets/website-button.svg" alt="Website: frameplayerx.org.uk" width="220" /></a>&nbsp;&nbsp;
 <a href="https://discord.gg/tDZRuZDY7d"><img src="assets/discord-button.svg" alt="Discord: join the server" width="220" /></a>
@@ -35,7 +35,7 @@ A VR video player for the Valve Steam Frame. It plays flat, 180°, 360° and fis
 - **Subtitles**: SRT, ASS, WebVTT, Blu-ray, DVD and more, built into the video, from a separate file or from OpenSubtitles, with a size, position and timing you can change
 - **Adjustments**: change the position, depth, exposure and colours of each video, and watch lying down with the screen following your head
 - **Passthrough**: see your room around a flat screen, around the people in passthrough videos, or in place of a green or blue screen
-- **Controls**: use the controllers, a gamepad, a keyboard, a mouse, a media remote or your phone, and choose what the buttons and keys do
+- **Controls**: use the Frame's controllers or another SteamVR headset's, a gamepad, a keyboard, a mouse, a media remote or your phone, and choose what the buttons and keys do
 - **Hands-free**: point with your head, or use your hands with a third-party hand tracking app
 - **Languages**: the app, on-screen keyboard and phone remote in eight languages
 - **No FramePlayerX account or tracking**: it connects only to the servers and services you set up or use, and to check for updates
@@ -48,7 +48,7 @@ Every feature, in more detail, is on the website's [Features page](https://frame
 
 | Requirement | Notes |
 |---|---|
-| Valve Steam Frame | Developer Mode only to install with Frame Control or a PC |
+| Valve Steam Frame | Developer Mode only to install with Frame Control or a PC. The PC version should work with [another SteamVR headset](docs/USER-GUIDE.md#other-headsets) instead |
 | A PC (Windows, macOS or Linux) | Optional: to install from a PC, or to run the [PC version](docs/USER-GUIDE.md#on-a-pc) with Windows or Linux and SteamVR |
 | Media server | Optional: Jellyfin, Emby or Plex, a DeoVR feed or HereSphere API, a NAS share, an SFTP server, WebDAV or DLNA |
 
@@ -162,8 +162,8 @@ FramePlayerX began as a fork of [FramePlayer](https://github.com/yellkell/framep
 | ![A living room high over Manhattan at night](assets/screenshots/cinema-den.jpg) | ![A picnic blanket before an open-air screen under the stars](assets/screenshots/cinema-park.jpg) |
 | **Video library** | **Jellyfin server** |
 | ![Video library](assets/screenshots/library.png) | ![Jellyfin server](assets/screenshots/jellyfin.png) |
-| **Up next queue** | **Controller settings** |
-| ![Up next queue](assets/screenshots/up-next.png) | ![Controller settings](assets/screenshots/settings-controller.png) |
+| **Up next queue** | **Frame controller settings** |
+| ![Up next queue](assets/screenshots/up-next.png) | ![Frame controller settings](assets/screenshots/settings-controller.png) |
 
 | On the headset, or from your PC |
 | :---: |
