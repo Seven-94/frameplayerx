@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "Going back or forward 1 minute no longer puts a message over the video.",
+  "de": "Beim Springen um 1 Minute vor oder zurück erscheint keine Meldung mehr über dem Video.",
+  "es": "Al retroceder o avanzar 1 minuto ya no aparece un mensaje sobre el vídeo.",
+  "fr": "Reculer ou avancer d’1 minute n’affiche plus de message par-dessus la vidéo.",
+  "pl": "Przejście o 1 minutę do tyłu lub do przodu nie wyświetla już komunikatu na filmie.",
+  "ja": "1分戻る・1分進む操作をしても、映像の上にメッセージが表示されなくなりました。",
+  "zh-CN": "后退或前进 1 分钟时，视频上不再显示提示消息。",
+  "zh-TW": "倒轉或快轉 1 分鐘時，影片上不再顯示訊息。"
+}
