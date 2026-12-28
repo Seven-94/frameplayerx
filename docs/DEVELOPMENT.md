@@ -444,7 +444,9 @@ method of `App`, in the file for what it is about. So new state goes in the part
 it belongs to, or in a new part, rather than beside them in `App`.
 
 The interface is the same: each page in `ui/` has its state, and the types that
-go with it, in its own file, with what only that page uses private to it.
+go with it, in its own file, with what only that page uses private to it. The
+player's is large enough for a folder, `ui/player/`, with a file for each panel
+or tab.
 `UiState` in `ui/mod.rs` holds one of each, and does only what takes several
 pages, such as switching tabs. Buttons that ask again before they delete are a
 `Confirm` (`ui/confirm.rs`).
@@ -579,6 +581,13 @@ written in Rust and looks like a file to FFmpeg. H.264, HEVC and AV1 go to the
 Frame's V4L2 decoder, and anything it can't take is decoded in software. The
 projection shader then maps each pixel of each eye onto the video, for the
 video's projection and stereo layout.
+
+- `fp-media/src/v4l2/` is the decoder: what its driver allows and needs in a file
+  for each subject, which build and are tested everywhere, and the device itself
+  in `linux/`. Its `mod.rs` explains the driver.
+- `fp-render/src/renderer/` records each frame: the video, the panels, and the
+  two eye passes, which are drawn again only when something changed
+  (`reuse.rs`).
 
 ### HLS streams
 
