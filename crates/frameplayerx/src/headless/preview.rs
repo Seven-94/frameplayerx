@@ -1800,7 +1800,7 @@ impl Sim {
                             .cloned()
                             .unwrap_or_default();
                         crate::ui::profiles::ProfileForm {
-                            editing: Some(index),
+                            editing: Some(p.id.clone()),
                             name: p.name.clone(),
                             colour: p.colour,
                             unlocked: kind == "edit",
