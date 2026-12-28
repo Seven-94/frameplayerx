@@ -1702,6 +1702,14 @@ impl Source for MediaBrowserSource {
         Ok(original.filter(|file| size.is_none_or(|size| file.size() == Some(size))))
     }
 
+    fn open_to_recognize(
+        &self,
+        video: &Entry,
+        deadline: Instant,
+    ) -> Result<Option<Arc<dyn ByteSource>>> {
+        self.open_original(video, deadline)
+    }
+
     fn picture_request(&self, location: &str) -> Option<(HttpClient, String)> {
         let reference = crate::location::decode(location)?;
         if reference.source_id != self.id || reference.kind != "mb-asset" {
@@ -2202,7 +2210,7 @@ mod tests {
         };
         let deadline = Instant::now() + Duration::from_secs(2);
         let file = source
-            .open_original(&entry("a"), deadline)
+            .open_to_recognize(&entry("a"), deadline)
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -2214,19 +2222,19 @@ mod tests {
         );
         assert!(
             source
-                .open_original(&entry("b"), deadline)
+                .open_to_recognize(&entry("b"), deadline)
                 .unwrap()
                 .is_none()
         );
         assert!(
             source
-                .open_original(&entry("live"), deadline)
+                .open_to_recognize(&entry("live"), deadline)
                 .unwrap()
                 .is_none()
         );
         assert!(
             source
-                .open_original(&entry("missing"), deadline)
+                .open_to_recognize(&entry("missing"), deadline)
                 .unwrap()
                 .is_none()
         );
