@@ -318,6 +318,16 @@ pub fn is_http_url(s: &str) -> bool {
     lower.starts_with("http://") || lower.starts_with("https://")
 }
 
+/// The location of the file on this system that a `file://` address names:
+/// `C:/My Videos/a.mkv` of `file:///C:/My%20Videos/a.mkv`.
+pub fn file_location(address: &str) -> Option<String> {
+    let url = url::Url::parse(address).ok()?;
+    if url.scheme() != "file" {
+        return None;
+    }
+    fp_core::local::location(&url.to_file_path().ok()?)
+}
+
 /// A server address as typed (`host:port`) as a URL: `http://` is added
 /// when it names no scheme.
 pub fn with_http_scheme(address: &str) -> String {
@@ -522,6 +532,36 @@ mod tests {
         assert_eq!(of("heresphere-id", "360"), "");
         assert_eq!(of("mb", "item=abc180&version=360"), "");
         assert_eq!(of("http", "VR/Clip_180_LR.mp4"), "Clip_180_LR.mp4");
+    }
+
+    #[test]
+    fn a_file_address_names_a_path() {
+        let path = |address| file_location(address);
+        for other in [
+            "/a.mkv",
+            "C:/a.mkv",
+            "a.mkv",
+            "http://nas/a.mkv",
+            "smb://nas/v/a.mkv",
+        ] {
+            assert_eq!(path(other), None, "{other}");
+        }
+        if cfg!(windows) {
+            assert_eq!(
+                path("file:///C:/My%20Videos/a%231.mkv").as_deref(),
+                Some("C:/My Videos/a#1.mkv")
+            );
+            assert_eq!(
+                path("file://nas/films/a.mkv").as_deref(),
+                Some("//nas/films/a.mkv")
+            );
+        } else {
+            assert_eq!(
+                path("file:///home/deck/My%20Videos/a%231.mkv").as_deref(),
+                Some("/home/deck/My Videos/a#1.mkv")
+            );
+            assert_eq!(path("file://nas/films/a.mkv"), None, "another computer's");
+        }
     }
 
     #[test]
