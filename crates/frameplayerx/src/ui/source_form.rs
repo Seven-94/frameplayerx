@@ -912,9 +912,11 @@ pub fn edit_form(cfg: &SourceConfig) -> SourceForm {
 /// A library's folder as its form shows it: the path, or while its card is
 /// out, the card's name and the folder on it.
 fn library_address(c: &fp_sources::LibraryConfig) -> String {
-    match fp_core::volume::resolve(&c.root()) {
-        Some(path) => path.into_owned(),
-        None => SourceConfig::Library(c.clone()).address(),
+    let root = c.root();
+    if fp_core::volume::resolve(&root).is_some() {
+        crate::services::libraries::display_location(&root)
+    } else {
+        SourceConfig::Library(c.clone()).address()
     }
 }
 
