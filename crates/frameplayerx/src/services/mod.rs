@@ -41,15 +41,19 @@ fn is_local_path(location: &str) -> bool {
     fp_core::local::is_path(location)
 }
 
-/// Why a file wasn't deleted; [`crate::errors::delete`] puts it in words.
-#[derive(Debug)]
+/// Why a file wasn't deleted, in English for the log;
+/// [`crate::errors::delete`] puts it in words.
+#[derive(Debug, thiserror::Error)]
 pub enum DeleteError {
     /// No source is set up for where it is, or not the one named.
+    #[error("no source can delete at this location")]
     NoSource,
     /// The card or drive it is on isn't inserted.
+    #[error("the card or drive it is on is not inserted")]
     NotInserted,
-    /// Its server doesn't allow it.
+    #[error("its server doesn't allow it")]
     NotAllowed,
+    #[error(transparent)]
     Source(fp_sources::Error),
 }
 
