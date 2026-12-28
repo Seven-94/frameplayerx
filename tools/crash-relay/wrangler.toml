@@ -23,6 +23,11 @@ REPO = "remotesojourner/frameplayerx-crashes"
 # The repository whose releases update checks read.
 RELEASES_REPO = "remotesojourner/frameplayerx"
 
+# Keeps the README badge's download count. With no id, the first deploy creates
+# it and later ones keep using it.
+[[kv_namespaces]]
+binding = "COUNTS"
+
 # At most 5 reports a minute from one address.
 [[ratelimits]]
 name = "LIMITER"

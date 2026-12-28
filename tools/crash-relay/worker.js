@@ -33,7 +33,7 @@ export default {
       return releases(request, env, ctx);
     }
     if (request.method === "GET" && url.pathname === "/updates/downloads-badge") {
-      return downloadsBadge(request, env, ctx);
+      return downloadsBadge(env, ctx);
     }
     if (request.method === "GET" && url.pathname === "/download/windows") {
       return windowsSetup(request, env, ctx);
@@ -150,15 +150,11 @@ async function deleteOldReports(env, now) {
 // check.
 const RELEASES_TTL = 300;
 const DOWNLOADS_TTL = 1800;
-const DOWNLOADS_STALE_TTL = 7 * 86400;
 // Well inside Shields.io's 3.5 s endpoint timeout.
 const BADGE_TIMEOUT_MS = 2200;
 const MAX_RELEASE_PAGES = 20;
 const PACKAGE = /^(frameplayerx-.+-(aarch64|windows|linux)\.zip|FramePlayerX-(PC-)?Setup(-.+)?\.exe)$/;
 const WINDOWS_SETUP = /^FramePlayerX-PC-Setup-.+\.exe$/;
-// Used only when a cold edge has nothing cached yet and GitHub is unreachable
-// or over limit, so the README badge never shows "inaccessible".
-let lastDownloads = 6811;
 
 // Cloudflare's addresses are shared, so without a token GitHub's 60/hour IP
 // limit is soon spent. Any fine-grained GitHub token can read public
@@ -227,12 +223,12 @@ function compactCount(n) {
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
 }
 
-function badgeResponse(count, ttl) {
+function badgeResponse(message, ttl) {
   return Response.json(
     {
       schemaVersion: 1,
       label: "downloads",
-      message: compactCount(count),
+      message,
       color: "#E8604C",
     },
     { headers: { "Cache-Control": `public, max-age=${ttl}` } },
@@ -274,21 +270,19 @@ async function fetchDownloadTotal(env, signal) {
   return total;
 }
 
-async function storeDownloads(key, count) {
-  await caches.default.put(
-    key,
-    Response.json(
-      { count, fetchedAt: Date.now() },
-      { headers: { "Cache-Control": `public, max-age=${DOWNLOADS_STALE_TTL}` } },
-    ),
+// Never lower than the count already kept: GitHub's drops when a release is
+// deleted or its answer is incomplete.
+async function storeDownloads(env, count) {
+  const kept = await env.COUNTS.get("downloads", "json");
+  await env.COUNTS.put(
+    "downloads",
+    JSON.stringify({ count: Math.max(count, kept?.count ?? 0), fetchedAt: Date.now() }),
   );
 }
 
-async function refreshDownloads(key, env) {
+async function refreshDownloads(env) {
   try {
-    const count = await fetchDownloadTotal(env);
-    lastDownloads = count;
-    await storeDownloads(key, count);
+    await storeDownloads(env, await fetchDownloadTotal(env));
   } catch (error) {
     console.error(`Could not refresh download total: ${error.message}`);
   }
@@ -330,26 +324,27 @@ async function windowsSetup(request, env, ctx) {
 // or Windows' setup program, whereas manifest.json(.sig) is fetched on every
 // update check. Sum only those across all pages of published releases for the
 // README's Shields badge.
-async function downloadsBadge(request, env, ctx) {
-  const key = new Request(new URL("/updates/downloads-count", request.url));
-  const kept = await caches.default.match(key);
-  if (kept) {
-    const { count, fetchedAt } = await kept.json();
-    if (typeof count === "number") {
-      lastDownloads = Math.max(lastDownloads, count);
-      if (Date.now() - (fetchedAt ?? 0) >= DOWNLOADS_TTL * 1000) {
-        ctx.waitUntil(refreshDownloads(key, env));
-      }
-      return badgeResponse(count, DOWNLOADS_TTL);
-    }
+//
+// The count is in Workers KV, which every data centre reads. Cloudflare's cache
+// is separate in each, so one without a copy would have no count to show.
+async function downloadsBadge(env, ctx) {
+  let kept;
+  try {
+    kept = await env.COUNTS.get("downloads", "json");
+  } catch (error) {
+    console.error(`Could not read the download total: ${error.message}`);
   }
+  if (kept) {
+    if (Date.now() - kept.fetchedAt >= DOWNLOADS_TTL * 1000) {
+      ctx.waitUntil(refreshDownloads(env));
+    }
+    return badgeResponse(compactCount(kept.count), DOWNLOADS_TTL);
+  }
+  ctx.waitUntil(refreshDownloads(env));
   try {
     const count = await fetchDownloadTotal(env, AbortSignal.timeout(BADGE_TIMEOUT_MS));
-    lastDownloads = count;
-    ctx.waitUntil(storeDownloads(key, count));
-    return badgeResponse(count, DOWNLOADS_TTL);
+    return badgeResponse(compactCount(count), DOWNLOADS_TTL);
   } catch {
-    ctx.waitUntil(refreshDownloads(key, env));
-    return badgeResponse(lastDownloads, RELEASES_TTL);
+    return badgeResponse("on GitHub", RELEASES_TTL);
   }
 }
