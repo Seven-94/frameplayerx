@@ -5,7 +5,7 @@ description: >-
 
 inputs:
   name:
-    description: ffmpeg-linux, ffmpeg-windows or depth.
+    description: ffmpeg-linux, ffmpeg-windows, depth or cargo-xwin.
     required: true
 
 runs:

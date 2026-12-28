@@ -1,8 +1,8 @@
 name: libraries
 
-# FFmpeg and the depth model of Show in 3D, which take long to build and seldom
-# change. Each is built once, when what it is built from changes, and kept
-# as a file of the `libraries` release, which every branch can read; a cache
+# FFmpeg, the depth model of Show in 3D and cargo-xwin, which take long to build
+# and seldom change. Each is built once, when what it is built from changes, and
+# kept as a file of the `libraries` release, which every branch can read; a cache
 # serves its own branch only, and GitHub drops it when room runs out. The
 # file's name ends in a fingerprint of what it was built from, so a branch gets
 # the build of its own scripts, not the latest.
@@ -37,8 +37,10 @@ jobs:
           }
           ffmpeg=$(fingerprint 'ziglang|meson' tools/build-ffmpeg.sh tools/ffmpeg-vulkan.patch)
           depth=$(fingerprint ziglang tools/build-depth.sh tools/depth3d)
+          xwin=$(fingerprint cargo-xwin tools/build-cargo-xwin.sh)
           missing='[]'
-          for file in "ffmpeg-linux-$ffmpeg.tar.gz" "ffmpeg-windows-$ffmpeg.tar.gz" "depth-$depth.tar.gz"; do
+          for file in "ffmpeg-linux-$ffmpeg.tar.gz" "ffmpeg-windows-$ffmpeg.tar.gz" \
+            "depth-$depth.tar.gz" "cargo-xwin-$xwin.tar.gz"; do
             name=${file%-*}
             if curl -fsSL --retry 3 --create-dirs -o "found/$name/$file" "$RELEASE/$file"; then
               echo "$file is there"
@@ -65,6 +67,12 @@ jobs:
         with:
           name: library-depth
           path: found/depth/
+          if-no-files-found: ignore
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: library-cargo-xwin
+          path: found/cargo-xwin/
           if-no-files-found: ignore
           compression-level: 0
 
@@ -99,9 +107,15 @@ jobs:
               packages=(ninja-build cmake)
               build=(tools/build-depth.sh)
               folder=third_party/depth ;;
+            cargo-xwin)
+              packages=()
+              build=(tools/build-cargo-xwin.sh)
+              folder=third_party/cargo-xwin ;;
           esac
-          sudo apt-get update
-          sudo apt-get install -y "${packages[@]}"
+          if [ ${#packages[@]} -gt 0 ]; then
+            sudo apt-get update
+            sudo apt-get install -y "${packages[@]}"
+          fi
           python3 -m venv "$RUNNER_TEMP/tools"
           "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
           PATH="$RUNNER_TEMP/tools/bin:$PATH" "${build[@]}"

@@ -174,7 +174,7 @@ jobs:
           # and git-cliff pass over it.
           if ! gh release view libraries > /dev/null 2>&1; then
             gh release create libraries --prerelease --latest=false --title "Libraries for building FramePlayerX" \
-              --notes "To install FramePlayerX, get the [latest release]($repo/releases/latest) instead. These are the FFmpeg and depth model builds that go into it, kept here so they aren't built again each time. [How they are built]($repo/tree/main/tools) · [Licences]($repo/tree/main/packaging/licenses)"
+              --notes "To install FramePlayerX, get the [latest release]($repo/releases/latest) instead. These are the FFmpeg and depth model builds that go into it, and a tool that builds it, kept here so they aren't built again each time. [How they are built]($repo/tree/main/tools) · [Licences]($repo/tree/main/packaging/licenses)"
           fi
           # One whose upload broke off is there too, but not as uploaded.
           kept=$(gh release view libraries --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
@@ -323,22 +323,75 @@ jobs:
           name: frameplayerx-linux
           path: dist/
 
-  # The PC version for Windows: its lint, tests and package side by side. The
+  # The PC version for Windows, built on Linux, where the compiler takes half
+  # the time. The cache keeps Microsoft's libraries too (target/xwin).
+  package-windows:
+    if: needs.version.outputs.checks == 'true'
+    needs: [version, libraries]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # As for the Frame's package.
+          fetch-depth: 0
+      - name: Stamp version
+        run: |
+          sed -i 's/^version = .*/version = "${{ needs.version.outputs.version }}"/' crates/frameplayerx/Cargo.toml
+      - uses: ./.github/actions/setup
+        with:
+          cache: package-windows
+          tools: 'true'
+      - uses: ./.github/actions/library
+        with:
+          name: ffmpeg-windows
+      - uses: ./.github/actions/library
+        with:
+          name: depth
+      - uses: ./.github/actions/library
+        with:
+          name: cargo-xwin
+      - name: Package for Windows
+        env:
+          FP_OPENSUBTITLES_API_KEY: ${{ secrets.FP_OPENSUBTITLES_API_KEY || vars.FP_OPENSUBTITLES_API_KEY }}
+        run: tools/package-windows.sh
+      - name: Leave our own crates out of the cache
+        run: tools/clean-own-crates.sh --release --target x86_64-pc-windows-msvc
+      - uses: actions/upload-artifact@v7
+        with:
+          name: frameplayerx-windows
+          path: dist/
+
+  # Starts what Linux built, and makes its setup program, which only Windows
+  # can.
+  windows-setup:
+    if: needs.version.outputs.checks == 'true'
+    needs: [version, package-windows]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: frameplayerx-windows
+          path: package
+      - name: Setup program
+        shell: bash
+        run: tools/windows-setup.sh package/*.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: frameplayerx-windows-setup
+          path: dist/
+
+  # The PC version's lint and tests on Windows itself, side by side. The
   # runners have no GPU, so the drawing tests pass over themselves here. The
-  # tests and the package keep their built libraries; lint, the quickest, only
-  # its downloaded crates, as every target folder takes room from other caches.
+  # tests keep their built libraries; lint, the quicker, only its downloaded
+  # crates, as every target folder takes room from other caches.
   windows:
     if: needs.version.outputs.checks == 'true'
     needs: [version, libraries]
     name: windows (${{ matrix.job }})
     strategy:
       matrix:
-        include:
-          - job: lint
-          - job: test
-            cache: windows-test-libraries
-          - job: package
-            cache: windows-libraries
+        job: [lint, test]
     runs-on: windows-latest
     env:
       # Enough for a backtrace's files and lines; the tests build faster.
@@ -348,9 +401,6 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-        with:
-          # As for the Frame's package.
-          fetch-depth: 0
       - name: Install Rust
         run: rustup toolchain install
       - uses: actions/cache@v6
@@ -362,19 +412,15 @@ jobs:
           key: cargo-windows-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-windows-
       - name: Built libraries
-        if: matrix.cache
+        if: matrix.job == 'test'
         uses: actions/cache@v6
         with:
           path: target/
-          key: ${{ matrix.cache }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: ${{ matrix.cache }}-${{ hashFiles('rust-toolchain.toml') }}-
+          key: windows-test-libraries-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: windows-test-libraries-${{ hashFiles('rust-toolchain.toml') }}-
       - uses: ./.github/actions/library
         with:
           name: ffmpeg-windows
-      - uses: ./.github/actions/library
-        if: matrix.job == 'package'
-        with:
-          name: depth
       - name: Clippy
         if: matrix.job == 'lint'
         run: cargo clippy --workspace --exclude frame-probe --all-targets -- -D warnings
@@ -383,30 +429,16 @@ jobs:
         run: |
           export PATH="$PWD/third_party/ffmpeg/x86_64-windows/lib:$PATH"
           cargo test --workspace --exclude frame-probe --exclude frameplayerx-install
-      - name: Stamp version
-        if: matrix.job == 'package'
-        run: |
-          sed -i 's/^version = .*/version = "${{ needs.version.outputs.version }}"/' crates/frameplayerx/Cargo.toml
-      - name: Package for Windows
-        if: matrix.job == 'package'
-        env:
-          FP_OPENSUBTITLES_API_KEY: ${{ secrets.FP_OPENSUBTITLES_API_KEY || vars.FP_OPENSUBTITLES_API_KEY }}
-        run: tools/package-windows.sh
       - name: Leave our own crates out of the cache
-        if: matrix.cache
-        run: tools/clean-own-crates.sh ${{ matrix.job == 'package' && '--release --target x86_64-pc-windows-msvc' || '' }}
-      - uses: actions/upload-artifact@v7
-        if: matrix.job == 'package'
-        with:
-          name: frameplayerx-windows
-          path: dist/
+        if: matrix.job == 'test'
+        run: tools/clean-own-crates.sh
 
   # One result for the checks above, under the name branch protection asks
   # for: it fails when any of them didn't pass, and passes when a change
   # touched nothing to check.
   check:
     if: always()
-    needs: [version, libraries, lint, test, preview, package, package-linux, windows]
+    needs: [version, libraries, lint, test, preview, package, package-linux, package-windows, windows-setup, windows]
     runs-on: ubuntu-24.04
     steps:
       - name: Every check passed
@@ -417,7 +449,8 @@ jobs:
             ${{ needs.libraries.result }} ${{ needs.lint.result }}
             ${{ needs.test.result }} ${{ needs.preview.result }}
             ${{ needs.package.result }} ${{ needs.package-linux.result }}
-            ${{ needs.windows.result }}
+            ${{ needs.package-windows.result }}
+            ${{ needs.windows-setup.result }} ${{ needs.windows.result }}
         run: |
           if [ "$VERSION" != success ]; then
             echo "::error::the version job ended $VERSION"
@@ -512,6 +545,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: frameplayerx-windows
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: frameplayerx-windows-setup
           path: dist
       - uses: actions/download-artifact@v8
         with:
