@@ -31,7 +31,7 @@ use fp_library::{Library, MediaId, SessionId, TimedTrack};
 use fp_media::thumb::{Crop, Grabber};
 use fp_media::{Player, PlayerState, StreamInfo};
 use fp_sources::urlutil::last_segment;
-use fp_sources::{Source, TranscodeTarget};
+use fp_sources::{Source, TranscodeTarget, WatchSession};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
@@ -78,6 +78,8 @@ pub struct Playback {
     /// the library's.
     pub rating: u8,
     session: Option<SessionId>,
+    /// Until the viewer has it: see [`Self::begin`].
+    beginning: Option<Beginning>,
     pub format: VideoFormat,
     pub evidence: Evidence,
     /// Format the file would have without the user's override.
@@ -158,6 +160,16 @@ pub struct Playback {
     /// Skip intro, Skip credits and Up next as it plays.
     pub skips: skips::Skips,
     pub part: loop_part::LoopPart,
+}
+
+/// What starts once the viewer has the video ([`Playback::begin`]).
+struct Beginning {
+    /// The watch history keeps this play.
+    history: bool,
+    /// Who hears how watching it goes.
+    watch: Option<(Arc<dyn Source>, WatchSession)>,
+    /// Where it starts, seconds.
+    at: f64,
 }
 
 /// What a video keeps when it opens again as it plays, for another quality,
@@ -366,7 +378,7 @@ fn kept_with_video(mut s: ViewSettings, format: VideoFormat) -> ViewSettings {
 /// keeps for the video; it may never answer.
 pub(crate) struct PendingWatch {
     source: Arc<dyn Source>,
-    answer: mpsc::Receiver<fp_sources::WatchSession>,
+    answer: mpsc::Receiver<WatchSession>,
 }
 
 impl PendingWatch {
@@ -986,6 +998,22 @@ impl Playback {
         std::mem::replace(&mut self.format, found.format) != found.format
     }
 
+    /// The viewer has the video: the watch history has it from now on, and its
+    /// server hears of it. One closed without this, as another was picked
+    /// while it opened, was never watched.
+    pub fn begin(&mut self, library: &Library) {
+        let Some(beginning) = self.beginning.take() else {
+            return;
+        };
+        self.session = self
+            .record_id
+            .filter(|_| beginning.history)
+            .and_then(|id| library.start_playback(id).ok());
+        self.watch = beginning.watch.map(|(source, session)| {
+            Watch::start_session(&self.reports, source, session, beginning.at)
+        });
+    }
+
     /// Saves progress every few seconds and at the end.
     pub fn save_progress(&mut self, library: &Library, force: bool) {
         if !force && self.last_save.elapsed().as_secs_f64() < 5.0 {
@@ -1489,26 +1517,24 @@ fn falling_behind(stalls: u64, dropped: u64, shown: u64) -> bool {
     stalls >= 2 || dropped * 20 > dropped + shown
 }
 
-/// Whether the Frame's hardware decoder takes this stream.
+/// Whether there is a hardware decoder here for this stream.
 fn has_hardware_decoder(v: &StreamInfo) -> bool {
-    // Only an AV1 video asks the device.
-    let av1 = v.codec == "av1" && fp_media::av1_hardware();
-    hardware_decodes(v, fp_media::hevc_10bit_hardware(), av1)
+    let besides = match v.codec.as_str() {
+        // Only an AV1 video asks the device.
+        "av1" => fp_media::av1_hardware(),
+        codec => fp_core::on_a_pc() && fp_media::pc_hardware(codec, v.bit_depth > 8),
+    };
+    hardware_decodes(v, fp_media::hevc_10bit_hardware(), besides)
 }
 
-/// 8-bit 4:2:0 HEVC and H.264, and AV1 where the device takes it (`av1`,
-/// [`fp_media::av1_hardware`]), and 10-bit 4:2:0 HEVC and AV1 when
-/// `ten_bit_q10c` (the renderer shows Q10C, see
+/// 8-bit 4:2:0 HEVC and H.264, and any other codec where the device takes it
+/// (`besides`: [`fp_media::av1_hardware`], [`fp_media::pc_hardware`]), and
+/// all but H.264 in 10-bit 4:2:0 when `ten_bit` (the renderer shows it, see
 /// [`fp_media::set_hevc_10bit_hardware`]). Not interlaced H.264, nor video
 /// being deinterlaced, which takes pictures in memory.
-fn hardware_decodes(v: &StreamInfo, ten_bit_q10c: bool, av1: bool) -> bool {
-    let codec = match v.codec.as_str() {
-        "hevc" | "h264" => true,
-        "av1" => av1,
-        _ => false,
-    };
-    let depth = v.bit_depth <= 8
-        || (ten_bit_q10c && matches!(v.codec.as_str(), "hevc" | "av1") && v.bit_depth == 10);
+fn hardware_decodes(v: &StreamInfo, ten_bit: bool, besides: bool) -> bool {
+    let codec = matches!(v.codec.as_str(), "hevc" | "h264") || besides;
+    let depth = v.bit_depth <= 8 || (ten_bit && v.codec != "h264" && v.bit_depth == 10);
     codec
         && depth
         && v.chroma() == "4:2:0"
@@ -2209,8 +2235,13 @@ pub(crate) mod tests {
                 "no hardware decoding for AV1"
             );
         }
-        let n = slow_decode_notice(&stream("vp9", 8), true, None, &nobody).detail;
-        assert!(n.contains("for VP9,"), "{n}");
+        // Direct3D decodes VP9 on a Windows PC; nothing does elsewhere.
+        let vp9 = slow_decode_notice(&stream("vp9", 8), false, None, &nobody).detail;
+        if cfg!(windows) {
+            assert!(vp9.contains("turn on hardware decoding"), "{vp9}");
+        } else {
+            assert!(vp9.contains("for VP9,"), "{vp9}");
+        }
         let room = "other video sessions leave room for 8192x4064, not 8192x4096 10-bit";
         let busy = &E::HardwareBusy(room.into(), nobody.clone());
         let n = slow_decode_notice(&stream("hevc", 8), true, Some(busy), &nobody).detail;
@@ -2334,7 +2365,8 @@ pub(crate) mod tests {
         assert!(!hardware_decodes(&stream("av1", 8), false, false));
         assert!(!hardware_decodes(&stream("av1", 10), true, false));
         assert!(!hardware_decodes(&stream("h264", 10), true, false));
-        assert!(!hardware_decodes(&stream("vp9", 8), true, true));
+        assert!(!hardware_decodes(&stream("vp9", 8), true, false));
+        assert!(hardware_decodes(&stream("vp9", 10), true, true));
         let mut s12 = stream("hevc", 12);
         s12.pixel_format = "yuv420p12le".into();
         assert!(!hardware_decodes(&s12, true, false));

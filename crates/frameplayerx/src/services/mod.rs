@@ -41,15 +41,19 @@ fn is_local_path(location: &str) -> bool {
     fp_core::local::is_path(location)
 }
 
-/// Why a file wasn't deleted; [`crate::errors::delete`] puts it in words.
-#[derive(Debug)]
+/// Why a file wasn't deleted, in English for the log;
+/// [`crate::errors::delete`] puts it in words.
+#[derive(Debug, thiserror::Error)]
 pub enum DeleteError {
     /// No source is set up for where it is, or not the one named.
+    #[error("no source can delete at this location")]
     NoSource,
     /// The card or drive it is on isn't inserted.
+    #[error("the card or drive it is on is not inserted")]
     NotInserted,
-    /// Its server doesn't allow it.
+    #[error("its server doesn't allow it")]
     NotAllowed,
+    #[error(transparent)]
     Source(fp_sources::Error),
 }
 
@@ -201,6 +205,17 @@ impl Opener {
         }
         *write(&self.sources) = map;
         errors
+    }
+
+    /// Names the sources that always exist in the interface's language, once
+    /// that changed.
+    pub fn name_builtin_sources(&self) {
+        let mut sources = write(&self.sources);
+        for c in builtin_sources() {
+            if let Ok(s) = fp_sources::build(&c) {
+                sources.insert(c.id().to_string(), Arc::from(s));
+            }
+        }
     }
 
     pub fn source(&self, id: &str) -> Option<Arc<dyn Source>> {
@@ -435,22 +450,22 @@ impl Opener {
 
     /// Small downloads (thumbnails, scripts) from any http(s) URL.
     pub fn fetch(&self, url: &str, limit: u64) -> Result<Vec<u8>, OpenError> {
-        if url.starts_with(SUBTITLE_SCHEME) || fp_sources::is_source_location(url) {
+        if url.starts_with(SUBTITLE_SCHEME)
+            || fp_sources::is_source_location(url)
+            || url.starts_with(volume::SCHEME)
+            || is_local_path(url)
+        {
             return self.open(url).and_then(|f| read_whole(&*f, limit));
-        }
-        if url.starts_with(volume::SCHEME) {
-            let path = volume::resolve(url).ok_or(OpenError::NotInserted)?;
-            return self.fetch(&path, limit);
-        }
-        if is_local_path(url) {
-            return std::fs::read(url).map_err(OpenError::Read);
         }
         Ok(self.http.get_bytes(url, limit)?)
     }
 }
 
-/// All of `f`, refused past `limit` bytes.
+/// All of `f`, refused past `limit` bytes: unread when its size says so.
 fn read_whole(f: &dyn ByteSource, limit: u64) -> Result<Vec<u8>, OpenError> {
+    if f.size().is_some_and(|size| size > limit) {
+        return Err(OpenError::TooLarge(limit));
+    }
     let mut out = Vec::new();
     let mut chunk = vec![0u8; 64 << 10];
     loop {
@@ -1376,6 +1391,55 @@ mod tests {
         std::fs::write(&path, "not an id!\n").unwrap();
         assert_ne!(device_id(&path), "not an id!");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_over_the_limit_is_not_read() {
+        struct Huge;
+        impl ByteSource for Huge {
+            fn size(&self) -> Option<u64> {
+                Some(17)
+            }
+            fn read_at(&self, _: u64, _: &mut [u8]) -> std::io::Result<usize> {
+                panic!("read")
+            }
+            fn describe(&self) -> String {
+                "huge".into()
+            }
+        }
+        assert!(matches!(
+            read_whole(&Huge, 16),
+            Err(OpenError::TooLarge(16))
+        ));
+        let file = std::env::temp_dir().join(format!("fp-limit-{}.srt", std::process::id()));
+        std::fs::write(&file, [7; 17]).unwrap();
+        let path = fp_core::local::location(&file).unwrap();
+        let opener = Opener::new();
+        let (over, whole) = (opener.fetch(&path, 16), opener.fetch(&path, 17));
+        std::fs::remove_file(&file).unwrap();
+        assert!(matches!(over, Err(OpenError::TooLarge(16))));
+        assert_eq!(whole.unwrap(), [7; 17]);
+        assert!(opener.fetch(&path, 17).unwrap_err().gone());
+    }
+
+    #[test]
+    fn built_in_sources_are_named_again() {
+        let named = |name: &str| {
+            Arc::from(
+                fp_sources::build(&SourceConfig::Local(fp_sources::LocalConfig {
+                    id: REMOVABLE_SOURCE.into(),
+                    name: name.into(),
+                    root: REMOVABLE_ROOT.into(),
+                }))
+                .unwrap(),
+            )
+        };
+        let opener = Opener::new();
+        opener.insert_source(named("Another language"));
+        opener.name_builtin_sources();
+        let source = opener.source(REMOVABLE_SOURCE).unwrap();
+        assert_ne!(source.name(), "Another language");
+        assert!(!source.name().is_empty());
     }
 
     /// A file of `len` bytes that hands out at most 1000 bytes a read, as

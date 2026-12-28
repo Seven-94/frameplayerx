@@ -641,7 +641,7 @@ impl Renderer {
         )?;
         let buffer = readback.buffer;
         self.wait_idle();
-        self.one_shot(|gpu, cmd| {
+        let read = self.one_shot(|gpu, cmd| {
             mem::barrier(
                 gpu,
                 cmd,
@@ -684,11 +684,11 @@ impl Renderer {
                 mem::TRANSFER_READ,
                 mem::SHADER_READ,
             );
-        })?;
+        });
         let n = (extent.width * extent.height * 4) as usize;
-        let px = readback.bytes()[..n].to_vec();
+        let px = read.map(|()| readback.bytes()[..n].to_vec());
         readback.destroy(&self.gpu);
-        Ok((extent.width, extent.height, px))
+        Ok((extent.width, extent.height, px?))
     }
 }
 

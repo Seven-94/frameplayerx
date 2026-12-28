@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "If you pick another video while one is still opening, the first no longer ends up in your watch history.",
+  "de": "Wenn Sie ein anderes Video wählen, während eines noch geöffnet wird, landet das erste nicht mehr in Ihrem Verlauf.",
+  "es": "Si eliges otro vídeo mientras uno todavía se está abriendo, el primero ya no acaba en tu historial.",
+  "fr": "Si vous choisissez une autre vidéo pendant qu’une première s’ouvre encore, celle-ci ne se retrouve plus dans votre historique.",
+  "pl": "Gdy wybierzesz inny film, zanim poprzedni się otworzy, ten poprzedni nie trafia już do historii oglądania.",
+  "ja": "映像が開ききる前に別の映像を選んでも、最初の映像が視聴履歴に残らないようになりました。",
+  "zh-CN": "视频还在打开时改选另一个视频，前一个视频不再出现在观看记录中。",
+  "zh-TW": "影片仍在開啟時改選另一部影片，前一部影片不再出現在觀看記錄中。"
+}

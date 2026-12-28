@@ -56,6 +56,15 @@ impl Error {
             source,
         }
     }
+
+    /// What to keep of it with a video: what the prober said, in the words
+    /// it said it in.
+    pub(crate) fn said(&self) -> String {
+        match self {
+            Error::Probe(said) | Error::Unreachable(said) => said.clone(),
+            e => e.to_string(),
+        }
+    }
 }
 
 /// Result alias used throughout the crate.

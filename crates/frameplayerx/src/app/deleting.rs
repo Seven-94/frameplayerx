@@ -56,7 +56,10 @@ impl App {
             }
             let result = opener
                 .delete_in(target.source_id.as_deref(), &target.location)
-                .map_err(|e| crate::errors::delete(&e));
+                .map_err(|e| {
+                    log::warn!("delete failed: {e}");
+                    crate::errors::delete(&e)
+                });
             Job::Deleted {
                 target,
                 playing: wait_playback,

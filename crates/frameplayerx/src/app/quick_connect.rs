@@ -13,8 +13,10 @@ impl App {
             let addr = fp_sources::urlutil::with_http_scheme(&address);
             Job::QuickConnectInitiated(
                 seq,
-                fp_sources::quick_connect_initiate_url(&addr, insecure_tls)
-                    .map_err(|e| crate::errors::source(&e)),
+                fp_sources::quick_connect_initiate_url(&addr, insecure_tls).map_err(|e| {
+                    log::warn!("Quick Connect: {e}");
+                    crate::errors::source(&e)
+                }),
             )
         });
     }
@@ -27,8 +29,7 @@ impl App {
     ) {
         self.jobs.spawn("quick_connect_poll", move || {
             let addr = fp_sources::urlutil::with_http_scheme(&address);
-            let r = fp_sources::quick_connect_poll_url(&addr, &secret, insecure_tls)
-                .map_err(|e| crate::errors::source(&e));
+            let r = fp_sources::quick_connect_poll_url(&addr, &secret, insecure_tls);
             Job::QuickConnectPolled(secret, r)
         });
     }
@@ -58,7 +59,7 @@ impl App {
     pub(super) fn quick_connect_answer(
         &mut self,
         secret: &str,
-        r: Result<Option<(String, String)>, String>,
+        r: fp_sources::Result<Option<(String, String)>>,
     ) {
         let (token, user_id) = match r {
             Ok(Some(t)) => t,

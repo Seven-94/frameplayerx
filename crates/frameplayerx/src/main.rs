@@ -106,7 +106,11 @@ fn main() {
         eprintln!("FramePlayerX: {e}");
         #[cfg(target_arch = "x86_64")]
         if !headless && fp_core::on_a_pc() {
-            window::tell(&format!("{}\n\n{e}", tr!("window-failed")));
+            let mut said = tr!("window-failed").to_string();
+            if e.is::<headset::NoSteamVr>() {
+                said = format!("{said}\n\n{}", tr!("window-no-steamvr"));
+            }
+            window::tell(&format!("{said}\n\n{e}"));
         }
         std::process::exit(1);
     }

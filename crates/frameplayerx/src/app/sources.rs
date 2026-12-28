@@ -63,6 +63,22 @@ impl App {
             .unwrap_or_else(|| id.to_string())
     }
 
+    /// Names the headset's own places in the interface's language, once that
+    /// changed; the others have the names the user gave them.
+    pub(super) fn name_own_places(&mut self) {
+        self.services.opener.name_builtin_sources();
+        if let Some(open) = self.ui.sources.open.as_mut() {
+            open.name = match open.source.as_str() {
+                crate::services::LOCAL_HUB => tr!("sources-local").into(),
+                crate::services::DOWNLOADS_HUB => tr!("downloads").into(),
+                id => match self.services.opener.source(id) {
+                    Some(source) => source.name().to_string(),
+                    None => return,
+                },
+            };
+        }
+    }
+
     /// Opens a source at its top in the browser its kind gets: the videos
     /// and folders of a library, on the headset or a share, a Jellyfin/Emby
     /// client, a feed's scenes, or folders. One with filters is as it was

@@ -145,6 +145,9 @@ pub fn parse_args() -> Result<Args, String> {
 
 /// Absolute path for local files given on the command line.
 pub fn location(arg: &str) -> String {
+    if let Some(file) = fp_sources::urlutil::file_location(arg) {
+        return file;
+    }
     if arg.contains("://") || arg.starts_with('/') {
         return arg.to_string();
     }

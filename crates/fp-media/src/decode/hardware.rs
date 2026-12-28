@@ -40,6 +40,19 @@ pub fn av1_hardware() -> bool {
     crate::gpu::has_av1()
 }
 
+/// Whether this system has hardware decoders for the codec FFmpeg calls
+/// `name` though the Frame has none: Direct3D's on a Windows PC, for VP9,
+/// MPEG-2 and VC-1, in 8 bits or, with `ten_bit`, in 10.
+pub fn pc_hardware(name: &str, ten_bit: bool) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    return crate::gpu::takes_besides(name, ten_bit);
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        let _ = (name, ten_bit);
+        false
+    }
+}
+
 #[cfg(target_arch = "x86_64")]
 pub(crate) use crate::gpu::SHARED_QUEUE;
 #[cfg(target_arch = "aarch64")]

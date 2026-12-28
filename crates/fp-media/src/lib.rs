@@ -56,8 +56,8 @@ pub(crate) mod vulkan;
 #[cfg(windows)]
 pub use d3d11::set_decoder_gpu;
 pub use decode::{
-    HwDecode, av1_hardware, hardware_sessions, hevc_10bit_hardware, set_hevc_10bit_hardware,
-    set_shared_frames, shared_frames,
+    HwDecode, av1_hardware, hardware_sessions, hevc_10bit_hardware, pc_hardware,
+    set_hevc_10bit_hardware, set_shared_frames, shared_frames,
 };
 pub use frame::{ColorInfo, PixelLayout, Q10cPicture, SharedPicture, VideoFrame};
 pub use info::{MediaInfo, StreamInfo, StreamKind};
@@ -104,10 +104,9 @@ pub enum Error {
     /// The hardware decoder's driver had no session or buffer to spare.
     #[error("{0}")]
     HardwareTaken(String),
-    /// What the server said, asked for its transcoding stream from another
-    /// time.
-    #[error("{0}")]
-    Refused(String),
+    /// Why the server didn't send its transcoding stream from another time.
+    #[error(transparent)]
+    Refused(std::io::Error),
     #[error("audio output: {0}")]
     Audio(String),
     #[error("I/O: {0}")]

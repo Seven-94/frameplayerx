@@ -254,36 +254,52 @@ impl Renderer {
     /// Records and runs commands immediately, waiting for completion.
     pub fn one_shot(&self, f: impl FnOnce(&Gpu, vk::CommandBuffer)) -> Result<()> {
         let d = &self.gpu.device;
-        // SAFETY: temporary command buffer and fence, freed before returning.
+        // SAFETY: temporary command buffer and fence, freed before returning,
+        // once nothing was submitted or its wait is over.
         unsafe {
-            let cmd = d
+            let cmds = d
                 .allocate_command_buffers(
                     &vk::CommandBufferAllocateInfo::default()
                         .command_pool(self.pool)
                         .command_buffer_count(1),
                 )
-                .ctx("one-shot command buffer")?[0];
+                .ctx("one-shot command buffer")?;
+            let r = self.run_and_wait(&cmds, f);
+            d.free_command_buffers(self.pool, &cmds);
+            r
+        }
+    }
+
+    /// Records `f` into the first of `cmds`, runs it and waits for it.
+    ///
+    /// # Safety
+    /// `cmds` holds one command buffer, new from our pool.
+    unsafe fn run_and_wait(
+        &self,
+        cmds: &[vk::CommandBuffer],
+        f: impl FnOnce(&Gpu, vk::CommandBuffer),
+    ) -> Result<()> {
+        let d = &self.gpu.device;
+        // SAFETY: a new command buffer, and a fence destroyed once its wait is
+        // over or nothing was submitted with it.
+        unsafe {
             d.begin_command_buffer(
-                cmd,
+                cmds[0],
                 &vk::CommandBufferBeginInfo::default()
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )
             .ctx("begin")?;
-            f(&self.gpu, cmd);
-            d.end_command_buffer(cmd).ctx("end")?;
+            f(&self.gpu, cmds[0]);
+            d.end_command_buffer(cmds[0]).ctx("end")?;
             let fence = d
                 .create_fence(&vk::FenceCreateInfo::default(), None)
                 .ctx("fence")?;
-            let cmds = [cmd];
-            d.queue_submit(
-                self.gpu.queue,
-                &[vk::SubmitInfo::default().command_buffers(&cmds)],
-                fence,
-            )
-            .ctx("submit")?;
-            let r = d.wait_for_fences(&[fence], true, u64::MAX).ctx("wait");
+            let submit = [vk::SubmitInfo::default().command_buffers(cmds)];
+            let r = d
+                .queue_submit(self.gpu.queue, &submit, fence)
+                .ctx("submit")
+                .and_then(|()| d.wait_for_fences(&[fence], true, u64::MAX).ctx("wait"));
             d.destroy_fence(fence, None);
-            d.free_command_buffers(self.pool, &cmds);
             r
         }
     }

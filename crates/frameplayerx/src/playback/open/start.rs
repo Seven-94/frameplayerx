@@ -183,11 +183,7 @@ impl Start<'_> {
                 start: first,
                 duration: duration.unwrap_or(0.0),
                 restart: target.seekable.then(|| -> fp_media::Restart {
-                    let refused = |e| {
-                        log::warn!("the transcode from another time: {e}");
-                        crate::errors::source(&e)
-                    };
-                    Arc::new(move |at| ask(at).map_err(refused))
+                    Arc::new(move |at| ask(at).map_err(Into::into))
                 }),
             }),
             ..self.config(0.0)

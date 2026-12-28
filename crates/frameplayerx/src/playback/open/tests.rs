@@ -8,7 +8,7 @@ use fp_core::format::{self, ContainerHints, VideoFormat};
 use fp_core::source::SubtitleFile;
 use fp_core::sync::lock;
 use fp_sources::urlutil::last_segment;
-use fp_sources::{Source, TrackChoice, TranscodeTarget};
+use fp_sources::{Source, TrackChoice, TranscodeTarget, WatchEvent, WatchKind, WatchSession};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -175,15 +175,98 @@ fn with_the_history_paused_a_play_keeps_nothing_and_the_history_still_resumes() 
         paused: true,
         ..Default::default()
     };
-    let playback = open(request, &opener, &library, &settings, &Reports::start())
+    let mut playback = open(request, &opener, &library, &settings, &Reports::start())
         .unwrap()
         .playback;
+    playback.begin(&library);
     assert_eq!(playback.record_id, Some(id));
     assert!(!playback.kept_in_history());
     playback.close(&library);
     assert!(library.history(10).unwrap().is_empty());
     // Where a video already in the history was left still counts.
     assert_eq!(resume_point(None, Some(60.0), &settings), Some(60.0));
+}
+
+/// A server with one clip, which notes what it hears of it being watched.
+struct Listening(Mutex<Vec<WatchKind>>);
+
+impl Source for Listening {
+    fn id(&self) -> &str {
+        "listening"
+    }
+    fn name(&self) -> &str {
+        "Listening"
+    }
+    fn kind(&self) -> fp_sources::SourceKind {
+        fp_sources::SourceKind::MediaBrowser
+    }
+    fn describe(&self) -> String {
+        String::new()
+    }
+    fn list(&self, _: Option<&str>) -> fp_sources::Result<Vec<Entry>> {
+        Ok(Vec::new())
+    }
+    fn open(&self, _: &str) -> fp_sources::Result<Arc<dyn fp_core::ByteSource>> {
+        let clip = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../fp-media/tests/data/h264_aac_180_LR.mp4");
+        Ok(Arc::new(fp_core::source::FileSource::open(&clip)?))
+    }
+    fn watch_session(&self, video: &Entry) -> Option<WatchSession> {
+        Some(WatchSession {
+            item: video.location.clone(),
+            title: video.name.clone(),
+            endpoint: None,
+            id: "one".into(),
+            duration_ms: None,
+            media_id: None,
+            audio_stream: None,
+            subtitle_stream: None,
+        })
+    }
+    fn report_watch(&self, _: &WatchSession, event: WatchEvent) -> fp_sources::Result<()> {
+        lock(&self.0).push(event.kind);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_video_that_opened_too_late_was_not_watched() {
+    let library = Library::open_in_memory().unwrap();
+    let server = Arc::new(Listening(Mutex::default()));
+    let opener = Opener::new();
+    opener.insert_source(server.clone());
+    let settings = Settings {
+        hardware_decoding: false,
+        haptics_enabled: false,
+        ..Default::default()
+    };
+    let reports = Reports::start();
+    let clip = fp_sources::location::encode("listening", "item", "clip");
+    let opened = || {
+        let request = OpenRequest {
+            location: clip.clone(),
+            source_id: Some("listening".into()),
+            entry: Some(Entry::new("Clip", &clip, EntryKind::Video)),
+            paused: true,
+            ..Default::default()
+        };
+        open(request, &opener, &library, &settings, &reports)
+            .unwrap()
+            .playback
+    };
+    // Another was picked while it opened.
+    opened().close(&library);
+    reports.flush(Duration::from_secs(5));
+    assert!(library.history(9).unwrap().is_empty());
+    assert!(lock(&server.0).is_empty());
+
+    let mut playback = opened();
+    playback.begin(&library);
+    assert!(playback.kept_in_history());
+    playback.close(&library);
+    reports.flush(Duration::from_secs(5));
+    assert_eq!(library.history(9).unwrap().len(), 1);
+    assert_eq!(*lock(&server.0), [WatchKind::Start, WatchKind::Stop]);
 }
 
 struct RootedClip {
@@ -284,9 +367,10 @@ fn reopen_rooted_clip(legacy_collision: bool) {
         paused: true,
         ..Default::default()
     };
-    let first = open(request, &opener, &library, &settings, &reports)
+    let mut first = open(request, &opener, &library, &settings, &reports)
         .unwrap()
         .playback;
+    first.begin(&library);
     assert_eq!(first.record_id, Some(expected_id));
     assert_eq!(first.settings, expected_view);
     assert_eq!(first.request.entry.as_ref().unwrap().location, stable);
@@ -305,9 +389,10 @@ fn reopen_rooted_clip(legacy_collision: bool) {
         root: "https://new.example/moved/",
         opened: opened.clone(),
     }));
-    let second = open(reopen, &opener, &library, &settings, &reports)
+    let mut second = open(reopen, &opener, &library, &settings, &reports)
         .unwrap()
         .playback;
+    second.begin(&library);
     assert_eq!(second.record_id, Some(expected_id));
     assert_eq!(second.settings, expected_view);
     assert_eq!(second.request.entry.as_ref().unwrap().location, stable);
@@ -411,8 +496,8 @@ impl Source for Unplayable {
         }
         Ok(Arc::new(fp_core::source::MemorySource(vec![7; 64 << 10])))
     }
-    fn watch_session(&self, _: &Entry) -> Option<fp_sources::WatchSession> {
-        Some(fp_sources::WatchSession {
+    fn watch_session(&self, _: &Entry) -> Option<WatchSession> {
+        Some(WatchSession {
             item: "1".into(),
             title: "Film".into(),
             endpoint: None,
@@ -471,7 +556,7 @@ impl Source for Unplayable {
         location: &str,
         id: &str,
         start: f64,
-        session: &fp_sources::WatchSession,
+        session: &WatchSession,
     ) -> fp_sources::Result<Arc<dyn fp_core::ByteSource>> {
         lock(&self.transcode_subtitles).push(session.subtitle_stream.clone());
         lock(&self.transcode_audio).push(session.audio_stream.clone());
@@ -526,8 +611,8 @@ impl Source for OutOfReach {
         lock(&self.asked).push("targets");
         Vec::new()
     }
-    fn watch_session(&self, _: &Entry) -> Option<fp_sources::WatchSession> {
-        self.answers.then(|| fp_sources::WatchSession {
+    fn watch_session(&self, _: &Entry) -> Option<WatchSession> {
+        self.answers.then(|| WatchSession {
             item: "1".into(),
             title: "Film".into(),
             endpoint: None,
@@ -538,11 +623,7 @@ impl Source for OutOfReach {
             subtitle_stream: None,
         })
     }
-    fn report_watch(
-        &self,
-        _: &fp_sources::WatchSession,
-        _: fp_sources::WatchEvent,
-    ) -> fp_sources::Result<()> {
+    fn report_watch(&self, _: &WatchSession, _: WatchEvent) -> fp_sources::Result<()> {
         if self.reports_taken {
             Ok(())
         } else {
@@ -606,6 +687,7 @@ fn play_download(server: Arc<OutOfReach>) -> bool {
     let mut pb = open(req, &opener, &library, &settings, &reports)
         .unwrap()
         .playback;
+    pb.begin(&library);
     assert!(began.elapsed() < Duration::from_secs(10));
     assert!(pb.downloaded && !pb.streams);
     assert_eq!(pb.record_id, Some(id));
@@ -1354,7 +1436,8 @@ fn folder_browsed_video_keeps_sidecar_subtitles_when_opened_from_home_or_history
     };
     let opened = open(browse_req, &opener, &library, &settings, &reports).unwrap();
     assert_eq!(opened.scripts.len(), 1);
-    let pb = opened.playback;
+    let mut pb = opened.playback;
+    pb.begin(&library);
     wait_frame(&pb);
     assert_eq!(pb.subtitle_files.len(), 2);
     assert_eq!(pb.player.subtitles()[0].text, "Beside video");
