@@ -177,7 +177,8 @@ one by itself.
 2. Press **Download and install**, then **Restart now**.
 
 The new version then shows **What's new**: everything that changed since the
-version you had.
+version you had. The website lists
+[what's new in every version](https://frameplayerx.org.uk/changelog).
 
 - **Check now** looks again without restarting.
 - **Check for updates at start**, turned off, leaves checking to you.

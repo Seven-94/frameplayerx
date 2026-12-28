@@ -286,6 +286,30 @@ code {
   gap: 2rem clamp(2rem, 4vw, 3.5rem);
 }
 
+.latest {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 1rem;
+  padding: 0.3rem 0.7rem 0.3rem 0.9rem;
+  border: 1px solid var(--line-hi);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--link);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.latest:hover {
+  background: var(--panel-hi);
+}
+
+.latest svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
 .hero h1 {
   font-size: clamp(2rem, 1.3rem + 1.8vw, 2.625rem);
   line-height: 1.1;
@@ -1319,6 +1343,22 @@ h3 {
 .support-btn.kofi:hover {
   border-color: rgb(255 94 91 / 0.55);
   background: rgb(255 94 91 / 0.14);
+}
+
+/* The changelog: each version under a line of its own. */
+
+.changelog h2 {
+  margin-top: 3rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--line);
+  font-size: 2rem;
+  letter-spacing: -0.02em;
+}
+
+.changelog .release-date {
+  margin-top: 0.25rem;
+  color: var(--text-3);
+  font-size: 0.9375rem;
 }
 
 /* The credits page: the README's section on its own. */
