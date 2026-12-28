@@ -203,8 +203,9 @@ Versions before 0.25 don't do any of this.
 
 Uninstalling removes the app, its entry in the Steam library and its artwork.
 You choose whether your settings, source passwords, watch history, downloads
-and thumbnails go too. If you keep them, a later install picks up where you
-left off. Your own videos are never touched.
+and thumbnails go too. Keep them if you have another copy of FramePlayerX
+installed, as every copy uses the same ones, or if you plan to install it
+again: it then picks up where you left off. Your own videos are never touched.
 
 ### Uninstall on the headset
 
@@ -216,10 +217,10 @@ left off. Your own videos are never touched.
 2. Open `Uninstall-FramePlayerX.desktop` from your Downloads folder, and
    confirm that you trust it.
 3. In the terminal window that opens, confirm, and choose whether to delete
-   your settings and watch history too.
+   your settings, watch history and downloads too.
 
 Or paste this into Konsole. With `--remove --purge` at the end instead, it
-deletes your settings and watch history without asking:
+deletes your settings, watch history and downloads without asking:
 
 ```
 curl -fsSL https://frameplayerx.org.uk/install.sh | bash -s -- --remove

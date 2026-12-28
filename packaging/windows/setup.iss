@@ -72,14 +72,14 @@ Type: filesandordirs; Name: "{app}.old"
 Type: filesandordirs; Name: "{app}.new"
 
 [CustomMessages]
-en.DeleteData=Also delete your FramePlayerX settings, sources, watch history and downloads?%n%nYour own videos stay where they are.
-de.DeleteData=Auch Ihre Einstellungen, Quellen, den Verlauf und die Downloads von FramePlayerX löschen?%n%nIhre eigenen Videos bleiben, wo sie sind.
-es.DeleteData=¿Eliminar también los ajustes, las fuentes, el historial y las descargas de FramePlayerX?%n%nSus propios vídeos se quedan donde están.
-fr.DeleteData=Supprimer aussi les paramètres, les sources, l’historique et les téléchargements de FramePlayerX ?%n%nVos propres vidéos restent où elles sont.
-ja.DeleteData=FramePlayerX の設定、ソース、視聴履歴、ダウンロードも削除しますか？%n%nご自身の動画はそのまま残ります。
-pl.DeleteData=Usunąć też ustawienia, źródła, historię oglądania i pobrane pliki FramePlayerX?%n%nTwoje własne filmy zostaną na miejscu.
-zhCN.DeleteData=是否同时删除 FramePlayerX 的设置、来源、观看记录和下载内容？%n%n你自己的视频会保留在原处。
-zhTW.DeleteData=是否一併刪除 FramePlayerX 的設定、來源、觀看記錄和下載內容？%n%n您自己的影片會保留在原處。
+en.DeleteData=Also delete your FramePlayerX settings, sources, watch history and downloads?%n%nChoose No if you have another copy of FramePlayerX installed or plan to install it again, as every copy uses the same ones.%n%nYour own videos stay where they are.
+de.DeleteData=Auch Ihre Einstellungen, Quellen, den Verlauf und die Downloads von FramePlayerX löschen?%n%nWählen Sie Nein, wenn Sie noch eine andere Kopie von FramePlayerX installiert haben oder es wieder installieren möchten, denn alle Kopien verwenden dieselben Daten.%n%nIhre eigenen Videos bleiben, wo sie sind.
+es.DeleteData=¿Eliminar también los ajustes, las fuentes, el historial y las descargas de FramePlayerX?%n%nElija No si tiene otra copia de FramePlayerX instalada o piensa volver a instalarlo, ya que todas las copias usan los mismos datos.%n%nSus propios vídeos se quedan donde están.
+fr.DeleteData=Supprimer aussi les paramètres, les sources, l’historique et les téléchargements de FramePlayerX ?%n%nChoisissez Non si une autre copie de FramePlayerX est installée ou si vous comptez le réinstaller, car toutes les copies utilisent les mêmes données.%n%nVos propres vidéos restent où elles sont.
+ja.DeleteData=FramePlayerX の設定、ソース、視聴履歴、ダウンロードも削除しますか？%n%nFramePlayerX を別の場所にもインストールしている場合や、再インストールする予定がある場合は、「いいえ」を選んでください。どの FramePlayerX も同じ設定やデータを使います。%n%nご自身の動画はそのまま残ります。
+pl.DeleteData=Usunąć też ustawienia, źródła, historię oglądania i pobrane pliki FramePlayerX?%n%nWybierz Nie, jeśli masz zainstalowaną inną kopię FramePlayerX lub zamierzasz zainstalować go ponownie, bo wszystkie kopie używają tych samych danych.%n%nTwoje własne filmy zostaną na miejscu.
+zhCN.DeleteData=是否同时删除 FramePlayerX 的设置、来源、观看记录和下载内容？%n%n如果还安装了另一份 FramePlayerX，或打算重新安装，请选择“否”，因为每一份都使用相同的设置和数据。%n%n你自己的视频会保留在原处。
+zhTW.DeleteData=是否一併刪除 FramePlayerX 的設定、來源、觀看記錄和下載內容？%n%n如果還安裝了另一份 FramePlayerX，或打算重新安裝，請選擇「否」，因為每一份都使用相同的設定和資料。%n%n您自己的影片會保留在原處。
 
 [Code]
 // Windows lets nobody write to the file of a running program.
