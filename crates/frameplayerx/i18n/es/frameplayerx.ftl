@@ -130,6 +130,7 @@ background-use-global = Usar global
 background-colour = Color
 background-classic = Clásica
 background-luxe = Lujo
+background-grand = Gran sala
 background-den = Refugio
 background-park = Parque
 # Short: a chip. A night sky with northern lights over a dark floor.
@@ -144,7 +145,7 @@ settings-lights-playing-desc = Cuánta luz de la aurora o del cine sigue encendi
 settings-dimming-time = Tiempo de atenuación
 settings-dimming-time-desc = Cuánto tardan las luces en bajar cuando empieza un vídeo. Al pausar, siguen volviendo enseguida.
 settings-film-light = Luz de la película
-settings-film-light-desc = La imagen de la pantalla ilumina suavemente las paredes, el techo y las butacas con sus propios colores, en los cines Clásica, Lujo y Refugio.
+settings-film-light-desc = La imagen de la pantalla ilumina suavemente las paredes, el techo y las butacas con sus propios colores, en los cines Clásica, Lujo, Gran sala y Refugio.
 settings-film-light-strength = Intensidad de la luz de la película
 background-black = Negro
 background-dark-grey = Gris oscuro

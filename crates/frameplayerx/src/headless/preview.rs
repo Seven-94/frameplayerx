@@ -27,8 +27,8 @@
 //! | `foveation off/low/high` | set Settings › General › Display › Foveated rendering |
 //! | `anti-shimmer on/off` | set Settings › General › Display › Anti-shimmer |
 //! | `film-light on/off/PERCENT` | set Settings › Environment › Dimming › Film light, and how strong it is |
-//! | `environment classic/luxe/den/park/dark` | set the global flat-video background |
-//! | `video-environment classic/luxe/den/park/dark/global` | set the open video's background |
+//! | `environment classic/luxe/grand/den/park/dark` | set the global flat-video background |
+//! | `video-environment classic/luxe/grand/den/park/dark/global` | set the open video's background |
 //! | `format-flat` | play the open video on a flat screen, keeping its stereo layout |
 //! | `hide-controls` | hide floating panels and controller rays while a video plays |
 //! | `aim YAW PITCH` | controller ray direction in degrees |
@@ -652,6 +652,7 @@ impl Sim {
                 let choice = match parts.get(1).copied() {
                     Some("classic") => Classic,
                     Some("luxe") => Luxe,
+                    Some("grand") => Grand,
                     Some("den") => Den,
                     Some("park") => Park,
                     Some("dark") => Colour,
@@ -659,7 +660,7 @@ impl Sim {
                     Some("global") if local => UseGlobal,
                     _ => {
                         return Err(
-                            "expected classic, luxe, den, park, dark, aurora, or global for a video"
+                            "expected classic, luxe, grand, den, park, dark, aurora, or global for a video"
                                 .into(),
                         );
                     }

@@ -23,6 +23,8 @@ pub enum BackgroundEnvironment {
     Colour,
     Classic,
     Luxe,
+    /// A hall with a giant screen.
+    Grand,
     /// The den: a modern flat at night, its lamps on.
     Den,
     /// An open-air cinema in a park under the stars.
@@ -116,6 +118,9 @@ pub struct ViewSettings {
     /// The cinema row to sit in, 1 being the front row; `None` follows
     /// Settings › Environment.
     pub cinema_row: Option<u8>,
+    /// The same in the Grand, where every row is much farther from the
+    /// screen.
+    pub grand_row: Option<u8>,
     /// How much the cinema's screen curves, from 0 (flat) to 1 (as deep as
     /// the room allows); `None` follows Settings › Environment.
     pub cinema_curvature: Option<f32>,
@@ -219,6 +224,7 @@ impl Default for ViewSettings {
             background: BACKGROUND,
             environment: BackgroundEnvironment::UseGlobal,
             cinema_row: None,
+            grand_row: None,
             cinema_curvature: None,
             screen_size: None,
             seat_distance: None,

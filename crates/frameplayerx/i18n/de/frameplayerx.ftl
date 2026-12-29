@@ -130,6 +130,7 @@ background-use-global = Global verwenden
 background-colour = Farbe
 background-classic = Klassik
 background-luxe = Luxus
+background-grand = Großer Saal
 background-den = Refugium
 background-park = Park
 # Short: a chip. A night sky with northern lights over a dark floor.
@@ -144,7 +145,7 @@ settings-lights-playing-desc = Wie viel Licht des Polarlichts oder des Kinos an 
 settings-dimming-time = Abdunkelzeit
 settings-dimming-time-desc = Wie lange das Licht zum Abdunkeln braucht, wenn ein Video startet. Wenn Sie pausieren, geht es weiterhin schnell wieder an.
 settings-film-light = Filmlicht
-settings-film-light-desc = Das Bild auf der Leinwand beleuchtet Wände, Decke und Sitze sanft in seinen eigenen Farben, in den Kinos Klassik, Luxus und Refugium.
+settings-film-light-desc = Das Bild auf der Leinwand beleuchtet Wände, Decke und Sitze sanft in seinen eigenen Farben, in den Kinos Klassik, Luxus, Großer Saal und Refugium.
 settings-film-light-strength = Stärke des Filmlichts
 background-black = Schwarz
 background-dark-grey = Dunkelgrau

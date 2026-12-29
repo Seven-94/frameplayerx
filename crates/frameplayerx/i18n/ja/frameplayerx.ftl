@@ -130,6 +130,7 @@ background-use-global = 全体の設定
 background-colour = 色
 background-classic = クラシック
 background-luxe = ラグジュアリー
+background-grand = グランド
 background-den = 隠れ家
 background-park = 公園
 # Short: a chip. A night sky with northern lights over a dark floor.
@@ -144,7 +145,7 @@ settings-lights-playing-desc = 映像の再生中にオーロラや映画館の�
 settings-dimming-time = 暗くなるまでの時間
 settings-dimming-time-desc = 映像の再生が始まってから照明が暗くなるまでの時間。一時停止すると、これまでどおりすぐに明るくなります。
 settings-film-light = 映像の光
-settings-film-light-desc = クラシック、ラグジュアリー、隠れ家の映画館で、スクリーンの映像がその色のまま壁や天井、座席をやわらかく照らします。
+settings-film-light-desc = クラシック、ラグジュアリー、グランド、隠れ家の映画館で、スクリーンの映像がその色のまま壁や天井、座席をやわらかく照らします。
 settings-film-light-strength = 映像の光の強さ
 background-black = 黒
 background-dark-grey = ダークグレー

@@ -130,6 +130,7 @@ background-use-global = 使用全局
 background-colour = 颜色
 background-classic = 经典厅
 background-luxe = 豪华厅
+background-grand = 巨幕厅
 background-den = 小窝
 background-park = 公园
 # Short: a chip. A night sky with northern lights over a dark floor.
@@ -144,7 +145,7 @@ settings-lights-playing-desc = 视频播放时极光或影厅保留多少光亮�
 settings-dimming-time = 调暗时长
 settings-dimming-time-desc = 视频开始播放后灯光调暗所需的时间。暂停时灯光仍会很快亮起。
 settings-film-light = 影片光
-settings-film-light-desc = 在经典厅、豪华厅和小窝中，银幕上的画面会以自身的颜色柔和地照亮墙壁、天花板和座椅。
+settings-film-light-desc = 在经典厅、豪华厅、巨幕厅和小窝中，银幕上的画面会以自身的颜色柔和地照亮墙壁、天花板和座椅。
 settings-film-light-strength = 影片光强度
 background-black = 黑色
 background-dark-grey = 深灰

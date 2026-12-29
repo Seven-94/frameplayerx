@@ -1417,10 +1417,12 @@ under [Background](#background):
 |---|---|---|
 | **Classic** | A stadium hall with red velvet seats | **Row** picks your row; 1 is the front |
 | **Luxe** | An open room with neon lights and leather recliners | **Row**, as in the Classic |
+| **Grand** | A huge hall with a screen 32 metres wide | **Row**, set apart from the other two's; it starts at 7 of 12 |
 | **Den** | A flat high over Manhattan at night | On the sofa; **Screen size** makes the screen small, medium or large |
 | **Park** | An open-air cinema under the stars | On a blanket; **Distance** moves it, from 16 to 45 metres |
 
-**Curvature** curves the screen of the Classic and the Luxe round you.
+**Curvature** curves the screen of the Classic, the Luxe and the Grand round
+you.
 
 **Film light** lets the picture on the screen softly light the walls, the
 ceiling and the seats in its own colours, in every cinema but the Park. **Film

@@ -322,6 +322,7 @@ impl App {
                         p.settings.screen_distance = d.screen_distance;
                         p.settings.screen_height = d.screen_height;
                         p.settings.cinema_row = None;
+                        p.settings.grand_row = None;
                         p.settings.screen_size = None;
                         p.settings.seat_distance = None;
                     }
@@ -469,7 +470,7 @@ impl App {
             tr!("toast-screen-size", size = name)
         } else {
             let rows = room.rows();
-            let now = p.cinema_row(&self.settings).min(rows);
+            let now = p.cinema_row(&self.settings, room).min(rows);
             let row = if d > 0.0 {
                 now.saturating_sub(1).max(1)
             } else {
@@ -478,7 +479,7 @@ impl App {
             if row == now {
                 return;
             }
-            p.settings.cinema_row = Some(row);
+            crate::settings::set_row_in(&mut p.settings, room, row);
             tr!("toast-row", row = row)
         };
         p.settings_dirty = true;

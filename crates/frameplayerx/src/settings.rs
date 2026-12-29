@@ -7,6 +7,7 @@ use fp_core::view::{BackgroundEnvironment, Dialogue, Preset, ViewSettings};
 use fp_haptics::HapticsSettings;
 use fp_media::audio::{mix, output::Backend};
 use fp_remote::config::RemoteConfig;
+use fp_render::CinemaRoom;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -127,6 +128,9 @@ pub const DEFAULT_PLAY_ALL_LIMIT: usize = 300;
 /// The cinema row videos start in: the second, about as large a picture as
 /// the floating screen's default.
 pub const DEFAULT_CINEMA_ROW: u8 = 2;
+/// The same in the Grand: from its front rows the screen is too high to watch
+/// for long.
+pub const DEFAULT_GRAND_ROW: u8 = 7;
 /// Medium, of Small, Medium and Large.
 pub const DEFAULT_SCREEN_SIZE: u8 = 2;
 
@@ -151,6 +155,29 @@ impl Default for ScreenGlow {
     }
 }
 
+/// The row of `room` that `view` has of its own.
+pub fn row_in(view: &ViewSettings, room: CinemaRoom) -> Option<u8> {
+    match room {
+        CinemaRoom::Grand => view.grand_row,
+        _ => view.cinema_row,
+    }
+}
+
+pub fn set_row_in(view: &mut ViewSettings, room: CinemaRoom, row: u8) {
+    match room {
+        CinemaRoom::Grand => view.grand_row = Some(row),
+        _ => view.cinema_row = Some(row),
+    }
+}
+
+/// The row videos start in in `room`.
+pub fn default_row(room: CinemaRoom) -> u8 {
+    match room {
+        CinemaRoom::Grand => DEFAULT_GRAND_ROW,
+        _ => DEFAULT_CINEMA_ROW,
+    }
+}
+
 impl ScreenGlow {
     /// What the renderer draws for a video with `view`'s adjustments: its
     /// own where it has them, else these; nothing while it is off.
@@ -169,7 +196,7 @@ impl ScreenGlow {
 /// it at 1, none at 0, the stars, step lights and exit signs too), how long in
 /// seconds they take to go down when it starts ([`HOUSE_LIGHTS_DIM_SECS`]),
 /// and whether the film lights the cinemas that can be
-/// ([`fp_render::CinemaRoom::film_light`]) and how strongly ([`FILM_STRENGTH`]).
+/// ([`CinemaRoom::film_light`]) and how strongly ([`FILM_STRENGTH`]).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HouseLights {
@@ -609,13 +636,13 @@ impl Settings {
         self.default_view.environment = environment;
     }
 
-    /// The cinema row for videos that follow Settings › Environment.
-    pub fn cinema_row(&self) -> u8 {
-        self.default_view.cinema_row.unwrap_or(DEFAULT_CINEMA_ROW)
+    /// The row of `room` for videos that follow Settings › Environment.
+    pub fn cinema_row(&self, room: CinemaRoom) -> u8 {
+        row_in(&self.default_view, room).unwrap_or(default_row(room))
     }
 
-    pub fn set_cinema_row(&mut self, row: u8) {
-        self.default_view.cinema_row = Some(row);
+    pub fn set_cinema_row(&mut self, room: CinemaRoom, row: u8) {
+        set_row_in(&mut self.default_view, room, row);
     }
 
     /// The den's screen size for videos that follow Settings ›
@@ -694,6 +721,7 @@ impl Settings {
             focus_own: Some(false),
             environment: BackgroundEnvironment::UseGlobal,
             cinema_row: None,
+            grand_row: None,
             cinema_curvature: None,
             screen_size: None,
             seat_distance: None,
@@ -727,6 +755,7 @@ impl Settings {
         let start = crate::playback::room_for(environment)
             .filter(|room| room.distances().is_some())
             .map(|room| room.distance(None));
+        let row = |room| Some(row_in(&view, room).unwrap_or(self.cinema_row(room)));
         let glow = &self.screen_glow;
         let lights = self.house_lights.of(&view);
         let sound = self.sound.of(&view);
@@ -734,7 +763,8 @@ impl Settings {
         ViewSettings {
             environment,
             background,
-            cinema_row: Some(view.cinema_row.unwrap_or(self.cinema_row())),
+            cinema_row: row(CinemaRoom::Classic),
+            grand_row: row(CinemaRoom::Grand),
             cinema_curvature: Some(view.cinema_curvature.unwrap_or(self.cinema_curvature())),
             screen_size: Some(view.screen_size.unwrap_or(self.screen_size())),
             seat_distance: view.seat_distance.or(self.seat_distance()).or(start),
@@ -1450,20 +1480,24 @@ mod tests {
             BackgroundEnvironment::Colour
         );
         let mut cinema = Settings::default();
-        assert_eq!(cinema.cinema_row(), DEFAULT_CINEMA_ROW);
+        assert_eq!(cinema.cinema_row(CinemaRoom::Luxe), DEFAULT_CINEMA_ROW);
+        assert_eq!(cinema.cinema_row(CinemaRoom::Grand), DEFAULT_GRAND_ROW);
         cinema.set_environment(BackgroundEnvironment::Classic);
-        cinema.set_cinema_row(5);
+        cinema.set_cinema_row(CinemaRoom::Classic, 5);
+        cinema.set_cinema_row(CinemaRoom::Grand, 9);
         cinema.set_cinema_curvature(0.5);
         cinema.set_screen_size(3);
         cinema.set_seat_distance(4.0);
         cinema.save(&path).unwrap();
         let cinema = Settings::load(&path);
         assert_eq!(cinema.environment(), BackgroundEnvironment::Classic);
-        assert_eq!(cinema.cinema_row(), 5);
+        assert_eq!(cinema.cinema_row(CinemaRoom::Luxe), 5, "one for both");
+        assert_eq!(cinema.cinema_row(CinemaRoom::Grand), 9, "and its own");
         assert_eq!(cinema.cinema_curvature(), 0.5);
         let view = cinema.new_video_view();
         assert_eq!(view.environment, BackgroundEnvironment::UseGlobal);
         assert_eq!(view.cinema_row, None, "a new video follows the global row");
+        assert_eq!(view.grand_row, None);
         assert_eq!(view.cinema_curvature, None, "and the global curve");
         assert_eq!(view.screen_size, None, "and the global screen size");
         assert_eq!(view.seat_distance, None, "and the global seat distance");

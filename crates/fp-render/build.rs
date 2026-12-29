@@ -140,7 +140,7 @@ struct ScreenParams {
 }
 
 fn prepare_cinema(out: &Path) {
-    let rooms = ["classic", "luxe", "den", "park"].map(cinema_asset);
+    let rooms = ["classic", "luxe", "grand", "den", "park"].map(cinema_asset);
     std::fs::write(
         out.join("cinema_assets.rs"),
         format!(

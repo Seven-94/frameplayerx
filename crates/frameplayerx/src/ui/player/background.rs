@@ -41,6 +41,11 @@ fn environment_picker(
             tr!("background-luxe"),
             CinemaRoom::Luxe.is_available(),
         ),
+        (
+            Grand,
+            tr!("background-grand"),
+            CinemaRoom::Grand.is_available(),
+        ),
         (Den, tr!("background-den"), CinemaRoom::Den.is_available()),
         (
             Park,
@@ -80,8 +85,8 @@ pub(crate) fn global_background(ui: &mut egui::Ui, settings: &mut crate::setting
     } else if let Some(room) = crate::playback::room_for(settings.environment()) {
         ui.label(RichText::new(tr!("background-room-desc")).color(theme::TEXT_3));
         let seat = Seat {
-            row: settings.cinema_row(),
-            row_default: crate::settings::DEFAULT_CINEMA_ROW,
+            row: settings.cinema_row(room),
+            row_default: crate::settings::default_row(room),
             curvature: settings.cinema_curvature(),
             curvature_default: 0.0,
             size: settings.screen_size(),
@@ -90,7 +95,7 @@ pub(crate) fn global_background(ui: &mut egui::Ui, settings: &mut crate::setting
         };
         let pick = seat_sliders(ui, room, seat);
         if let Some(row) = pick.row {
-            settings.set_cinema_row(row);
+            settings.set_cinema_row(room, row);
         }
         if let Some(curvature) = pick.curvature {
             settings.set_cinema_curvature(curvature);
@@ -441,8 +446,8 @@ pub(super) fn video_background(
     }
     if let Some(room) = crate::playback::room_for(environment).filter(|_| rooms) {
         let seat = Seat {
-            row: view.cinema_row.unwrap_or_else(|| settings.cinema_row()),
-            row_default: settings.cinema_row(),
+            row: crate::settings::row_in(view, room).unwrap_or_else(|| settings.cinema_row(room)),
+            row_default: settings.cinema_row(room),
             curvature: view
                 .cinema_curvature
                 .unwrap_or_else(|| settings.cinema_curvature()),
@@ -452,7 +457,9 @@ pub(super) fn video_background(
             distance_default: settings.seat_distance(),
         };
         let pick = seat_sliders(ui, room, seat);
-        view.cinema_row = pick.row.or(view.cinema_row);
+        if let Some(row) = pick.row {
+            crate::settings::set_row_in(view, room, row);
+        }
         view.cinema_curvature = pick.curvature.or(view.cinema_curvature);
         view.screen_size = pick.size.or(view.screen_size);
         view.seat_distance = pick.distance.or(view.seat_distance);

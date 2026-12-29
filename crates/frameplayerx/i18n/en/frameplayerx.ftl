@@ -187,6 +187,8 @@ background-colour = Colour
 background-classic = Classic
 # Short: a chip. A modern cinema room with neon lights and leather recliners.
 background-luxe = Luxe
+# Short: a chip. A huge cinema room with a giant screen.
+background-grand = Grand
 background-den = Den
 background-park = Park
 # Short: a chip. A night sky with northern lights over a dark floor.
@@ -201,7 +203,7 @@ settings-lights-playing-desc = How much of the aurora's or the cinema's light st
 settings-dimming-time = Dimming time
 settings-dimming-time-desc = How long the lights take to go down when a video starts. They still come up quickly when you pause.
 settings-film-light = Film light
-settings-film-light-desc = The picture on the screen softly lights the walls, the ceiling and the seats in its own colours, in the Classic, the Luxe and the Den.
+settings-film-light-desc = The picture on the screen softly lights the walls, the ceiling and the seats in its own colours, in the Classic, the Luxe, the Grand and the Den.
 settings-film-light-strength = Film light strength
 # Short: a chip.
 background-black = Black

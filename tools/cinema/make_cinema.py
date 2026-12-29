@@ -688,9 +688,14 @@ def build_screen_wall(mats, c):
 
 
 def max_curvature():
-    """The most the screen may curve, as 1 over its radius: its masking's
-    outer edges then come forward to 10 cm short of the stage's front."""
-    half, depth = SCREEN_W / 2 + MASKING, -STAGE_Y - 0.1
+    """The most the screen may curve: its masking's outer edges then come
+    forward to 10 cm short of the stage's front."""
+    return curvature(SCREEN_W / 2 + MASKING, -STAGE_Y - 0.1)
+
+
+def curvature(half, depth):
+    """1 over the radius of the curve that brings the edges of something
+    `half` wide each way forward by `depth`."""
     lo, hi = half, 1e4
     for _ in range(60):
         r = (lo + hi) / 2
@@ -1311,11 +1316,12 @@ def leather_texture(seat, path, size=2048):
     print("Wrote", path.name, flush=True)
 
 
-def detail_texture(path, size=512, seed=11):
+def detail_texture(path, own=None, size=512, seed=11):
     """Writes the tiling patterns, one a channel: velvet pile, a woven
-    fabric, carpet pile and a leather grain. Each averages mid-grey, so the
-    player's smaller mipmaps of it fade to nothing where a pattern would be
-    too fine to see and could only shimmer."""
+    fabric, carpet pile and a leather grain, or a room's `own` in place of any,
+    from -1 to 1. Each averages mid-grey, so the player's smaller mipmaps of it
+    fade to nothing where a pattern would be too fine to see and could only
+    shimmer."""
     rng = np.random.default_rng(seed)
     f = np.fft.fftfreq(size)
     radius = np.hypot(*np.meshgrid(f, f))
@@ -1370,9 +1376,9 @@ def detail_texture(path, size=512, seed=11):
         cells(40) + 0.15 * noise(3),
     ]
     channels = []
-    for p in patterns:
-        p = (p - p.mean()) / p.std()
-        channels.append(np.clip(np.round(127.5 + 127.5 * p / 3.0), 0, 255))
+    for i, p in enumerate(patterns):
+        p = own[i] - own[i].mean() if own and i in own else (p - p.mean()) / p.std() / 3.0
+        channels.append(np.clip(np.round(127.5 + 127.5 * p), 0, 255))
     rgba = np.stack(channels, axis=-1).astype(np.uint8)
     rows = b"".join(b"\0" + row.tobytes() for row in rgba)
 

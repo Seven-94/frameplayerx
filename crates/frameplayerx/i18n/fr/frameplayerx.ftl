@@ -130,6 +130,7 @@ background-use-global = Réglages globaux
 background-colour = Couleur
 background-classic = Classique
 background-luxe = Luxe
+background-grand = Grande salle
 background-den = Cocon
 background-park = Parc
 # Short: a chip. A night sky with northern lights over a dark floor.
@@ -144,7 +145,7 @@ settings-lights-playing-desc = La part de la lumière de l’aurore ou de la sal
 settings-dimming-time = Durée de baisse des lumières
 settings-dimming-time-desc = Le temps que mettent les lumières à baisser quand une vidéo démarre. Elles se rallument toujours vite quand vous mettez en pause.
 settings-film-light = Lumière du film
-settings-film-light-desc = L’image à l’écran éclaire doucement les murs, le plafond et les fauteuils de ses propres couleurs, dans les cinémas Classique, Luxe et Cocon.
+settings-film-light-desc = L’image à l’écran éclaire doucement les murs, le plafond et les fauteuils de ses propres couleurs, dans les cinémas Classique, Luxe, Grande salle et Cocon.
 settings-film-light-strength = Intensité de la lumière du film
 background-black = Noir
 background-dark-grey = Gris foncé

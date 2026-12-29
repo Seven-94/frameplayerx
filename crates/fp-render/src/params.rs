@@ -300,6 +300,7 @@ static FAILED: [AtomicBool; CinemaRoom::ALL.len()] =
 pub enum CinemaRoom {
     Classic,
     Luxe,
+    Grand,
     Den,
     Park,
 }
@@ -314,9 +315,10 @@ pub struct Walls {
 }
 
 impl CinemaRoom {
-    pub const ALL: [CinemaRoom; 4] = [
+    pub const ALL: [CinemaRoom; 5] = [
         CinemaRoom::Classic,
         CinemaRoom::Luxe,
+        CinemaRoom::Grand,
         CinemaRoom::Den,
         CinemaRoom::Park,
     ];

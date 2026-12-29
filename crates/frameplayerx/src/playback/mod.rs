@@ -556,6 +556,7 @@ pub fn room_for(environment: BackgroundEnvironment) -> Option<fp_render::CinemaR
     let room = match environment {
         BackgroundEnvironment::Classic => fp_render::CinemaRoom::Classic,
         BackgroundEnvironment::Luxe => fp_render::CinemaRoom::Luxe,
+        BackgroundEnvironment::Grand => fp_render::CinemaRoom::Grand,
         BackgroundEnvironment::Den => fp_render::CinemaRoom::Den,
         BackgroundEnvironment::Park => fp_render::CinemaRoom::Park,
         BackgroundEnvironment::Colour
@@ -834,11 +835,9 @@ impl Playback {
         room_for(environment).filter(|_| self.format.projection == format::Projection::Flat)
     }
 
-    /// The cinema row this video sits in, its own or the global one.
-    pub fn cinema_row(&self, settings: &Settings) -> u8 {
-        self.settings
-            .cinema_row
-            .unwrap_or_else(|| settings.cinema_row())
+    /// The row of `room` this video sits in, its own or the global one.
+    pub fn cinema_row(&self, settings: &Settings, room: fp_render::CinemaRoom) -> u8 {
+        crate::settings::row_in(&self.settings, room).unwrap_or_else(|| settings.cinema_row(room))
     }
 
     /// The size of the room's screen for this video, its own or the global

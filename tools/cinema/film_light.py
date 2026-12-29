@@ -9,7 +9,8 @@ DIR, or to the Den that make_den.py did (with --models, as there): it writes
 film.bin and cinema.bin, the latter with the walls, floors and ceiling cut into
 pieces, as the light is kept at the pieces' corners, and beside each texture a
 grey one of how bright the surfaces on it are themselves. The baked textures
-stay as they are: what is black on them can still be lit.
+stay as they are: what is black on them can still be lit. make_grand.py bakes
+its film light with the same functions.
 
 The screen is split into ACROSS x DOWN parts. For each, film.bin holds how much
 of its light reaches each corner; for the seats, which share one mesh, how much

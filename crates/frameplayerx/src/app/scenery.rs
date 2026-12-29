@@ -270,7 +270,7 @@ fn seated(
     let seat = if room.distances().is_some() {
         room.seat_away(p.seat_distance(settings))
     } else {
-        room.seat(p.cinema_row(settings))
+        room.seat(p.cinema_row(settings, room))
     };
     let house = settings.house_lights.of(&p.settings);
     CinemaParams {
