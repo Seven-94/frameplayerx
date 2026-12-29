@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Depth, on the adjust panel's VR tab, now goes twice as far in both directions, for 3D videos where something very close still looks double.",
+  "de": "„Tiefe“ im Anpassen-Panel unter „VR“ reicht jetzt in beide Richtungen doppelt so weit, für 3D-Videos, in denen sehr Nahes noch doppelt erscheint.",
+  "es": "Profundidad, en la pestaña VR del panel Ajustar, llega ahora el doble de lejos en ambos sentidos, para los vídeos 3D en los que algo muy cercano todavía se ve doble.",
+  "fr": "Profondeur, dans l’onglet VR du panneau Ajuster, va désormais deux fois plus loin dans les deux sens, pour les vidéos 3D où ce qui est très proche paraît encore double.",
+  "pl": "Głębia, na karcie VR panelu dostosowania, ma teraz dwa razy większy zakres w obie strony, dla filmów 3D, w których coś bardzo bliskiego nadal się rozdwaja.",
+  "ja": "調整パネルの「VR」タブにある「奥行き」を、上下どちらにもこれまでの2倍まで調整できるようになりました。とても近くのものがまだ二重に見える3D映像に役立ちます。",
+  "zh-CN": "调整面板“VR”标签页中的“深度”现在向两个方向的可调范围都扩大到原来的两倍，适合很近的东西仍有重影的 3D 视频。",
+  "zh-TW": "調整面板「VR」分頁中的「深度」現在往兩個方向的可調範圍都擴大為原來的兩倍，適合很近的東西仍出現疊影的 3D 影片。"
+}
