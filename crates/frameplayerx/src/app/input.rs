@@ -251,7 +251,7 @@ impl App {
                     let (height, most, lift) = if movable {
                         (&mut p.settings.screen_height, SCREEN_HEIGHT_MAX, lift)
                     } else {
-                        (&mut p.settings.height, 1.0, 0.0)
+                        (&mut p.settings.height, *VIEWER_OFFSET.end(), 0.0)
                     };
                     *height = (*height + lift + d).clamp(-most, most);
                     p.settings_dirty = true;

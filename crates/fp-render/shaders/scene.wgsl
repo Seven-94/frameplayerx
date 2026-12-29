@@ -192,7 +192,7 @@ fn zoom_dir(d: vec3<f32>, zoom: f32) -> vec3<f32> {
 // same `p`, so the video's own stereo depth is kept.
 fn off_centre(d: vec3<f32>, p: vec3<f32>, r: f32) -> vec3<f32> {
     if (dot(p, p) < 1e-8) { return d; }
-    let q = p * min(1.0, 0.9 * r / length(p));
+    let q = p * min(1.0, 0.95 * r / length(p));
     let b = dot(q, d);
     let t = -b + sqrt(b * b - dot(q, q) + r * r);
     return normalize(q + t * d);

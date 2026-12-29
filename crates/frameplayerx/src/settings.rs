@@ -115,6 +115,10 @@ pub const UI_SCALES: std::ops::RangeInclusive<f32> = 0.8..=1.5;
 
 /// How far a flat screen can be raised or lowered, metres.
 pub const SCREEN_HEIGHT_MAX: f32 = 3.0;
+/// How far the viewer can move inside a 180°/360° video, metres: up or down,
+/// and towards the front of the picture or back. At both ends at once it
+/// still fits in the sphere the renderer draws the video on.
+pub const VIEWER_OFFSET: std::ops::RangeInclusive<f32> = -2.0..=2.0;
 /// How wide (its longer side) a flat screen can be, metres.
 pub const SCREEN_WIDTH: std::ops::RangeInclusive<f32> = 0.5..=30.0;
 
