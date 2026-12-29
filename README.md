@@ -147,12 +147,16 @@ FramePlayerX began as a fork of [FramePlayer](https://github.com/yellkell/framep
 - The park's picnic things and the photograph its far trees are cut out of are from [Poly Haven](https://polyhaven.com/) and its grass from [ambientCG](https://ambientcg.com/), all CC0; its food van is lettered in [Limelight](https://fonts.google.com/specimen/Limelight) and [Amatic SC](https://fonts.google.com/specimen/Amatic+SC) (OFL)
 - Reading hardware-decoded frames straight from the decoder's buffers, without copying them, follows [VideoFrameVR](https://github.com/seaweeduk/VideoFrameVR)'s approach ([#122](https://github.com/remotesojourner/frameplayerx/pull/122))
 - The Luxe cinema's recliners are [Recliner Brown_Leather](https://sketchfab.com/3d-models/recliner-brown-leather-4e3e06cf74fe48c8b7472a3549f6b5d2) by [Puneet Sharma](https://sketchfab.com/Eshi_Nito), licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)
-- The videos in the screenshots are [a ride through the Alps](https://www.youtube.com/watch?v=57bicze2rFU) by ImRidingNow ([CC BY](https://creativecommons.org/licenses/by/3.0/), cut and turned); [Sintel](https://durian.blender.org/), [Big Buck Bunny](https://peach.blender.org/) and [Tears of Steel](https://mango.blender.org/) (CC BY 3.0), [Spring](https://studio.blender.org/films/spring/) and [Cosmos Laundromat](https://studio.blender.org/films/cosmos-laundromat/) (CC BY 4.0), © Blender Foundation; and panoramas from [Poly Haven](https://polyhaven.com/) (CC0)
+- The videos in the screenshots are [a ride through the Alps](https://www.youtube.com/watch?v=57bicze2rFU) by ImRidingNow ([CC BY](https://creativecommons.org/licenses/by/3.0/), cut and turned); [Sintel](https://durian.blender.org/), [Big Buck Bunny](https://peach.blender.org/) and [Tears of Steel](https://mango.blender.org/) (CC BY 3.0), [Spring](https://studio.blender.org/films/spring/) (cropped to fill the Grand's screen) and [Cosmos Laundromat](https://studio.blender.org/films/cosmos-laundromat/) (CC BY 4.0), © Blender Foundation; and panoramas from [Poly Haven](https://polyhaven.com/) (CC0)
 - The passthrough mask format, the DeoVR remote API, the DeoVR feed and the HereSphere API come from those players; FramePlayerX implements them so the videos, servers and phone apps made for them work with it
 
 ---
 
 ## Screenshots
+
+| Cinema: the Grand |
+| :---: |
+| ![A huge hall with a giant screen above rows of seats](assets/screenshots/cinema-grand.jpg) |
 
 | Home | Player |
 | :---: | :---: |
