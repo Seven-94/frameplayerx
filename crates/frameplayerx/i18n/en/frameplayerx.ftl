@@ -558,6 +558,9 @@ player-show-controls = Show controls
 player-room = Room
 # A tooltip.
 player-room-mask = Room, through the video's mask
+# A tooltip: turns Screen follows you (settings-follow) on or off. Turned
+# off, the screen stays where you last looked until you recenter.
+player-follow-tip = Screen follows you. Recenter after you turn it off.
 # A tooltip: marks where you are.
 player-bookmark = Bookmark
 # The adjust panel's title, and its button's tooltip.

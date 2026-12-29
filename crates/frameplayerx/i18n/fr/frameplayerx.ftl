@@ -405,6 +405,7 @@ player-hide = Masquer
 player-show-controls = Afficher les commandes
 player-room = Pièce
 player-room-mask = Pièce, à travers le masque de la vidéo
+player-follow-tip = L’écran vous suit. Recentrez après l’avoir désactivé.
 player-bookmark = Signet
 player-adjust = Ajuster
 adjust-format = Format

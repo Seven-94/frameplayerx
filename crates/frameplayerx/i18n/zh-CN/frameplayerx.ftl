@@ -398,6 +398,7 @@ player-hide = 隐藏
 player-show-controls = 显示控件
 player-room = 房间
 player-room-mask = 房间，透过视频的遮罩
+player-follow-tip = 屏幕跟随你。关闭后请重新居中。
 player-bookmark = 书签
 player-adjust = 调整
 adjust-format = 格式

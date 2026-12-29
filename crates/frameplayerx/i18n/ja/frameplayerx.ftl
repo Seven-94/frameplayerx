@@ -398,6 +398,7 @@ player-hide = 隠す
 player-show-controls = 操作パネルを表示
 player-room = 部屋
 player-room-mask = 部屋（映像のマスク越し）
+player-follow-tip = 画面が追従。オフにしたら中央に戻してください。
 player-bookmark = ブックマーク
 player-adjust = 調整
 adjust-format = 形式

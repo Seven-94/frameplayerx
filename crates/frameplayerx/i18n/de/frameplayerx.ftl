@@ -405,6 +405,7 @@ player-hide = Ausblenden
 player-show-controls = Steuerung einblenden
 player-room = Raum
 player-room-mask = Raum, durch die Maske des Videos
+player-follow-tip = Bildschirm folgt Ihnen. Nach Ausschalten neu zentrieren.
 player-bookmark = Lesezeichen
 player-adjust = Anpassen
 adjust-format = Format
