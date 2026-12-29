@@ -1440,12 +1440,13 @@ def lamp_share(obj, lit, dark):
     return np.round(gone[y, x] * 255).astype(int)
 
 
-def mesh_record(obj, texture, cull, near, far, instances, offset, lamp=None):
+def mesh_record(obj, texture, cull, near, far, instances, offset, lamp=None, film=None):
     """One mesh of the player's room file: vertices (position, texture
     coordinate, detail_bytes), triangles, and where it is drawn: places,
     each with a turn about the vertical, radians, if it has one. `lamp`, for
     each corner of its faces, is how much of its light goes out with the
-    house lights, out of 255."""
+    house lights, out of 255. `film` is each corner's film light, from
+    film_light.py, and the bytes to add its vertices' to."""
     mesh = obj.data
     mesh.calc_loop_triangles()
     uv = mesh.uv_layers.active.data
@@ -1461,10 +1462,13 @@ def mesh_record(obj, texture, cull, near, far, instances, offset, lamp=None):
             u, v = uv[loop].uv
             out = extra[3] if lamp is None else int(lamp[loop])
             packed = struct.pack("<5f4B", *p, u, 1.0 - v, *extra[:3], out)
-            if packed not in index:
-                index[packed] = len(index)
+            lit = film[0][loop].tobytes() if film else b""
+            if packed + lit not in index:
+                index[packed + lit] = len(index)
                 vertices.extend(packed)
-            indices.append(index[packed])
+                if film:
+                    film[1].extend(lit)
+            indices.append(index[packed + lit])
     head = struct.pack("<IIffIII", texture, cull, near, far, len(index), len(indices),
                        len(instances))
     body = vertices + struct.pack(f"<{len(indices)}I", *indices)
@@ -1497,6 +1501,24 @@ def replace_seats(path, records):
     path.write_bytes(b"FPXC" + struct.pack("<III", 4, len(records), detail) + b"".join(records))
 
 
+def shell_meshes(work):
+    """The shell, everything but the seats as one mesh with its places in
+    cinema-hall.jpg, and its lettering, moved to the collection `work`."""
+    room = bpy.data.collections["Room"]
+    # Lettering is its own mesh, drawn after the room: it lies all but on the
+    # sign behind it, and the later drawing wins a tie.
+    words = [o for o in room.objects if o.name.startswith("Letters ")]
+    for o in words:
+        room.objects.unlink(o)
+        work.objects.link(o)
+    shell = join([o for o in room.objects if o.type == "MESH"], "Shell")
+    lettering = join(words, "Lettering")
+    lettering.data.uv_layers.new(name="UV")
+    bpy.context.view_layer.update()
+    unwrap([shell], 0.002)
+    return shell, lettering
+
+
 def export(out, mats, chair, end, seats, seats_only):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -1517,17 +1539,7 @@ def export(out, mats, chair, end, seats, seats_only):
         replace_seats(out / "cinema.bin",
                       seat_records(near, decimated(near, "Seat far", kind["far"], work)))
         return
-    # The shell: everything but the seats, as one mesh.
-    room = bpy.data.collections["Room"]
-    # Lettering is its own mesh, drawn after the room: it lies all but on the
-    # sign behind it, and the later drawing wins a tie.
-    words = [o for o in room.objects if o.name.startswith("Letters ")]
-    for o in words:
-        room.objects.unlink(o)
-        work.objects.link(o)
-    shell = join([o for o in room.objects if o.type == "MESH"], "Shell")
-    lettering = join(words, "Lettering")
-    lettering.data.uv_layers.new(name="UV")
+    shell, lettering = shell_meshes(work)
     # Lighter seats for the player; a chair's detail comes from the full one.
     near_ratio, far_ratio = kind["near"], kind["far"]
     source = bpy.data.objects[f"Seat {ORIGIN_ROW * SEATS + middle_column()}"]
@@ -1543,7 +1555,6 @@ def export(out, mats, chair, end, seats, seats_only):
         props.append(end_bake)
         seat_parts.append((end_bake, ()))
     bpy.context.view_layer.update()
-    unwrap([shell], 0.002)
     if not kind["leather"]:
         unwrap(props, 0.004)
     baked("Shell", 4096, [(shell, ())], 512, out / "cinema-hall.jpg", 95)
@@ -1582,6 +1593,30 @@ def export(out, mats, chair, end, seats, seats_only):
     print("Exported to", out, "origin", tuple(eye0), flush=True)
 
 
+def build(name, seat_model=None, scheme=None):
+    """The room `name`, lit, with its seats: its materials, a seat, an end
+    standard if it has them, and the collection of all the seats."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    configure(name)
+    global SEAT_MODEL
+    SEAT_MODEL = seat_model
+    print("Row floors", [round(f, 2) for f in FLOORS], flush=True)
+    mats = build_materials(scheme or SCHEME)
+    room = bpy.data.collections.new("Room")
+    seats = bpy.data.collections.new("Seats")
+    parts = bpy.data.collections.new("Seat parts")
+    for c in (room, seats, parts):
+        bpy.context.scene.collection.children.link(c)
+    BUILDERS[ROOM](mats, room)
+    build_seat, build_end = SEAT_KINDS[SEAT]["build"], SEAT_KINDS[SEAT]["end"]
+    chair = build_seat(mats, parts)
+    end = build_end(mats, parts) if build_end else None
+    print("Seat", len(chair.data.polygons), "faces", flush=True)
+    parts.hide_render = True
+    place_seats(chair, end, seats)
+    return mats, chair, end, seats
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
@@ -1600,25 +1635,8 @@ def main():
     parser.add_argument("--shots", default="", help="comma-separated preview names")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
     args.out.mkdir(parents=True, exist_ok=True)
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    configure(args.room)
-    global SEAT_MODEL
-    SEAT_MODEL = args.seat_model
+    mats, chair, end, seats = build(args.room, args.seat_model, args.scheme)
     args.scheme = args.scheme or SCHEME
-    print("Row floors", [round(f, 2) for f in FLOORS], flush=True)
-    mats = build_materials(args.scheme)
-    room = bpy.data.collections.new("Room")
-    seats = bpy.data.collections.new("Seats")
-    parts = bpy.data.collections.new("Seat parts")
-    for c in (room, seats, parts):
-        bpy.context.scene.collection.children.link(c)
-    BUILDERS[ROOM](mats, room)
-    build_seat, build_end = SEAT_KINDS[SEAT]["build"], SEAT_KINDS[SEAT]["end"]
-    chair = build_seat(mats, parts)
-    end = build_end(mats, parts) if build_end else None
-    print("Seat", len(chair.data.polygons), "faces", flush=True)
-    parts.hide_render = True
-    place_seats(chair, end, seats)
     if args.preview:
         preview(args.out, args.frame, args.scheme, [s for s in args.shots.split(",") if s])
     if args.export:

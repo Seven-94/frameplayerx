@@ -214,32 +214,98 @@ pub(crate) fn dim_room(r: &mut widgets::Rows, dim: &mut f32) {
     }
 }
 
-/// How much of the aurora's or a cinema's light stays on while a video
-/// plays, and how long it takes to go down, for every video in either.
+/// How the aurora and the cinemas are lit round every video that has no
+/// dimming of its own.
 pub(crate) fn house_lights(ui: &mut egui::Ui, lights: &mut crate::settings::HouseLights) {
-    use crate::settings::{DEFAULT_HOUSE_LIGHTS_DIM_SECS, HOUSE_LIGHTS_DIM_SECS};
-    let mut percent = lights.playing * 100.0;
+    let film = CinemaRoom::ALL
+        .iter()
+        .any(|room| room.is_available() && room.film_light());
+    let d = crate::settings::HouseLights::default();
+    light_rows(ui, lights, &d, film);
+}
+
+/// How the aurora or the cinema is lit round one video: its own dimming and
+/// film light where it has them, else Settings'. `film`: the film can light
+/// what is round it.
+fn video_lights(
+    ui: &mut egui::Ui,
+    view: &mut ViewSettings,
+    global: &crate::settings::HouseLights,
+    film: bool,
+) {
+    ui.add_space(6.0);
+    widgets::section_label(ui, tr!("settings-dimming"));
+    let before = global.of(view);
+    let mut lights = before;
+    light_rows(ui, &mut lights, global, film);
+    if lights.playing != before.playing {
+        view.lights_playing = Some(lights.playing);
+    }
+    if lights.dim_secs != before.dim_secs {
+        view.dim_secs = Some(lights.dim_secs);
+    }
+    if lights.film != before.film {
+        view.film_light = Some(lights.film);
+    }
+    if lights.film_strength != before.film_strength {
+        view.film_strength = Some(lights.film_strength);
+    }
+}
+
+/// How much of the light stays on while a video plays, how long it takes to go
+/// down and, with `film`, whether and how strongly the film lights the cinema.
+/// The sliders reset to `defaults`.
+fn light_rows(
+    ui: &mut egui::Ui,
+    lights: &mut crate::settings::HouseLights,
+    defaults: &crate::settings::HouseLights,
+    film: bool,
+) {
+    use crate::settings::{FILM_STRENGTH, HOUSE_LIGHTS_DIM_SECS};
+    let percent = |r: &mut widgets::Rows, title, desc, value: &mut f32, range, default: f32| {
+        let (low, high): (f32, f32) = std::ops::RangeInclusive::into_inner(range);
+        let mut percent = *value * 100.0;
+        let range = low * 100.0..=high * 100.0;
+        if r.slider(title, desc, &mut percent, range, default * 100.0, "%", 0) {
+            *value = percent / 100.0;
+        }
+    };
     widgets::rows(ui, |r| {
-        if r.slider(
+        percent(
+            r,
             tr!("settings-lights-playing"),
             Some(tr!("settings-lights-playing-desc")),
-            &mut percent,
-            0.0..=100.0,
-            100.0,
-            "%",
-            0,
-        ) {
-            lights.playing = percent / 100.0;
-        }
+            &mut lights.playing,
+            0.0..=1.0,
+            defaults.playing,
+        );
         r.slider(
             tr!("settings-dimming-time"),
             Some(tr!("settings-dimming-time-desc")),
             &mut lights.dim_secs,
             HOUSE_LIGHTS_DIM_SECS,
-            DEFAULT_HOUSE_LIGHTS_DIM_SECS,
+            defaults.dim_secs,
             " s",
             1,
         );
+        if !film {
+            return;
+        }
+        r.switch(
+            tr!("settings-film-light"),
+            Some(tr!("settings-film-light-desc")),
+            &mut lights.film,
+        );
+        if lights.film {
+            percent(
+                r,
+                tr!("settings-film-light-strength"),
+                None,
+                &mut lights.film_strength,
+                FILM_STRENGTH,
+                defaults.film_strength,
+            );
+        }
     });
 }
 
@@ -370,6 +436,7 @@ pub(super) fn video_background(
         own => own,
     };
     if environment == Aurora && rooms {
+        video_lights(ui, view, &settings.house_lights, false);
         return;
     }
     if let Some(room) = crate::playback::room_for(environment).filter(|_| rooms) {
@@ -389,6 +456,7 @@ pub(super) fn video_background(
         view.cinema_curvature = pick.curvature.or(view.cinema_curvature);
         view.screen_size = pick.size.or(view.screen_size);
         view.seat_distance = pick.distance.or(view.seat_distance);
+        video_lights(ui, view, &settings.house_lights, room.film_light());
         return;
     }
     // While it follows the global colour that one shows, and changing it

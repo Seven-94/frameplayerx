@@ -49,10 +49,12 @@ pub enum Redraw {
     Waited,
     /// The aurora drifted on.
     Aurora,
+    /// The film's light on a cinema moved on without a new picture.
+    FilmLight,
 }
 
 impl Redraw {
-    const ALL: [Redraw; 11] = [
+    const ALL: [Redraw; 12] = [
         Redraw::First,
         Redraw::NewFrame,
         Redraw::Changed,
@@ -64,6 +66,7 @@ impl Redraw {
         Redraw::Looked,
         Redraw::Waited,
         Redraw::Aurora,
+        Redraw::FilmLight,
     ];
 
     fn label(self) -> &'static str {
@@ -79,6 +82,7 @@ impl Redraw {
             Redraw::Looked => "gaze moved",
             Redraw::Waited => "waited",
             Redraw::Aurora => "aurora",
+            Redraw::FilmLight => "film light",
         }
     }
 }

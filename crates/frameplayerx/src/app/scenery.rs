@@ -136,7 +136,8 @@ impl App {
             _ if self.ui.opening.title.is_some() => (PlayerState::Buffering, false),
             _ => (PlayerState::Ended, false),
         };
-        let dim_secs = self.settings.house_lights.dim_secs;
+        let house = self.settings.house_lights.of(&look);
+        let dim_secs = house.dim_secs;
         self.scenery.lights = lights_at(self.scenery.lights, state, has_frame, input.dt, dim_secs);
         if has_aurora {
             let room = self.placement.room.surroundings;
@@ -146,7 +147,7 @@ impl App {
                 centre,
                 turn,
                 lights: self.scenery.lights,
-                lights_down: self.settings.house_lights.playing,
+                lights_down: house.playing,
             });
         }
         // The floor a flat screen stays above, as the last frame drew it.
@@ -271,14 +272,16 @@ fn seated(
     } else {
         room.seat(p.cinema_row(settings))
     };
+    let house = settings.house_lights.of(&p.settings);
     CinemaParams {
         room,
         pose: room.pose(picture, seat),
         seat,
         lights,
-        lights_down: settings.house_lights.playing,
+        lights_down: house.playing,
         curvature: room.curvature(p.cinema_curvature(settings)),
         size: p.screen_size(settings),
+        film_light: house.film_light(),
     }
 }
 

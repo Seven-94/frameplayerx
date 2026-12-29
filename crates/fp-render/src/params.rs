@@ -279,7 +279,14 @@ pub struct CinemaParams {
     pub curvature: f32,
     /// The screen's size, 1 being the smallest ([`CinemaRoom::sizes`]).
     pub size: u8,
+    /// How strongly the film lights the room, where it can
+    /// ([`CinemaRoom::film_light`]): 1 as the room has it, 0 not at all, up to
+    /// [`MOST_FILM_LIGHT`].
+    pub film_light: f32,
 }
+
+/// The strongest [`CinemaParams::film_light`].
+pub const MOST_FILM_LIGHT: f32 = 3.0;
 
 /// Rooms that failed to load or draw in this run, by [`CinemaRoom::slot`].
 static FAILED: [AtomicBool; CinemaRoom::ALL.len()] =
@@ -378,6 +385,18 @@ impl CinemaRoom {
     /// Whether its screen can curve.
     pub fn curves(self) -> bool {
         self.asset().max_curvature > 0.0
+    }
+
+    /// Whether the film can light it.
+    pub fn film_light(self) -> bool {
+        self.asset().film.is_some()
+    }
+
+    /// How much more light its screen gives the room at `size` than at the
+    /// size its film light is worked out for: a screen's light goes by its area.
+    pub(crate) fn screen_light(self, size: u8) -> f32 {
+        let asset = self.asset();
+        self.screen_size(size).element_product() / (asset.screen_width * asset.screen_height)
     }
 
     /// How many rows of seats it has.
@@ -860,6 +879,15 @@ mod tests {
             (picture.y - 4.0).abs() < 1e-5 && picture.x < 9.0,
             "{picture}"
         );
+    }
+
+    #[test]
+    fn a_larger_screen_lights_its_room_more() {
+        for room in CinemaRoom::ALL.into_iter().filter(|r| r.is_available()) {
+            let light: Vec<f32> = (1..=room.sizes()).map(|s| room.screen_light(s)).collect();
+            assert!(light.is_sorted(), "{room:?}: {light:?}");
+            assert!(light.iter().any(|l| (l - 1.0).abs() < 1e-3), "{room:?}");
+        }
     }
 
     #[test]

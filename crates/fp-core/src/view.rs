@@ -142,6 +142,13 @@ pub struct ViewSettings {
     pub screen_glow: Option<bool>,
     pub glow_brightness: Option<f32>,
     pub glow_spread: Option<f32>,
+    /// How much of the aurora's or a cinema's light stays on while it plays, 0
+    /// to 1, how many seconds it takes to go down, and whether and how strongly
+    /// the film lights the cinema; `None` follows Settings › Environment.
+    pub lights_playing: Option<f32>,
+    pub dim_secs: Option<f32>,
+    pub film_light: Option<bool>,
+    pub film_strength: Option<f32>,
     /// Chroma key: makes one colour of the video see-through (a green or
     /// blue screen), so passthrough or the background shows there.
     pub chroma_key: bool,
@@ -222,6 +229,10 @@ impl Default for ViewSettings {
             screen_glow: None,
             glow_brightness: None,
             glow_spread: None,
+            lights_playing: None,
+            dim_secs: None,
+            film_light: None,
+            film_strength: None,
             chroma_key: false,
             key_color: [0.08, 0.04, 1.0],
             key_similarity: 0.4,

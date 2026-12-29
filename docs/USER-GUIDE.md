@@ -1357,7 +1357,7 @@ opens the adjust panel for the video playing. It has these tabs:
 |---|---|
 | Format | [The video's format](#changing-the-format) |
 | Position | Where the picture is, and its zoom or the screen's size |
-| Environment | [What is around the picture](#background), such as a [cinema](#cinema) |
+| Environment | [What is around the picture](#background), a [cinema](#cinema) or its lights |
 | VR | [Comfort focus](#comfort-focus), depth and eye alignment, for 3D 180°, 360° and fisheye videos |
 | Picture | [Brightness and colours](#picture) |
 | Sound | [Dialogue, loud scenes, surround and bass](#sound) |
@@ -1404,7 +1404,7 @@ the colours at the picture's edges, like an LED strip behind a television.
 **Brightness** and **Spread** set how strong it is and how far it reaches. It
 doesn't show in a cinema or over your room.
 
-**Dimming**, in Settings › Environment, sets how much of the aurora's or the
+**Dimming**, in the same two places, sets how much of the aurora's or the
 cinema's light stays on while a video plays, and how long the lights take to go
 down. They come up again when you pause.
 
@@ -1421,6 +1421,10 @@ under [Background](#background):
 | **Park** | An open-air cinema under the stars | On a blanket; **Distance** moves it, from 16 to 45 metres |
 
 **Curvature** curves the screen of the Classic and the Luxe round you.
+
+**Film light** lets the picture on the screen softly light the walls, the
+ceiling and the seats in its own colours, in every cinema but the Park. **Film
+light strength** makes it weaker or stronger. Both are under **Dimming**.
 
 - Zooming with the controller moves you a row or a few steps, or changes the
   Den's screen size.

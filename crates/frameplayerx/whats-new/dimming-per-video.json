@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "One video can now have its own dimming: how dark the aurora or the cinema gets, how quickly, and how strong the film light is. Change them on the Environment tab in Adjust, then save.",
+  "de": "Ein Video kann jetzt sein eigenes Abdunkeln haben: wie dunkel das Polarlicht oder das Kino wird, wie schnell, und wie stark das Filmlicht ist. Ändern Sie das unter „Anpassen“ auf dem Tab „Umgebung“ und speichern Sie.",
+  "es": "Un vídeo ahora puede tener su propia atenuación: cuánto se oscurece la aurora o el cine, con qué rapidez y qué intensidad tiene la luz de la película. Cámbialo en la pestaña Entorno de Ajustar y guarda.",
+  "fr": "Une vidéo peut désormais avoir sa propre baisse des lumières : à quel point l’aurore ou le cinéma s’assombrit, à quelle vitesse, et l’intensité de la lumière du film. Changez-les dans l’onglet Environnement d’Ajuster, puis enregistrez.",
+  "pl": "Film może teraz mieć własne przyciemnianie: jak ciemna staje się zorza lub kino, jak szybko i jak mocne jest światło filmu. Zmień to na karcie Otoczenie w panelu Dostosuj i zapisz.",
+  "ja": "映像ごとに減光を設定できるようになりました。オーロラや映画館がどれだけ暗くなるか、どれだけ早く暗くなるか、映像の光の強さを、「調整」の「環境」タブで変えて保存してください。",
+  "zh-CN": "现在可以为单个视频单独设置调暗：极光或影厅变得多暗、多快变暗，以及影片光的强度。在“调整”的“环境”标签页中更改，然后保存。",
+  "zh-TW": "現在可以為單一影片設定自己的調暗方式：極光或影廳要變得多暗、多快變暗，以及影片光線的強度。請在「調整」的「環境」分頁中變更，然後儲存。"
+}

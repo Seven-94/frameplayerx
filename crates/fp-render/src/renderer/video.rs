@@ -410,6 +410,7 @@ impl Renderer {
     /// still on their way.
     fn forget_scene(&mut self) {
         self.glow.reset();
+        self.film.reset();
         self.depth3d.reset();
         self.crop.reset();
         self.scene_of = None;

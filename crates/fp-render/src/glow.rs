@@ -11,12 +11,13 @@
 //! without it they do no more work than before.
 
 use crate::Result;
+use crate::film;
 use crate::gpu::Gpu;
 use crate::mem::{self, Buffer, Image};
 use crate::params::SceneParams;
 use crate::pipeline::{self, Depth, PipelineDesc, ShadingRate};
 use ash::vk;
-use glam::Vec4;
+use glam::{Vec3, Vec4};
 use gpu_allocator::MemoryLocation;
 use std::time::{Duration, Instant};
 
@@ -27,8 +28,10 @@ pub(crate) const ZONES: usize = 64;
 /// half and a quarter as many.
 pub(crate) const COLOURS: usize = ZONES + ZONES / 2 + ZONES / 4;
 /// After the colours, the target holds the bars found at the top, bottom,
-/// left and right.
-const TEXELS: usize = ZONES + 4;
+/// left and right, then film light's colours.
+const BARS_AT: usize = ZONES;
+const FILM_AT: usize = BARS_AT + 4;
+const TEXELS: usize = FILM_AT + film::PARTS;
 const FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 /// HyperHDR's default update rate, 50 Hz.
 const MEASURE_EVERY: Duration = Duration::from_millis(20);
@@ -61,6 +64,15 @@ pub struct ScreenGlow {
 }
 
 type Palette = [Vec4; ZONES];
+
+/// What a frame's measurements also say, besides the glow's own colours.
+pub(crate) struct Measured {
+    /// How deep the dark rows run in from the top, bottom, left and right,
+    /// for [`crate::crop`].
+    pub bars: [f32; 4],
+    /// The light of each part of a cinema's screen, for [`crate::film`].
+    pub film: film::Colours,
+}
 
 /// A linear colour as the eye passes read it (`glow_colour`): the square
 /// roots of red, green and blue in 8 bits each, which keeps steps between
@@ -212,15 +224,14 @@ impl Glow {
     }
 
     /// Takes the colours and bars measured in `slot`, once its fence has
-    /// signalled; the bars as measured, top, bottom, left and right, for
-    /// [`crate::crop`] too.
-    pub fn read(&mut self, slot: usize) -> Option<[f32; 4]> {
-        let (palette, bars) = self.pass.as_mut().and_then(|p| p.take(slot))?;
-        self.bars.measured(bars);
+    /// signalled.
+    pub fn read(&mut self, slot: usize) -> Option<Measured> {
+        let (palette, measured) = self.pass.as_mut().and_then(|p| p.take(slot))?;
+        self.bars.measured(measured.bars);
         if self.target.replace(palette).is_none() {
             self.shown = palette;
         }
-        Some(bars)
+        Some(measured)
     }
 
     /// Gives `p` the bars to measure inside and the glow at `now`; false
@@ -531,8 +542,7 @@ impl GlowPass {
         s.pending = true;
     }
 
-    /// The colours and the bars at the top, bottom, left and right.
-    fn take(&mut self, slot: usize) -> Option<(Palette, [f32; 4])> {
+    fn take(&mut self, slot: usize) -> Option<(Palette, Measured)> {
         let s = self.slots.get_mut(slot)?;
         if !std::mem::take(&mut s.pending) {
             return None;
@@ -540,8 +550,13 @@ impl GlowPass {
         let bytes = s.readback.bytes().first_chunk::<{ TEXELS * 4 }>()?;
         let texels = bytes.as_chunks::<4>().0;
         let palette = std::array::from_fn(|i| Vec4::from_array(texels[i].map(f32::from)) / 255.0);
-        let bars = std::array::from_fn(|i| f32::from(texels[ZONES + i][0]) / 255.0 * BAR_MAX);
-        Some((palette, bars))
+        let bars = std::array::from_fn(|i| f32::from(texels[BARS_AT + i][0]) / 255.0 * BAR_MAX);
+        // Square roots, for the dark ones.
+        let film = std::array::from_fn(|i| {
+            let [r, g, b, _] = texels[FILM_AT + i].map(|c| f32::from(c) / 255.0);
+            Vec3::new(r * r, g * g, b * b)
+        });
+        Some((palette, Measured { bars, film }))
     }
 
     fn destroy(&mut self, gpu: &Gpu) {

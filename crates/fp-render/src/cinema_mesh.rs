@@ -5,15 +5,22 @@
 //! each, such as a seat at every seat, and a tiling detail texture laid
 //! over them.
 
+use crate::film;
 use crate::{CinemaRoom, Error, Result, Walls};
 use bytemuck::{Pod, Zeroable};
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 
 #[derive(Clone, Copy)]
 pub(crate) struct CinemaAsset {
     geometry: &'static [u8],
-    /// JPEG or PNG files, in the order the mesh file counts them.
-    textures: &'static [&'static [u8]],
+    /// How the film lights each vertex of `geometry`, in the same order
+    /// ([`crate::film`]), if it does.
+    pub film: Option<&'static [u8]>,
+    /// How much brighter than a real screen's its light on the room is.
+    pub film_gain: f32,
+    /// JPEG or PNG files, in the order the mesh file counts them, each with
+    /// how bright the surfaces on it are themselves if the film lights them.
+    textures: &'static [(&'static [u8], Option<&'static [u8]>)],
     pub screen_width: f32,
     pub screen_height: f32,
     pub screen_center: [f32; 3],
@@ -65,8 +72,11 @@ pub(crate) const fn asset(room: CinemaRoom) -> Option<CinemaAsset> {
     ASSETS[room.slot()]
 }
 
+/// What the mesh file has of a [`Vertex`]: all but its film light.
+const FILE_BYTES: usize = std::mem::offset_of!(Vertex, film);
+
 /// The shader works out where in the detail texture a vertex lies from its
-/// position, so a vertex stays 24 bytes.
+/// position, which keeps it small.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub(crate) struct Vertex {
@@ -87,6 +97,11 @@ pub(crate) struct Vertex {
     /// How much of its light goes out altogether with the house lights, as a
     /// lantern's does, out of 255.
     pub lamp: u8,
+    /// How much of the light of each part of the screen reaches it
+    /// (`film_share` in cinema.wgsl), or first of the whole screen's a seat;
+    /// then the red and the blue of its own colour (`own_colour`). All 0 for
+    /// none.
+    pub film: [u8; film::VERTEX_BYTES],
 }
 
 /// Where one copy of a mesh stands: room metres and a turn about the
@@ -120,7 +135,8 @@ pub(crate) struct MeshData {
 pub(crate) struct Texture {
     pub width: u32,
     pub height: u32,
-    /// RGBA, 8 bits a channel.
+    /// RGBA, 8 bits a channel: the baked light, then the square root of how
+    /// bright the surface is itself.
     pub pixels: Vec<u8>,
 }
 
@@ -130,6 +146,10 @@ pub(crate) struct RoomData {
     pub textures: Vec<Texture>,
     /// Which texture is the tiling detail texture.
     pub detail: Option<usize>,
+    /// The screen's middle and size, room metres.
+    pub screen: (Vec3, Vec2),
+    /// [`CinemaAsset::film_gain`].
+    pub film_gain: f32,
     /// It has one seat, so what is drawn whole comes nearest first whichever
     /// way you look.
     pub one_seat: bool,
@@ -146,10 +166,21 @@ pub(crate) fn load(room: CinemaRoom) -> Result<RoomData> {
     let textures = asset
         .textures
         .iter()
-        .map(|file| {
-            let picture = image::load_from_memory(file)
-                .map_err(|error| Error::Unsupported(format!("cinema texture: {error}")))?
-                .into_rgba8();
+        .map(|(file, own)| {
+            let open = |file| {
+                image::load_from_memory(file)
+                    .map_err(|error| Error::Unsupported(format!("cinema texture: {error}")))
+            };
+            let mut picture = open(file)?.into_rgba8();
+            if let Some(own) = own {
+                let own = open(own)?.into_luma8();
+                if own.dimensions() != picture.dimensions() {
+                    return Err(damaged());
+                }
+                for (texel, own) in picture.pixels_mut().zip(own.pixels()) {
+                    texel[3] = own[0];
+                }
+            }
             Ok(Texture {
                 width: picture.width(),
                 height: picture.height(),
@@ -157,8 +188,8 @@ pub(crate) fn load(room: CinemaRoom) -> Result<RoomData> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    let (mut meshes, detail) =
-        placed_meshes(asset.geometry.strip_prefix(b"FPXC").ok_or_else(damaged)?)?;
+    let geometry = asset.geometry.strip_prefix(b"FPXC").ok_or_else(damaged)?;
+    let (mut meshes, detail) = placed_meshes(geometry, asset.film)?;
     if detail.is_some_and(|d| d >= textures.len()) {
         return Err(damaged());
     }
@@ -190,6 +221,11 @@ pub(crate) fn load(room: CinemaRoom) -> Result<RoomData> {
         meshes,
         textures,
         detail,
+        screen: (
+            Vec3::from_array(asset.screen_center),
+            Vec2::new(asset.screen_width, asset.screen_height),
+        ),
+        film_gain: asset.film_gain,
         one_seat: seat.is_some(),
     })
 }
@@ -221,8 +257,9 @@ impl<'a> Reader<'a> {
 }
 
 /// The meshes, and the detail texture's index unless it is `u32::MAX`.
-fn placed_meshes(bytes: &[u8]) -> Result<(Vec<MeshData>, Option<usize>)> {
+fn placed_meshes(bytes: &[u8], film: Option<&[u8]>) -> Result<(Vec<MeshData>, Option<usize>)> {
     let mut r = Reader(bytes);
+    let mut film = film.map(Reader);
     if r.u32()? != 4 {
         return Err(Error::Unsupported("unknown cinema room version".into()));
     }
@@ -235,7 +272,20 @@ fn placed_meshes(bytes: &[u8]) -> Result<(Vec<MeshData>, Option<usize>)> {
             let (near, far) = (r.f32()?, r.f32()?);
             let (vertices, indices, placements) =
                 (r.u32()? as usize, r.u32()? as usize, r.u32()? as usize);
-            let vertices: Vec<Vertex> = r.items(vertices)?;
+            let mut vertices: Vec<Vertex> = r
+                .items::<[u8; FILE_BYTES]>(vertices)?
+                .into_iter()
+                .map(|file| {
+                    let mut vertex = Vertex::zeroed();
+                    bytemuck::bytes_of_mut(&mut vertex)[..FILE_BYTES].copy_from_slice(&file);
+                    vertex
+                })
+                .collect();
+            if let Some(film) = &mut film {
+                for vertex in &mut vertices {
+                    vertex.film = film.items(1)?[0];
+                }
+            }
             let indices: Vec<u32> = r.items(indices)?;
             let placements: Vec<Placement> = r.items(placements)?;
             check(&vertices, &indices)?;
@@ -260,6 +310,9 @@ fn placed_meshes(bytes: &[u8]) -> Result<(Vec<MeshData>, Option<usize>)> {
             })
         })
         .collect::<Result<_>>()?;
+    if film.is_some_and(|film| !film.0.is_empty()) {
+        return Err(damaged());
+    }
     Ok((meshes, detail.map(|d| d as usize)))
 }
 
@@ -354,8 +407,15 @@ mod tests {
                 textures,
                 detail,
                 one_seat,
+                ..
             } = load(room).unwrap();
             assert_eq!(one_seat, seat.is_some());
+            let lit = meshes.iter().flat_map(|m| &m.vertices);
+            assert_eq!(
+                lit.map(|v| v.film).any(|film| film != [0; 8]),
+                room.film_light(),
+                "{room:?}"
+            );
             for t in &textures {
                 assert_eq!(t.pixels.len(), (t.width * t.height * 4) as usize);
             }

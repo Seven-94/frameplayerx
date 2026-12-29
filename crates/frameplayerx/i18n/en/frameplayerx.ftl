@@ -195,11 +195,14 @@ background-aurora-desc = A tiled platform at your real floor's height, floating 
 settings-background-others-desc = The colour round 180° and 360° videos.
 background-room-desc = Around flat videos as they play. Your room replaces it while it shows.
 settings-dimming = Dimming
-settings-dimming-both-desc = For every video that plays with the aurora or in a cinema. If you dim your room, that takes the same time.
+settings-dimming-both-desc = With the aurora or in a cinema. If you dim your room, that takes the same time.
 settings-lights-playing = Lights while playing
-settings-lights-playing-desc = How much of the aurora's or the cinema's light stays on while a video plays. At 0% even the stars and the exit signs go out, and only the screen shows.
+settings-lights-playing-desc = How much of the aurora's or the cinema's light stays on while a video plays. At 0% even the stars and the exit signs go out.
 settings-dimming-time = Dimming time
 settings-dimming-time-desc = How long the lights take to go down when a video starts. They still come up quickly when you pause.
+settings-film-light = Film light
+settings-film-light-desc = The picture on the screen softly lights the walls, the ceiling and the seats in its own colours, in the Classic, the Luxe and the Den.
+settings-film-light-strength = Film light strength
 # Short: a chip.
 background-black = Black
 # Short: a chip.

@@ -166,14 +166,17 @@ impl ScreenGlow {
 
 /// Settings › Environment's house lights round the aurora and in a
 /// cinema: how much of the dimmed light stays on while a video plays (all of
-/// it at 1, none at 0, the stars, step lights and exit signs too), and how
-/// long in seconds they take to go down when it starts
-/// ([`HOUSE_LIGHTS_DIM_SECS`]).
+/// it at 1, none at 0, the stars, step lights and exit signs too), how long in
+/// seconds they take to go down when it starts ([`HOUSE_LIGHTS_DIM_SECS`]),
+/// and whether the film lights the cinemas that can be
+/// ([`fp_render::CinemaRoom::film_light`]) and how strongly ([`FILM_STRENGTH`]).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HouseLights {
     pub playing: f32,
     pub dim_secs: f32,
+    pub film: bool,
+    pub film_strength: f32,
 }
 
 impl Default for HouseLights {
@@ -181,9 +184,32 @@ impl Default for HouseLights {
         HouseLights {
             playing: 1.0,
             dim_secs: DEFAULT_HOUSE_LIGHTS_DIM_SECS,
+            film: true,
+            film_strength: 1.0,
         }
     }
 }
+
+impl HouseLights {
+    /// The lights round a video with `view`'s adjustments: its own settings
+    /// where it has them, else these.
+    pub fn of(self, view: &ViewSettings) -> HouseLights {
+        HouseLights {
+            playing: view.lights_playing.unwrap_or(self.playing),
+            dim_secs: view.dim_secs.unwrap_or(self.dim_secs),
+            film: view.film_light.unwrap_or(self.film),
+            film_strength: view.film_strength.unwrap_or(self.film_strength),
+        }
+    }
+
+    /// How strongly the film lights a cinema: 0 while that is off.
+    pub fn film_light(self) -> f32 {
+        if self.film { self.film_strength } else { 0.0 }
+    }
+}
+
+/// How strong film light can be made, 1 being as each cinema has it.
+pub const FILM_STRENGTH: std::ops::RangeInclusive<f32> = 0.1..=fp_render::MOST_FILM_LIGHT;
 
 pub const HOUSE_LIGHTS_DIM_SECS: std::ops::RangeInclusive<f32> = 0.5..=10.0;
 pub const DEFAULT_HOUSE_LIGHTS_DIM_SECS: f32 = 1.4;
@@ -660,7 +686,8 @@ impl Settings {
 
     /// Adjustments for a video that has none saved: the defaults, following
     /// the global chroma key, comfort focus, background, cinema seat, room
-    /// screen size, screen glow, subtitle colour and sound.
+    /// screen size, screen glow, dimming, film light, subtitle colour and
+    /// sound.
     pub fn new_video_view(&self) -> ViewSettings {
         ViewSettings {
             key_own: Some(false),
@@ -674,6 +701,10 @@ impl Settings {
             screen_glow: None,
             glow_brightness: None,
             glow_spread: None,
+            lights_playing: None,
+            dim_secs: None,
+            film_light: None,
+            film_strength: None,
             clearer_dialogue: None,
             softer_loud_scenes: None,
             virtual_surround: None,
@@ -697,6 +728,7 @@ impl Settings {
             .filter(|room| room.distances().is_some())
             .map(|room| room.distance(None));
         let glow = &self.screen_glow;
+        let lights = self.house_lights.of(&view);
         let sound = self.sound.of(&view);
         let colour = view.subtitle_colour.or(self.default_view.subtitle_colour);
         ViewSettings {
@@ -710,6 +742,10 @@ impl Settings {
             screen_glow: Some(view.screen_glow.unwrap_or(glow.on)),
             glow_brightness: Some(view.glow_brightness.unwrap_or(glow.brightness)),
             glow_spread: Some(view.glow_spread.unwrap_or(glow.spread)),
+            lights_playing: Some(lights.playing),
+            dim_secs: Some(lights.dim_secs),
+            film_light: Some(lights.film),
+            film_strength: Some(lights.film_strength),
             clearer_dialogue: Some(sound.clearer_dialogue),
             softer_loud_scenes: Some(sound.softer_loud_scenes),
             virtual_surround: Some(sound.virtual_surround),
@@ -901,6 +937,10 @@ impl Settings {
                         .house_lights
                         .dim_secs
                         .clamp(*HOUSE_LIGHTS_DIM_SECS.start(), *HOUSE_LIGHTS_DIM_SECS.end());
+                    s.house_lights.film_strength = s
+                        .house_lights
+                        .film_strength
+                        .clamp(*FILM_STRENGTH.start(), *FILM_STRENGTH.end());
                     // Saved before the global chroma key existed: its key
                     // was never chosen, so take the current default.
                     if s.default_view.key_own.is_none() {
@@ -1321,13 +1361,14 @@ mod tests {
         let path = dir.join("settings.json");
         std::fs::write(
             &path,
-            r#"{"room_dim": 2, "house_lights": {"playing": 2, "dim_secs": 0}}"#,
+            r#"{"room_dim": 2, "house_lights": {"playing": 2, "dim_secs": 0, "film_strength": 9}}"#,
         )
         .unwrap();
         let s = Settings::load(&path);
         assert_eq!(s.room_dim, 1.0);
         assert_eq!(s.house_lights.playing, 1.0);
         assert_eq!(s.house_lights.dim_secs, *HOUSE_LIGHTS_DIM_SECS.start());
+        assert_eq!(s.house_lights.film_strength, *FILM_STRENGTH.end());
         // Saved before they existed: as the room was lit then.
         std::fs::write(&path, "{}").unwrap();
         let s = Settings::load(&path);
@@ -1335,6 +1376,7 @@ mod tests {
             (s.house_lights.playing, s.house_lights.dim_secs),
             (1.0, 1.4)
         );
+        assert_eq!(s.house_lights.film_light(), 1.0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1494,10 +1536,14 @@ mod tests {
         s.default_view.environment = Aurora;
         s.default_view.cinema_row = Some(1);
         s.screen_glow.on = true;
+        s.house_lights.playing = 0.0;
+        s.house_lights.film = false;
         assert_eq!(s.matching_preset(&video, None, true), None);
         let other = s.presets[0].view_for(&ViewSettings::default(), true);
         assert_eq!((other.environment, other.cinema_row), (Classic, Some(4)));
         assert_eq!((other.screen_glow, other.brightness), (Some(false), 0.2));
+        let lights = s.house_lights.of(&other);
+        assert_eq!((lights.playing, lights.film_light()), (1.0, 1.0));
         assert_eq!(s.matching_preset(&other, None, true), Some(0));
         let seen = s.settled(&other);
         assert_eq!(s.settled(&seen), seen, "nothing left to follow");

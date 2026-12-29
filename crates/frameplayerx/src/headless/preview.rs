@@ -26,6 +26,7 @@
 //! | `look-at PANEL X Y` | turn the head to a panel's fractional X, Y: when the head points, its dot goes there |
 //! | `foveation off/low/high` | set Settings › General › Display › Foveated rendering |
 //! | `anti-shimmer on/off` | set Settings › General › Display › Anti-shimmer |
+//! | `film-light on/off/PERCENT` | set Settings › Environment › Dimming › Film light, and how strong it is |
 //! | `environment classic/luxe/den/park/dark` | set the global flat-video background |
 //! | `video-environment classic/luxe/den/park/dark/global` | set the open video's background |
 //! | `format-flat` | play the open video on a flat screen, keeping its stereo layout |
@@ -792,6 +793,16 @@ impl Sim {
                     Some("high") => Foveation::High,
                     _ => return Err("foveation needs off, low or high".into()),
                 };
+            }
+            Some("film-light") => {
+                let lights = &mut self.app.settings.house_lights;
+                lights.film = parts.get(1) != Some(&"off");
+                match parts.get(1).map(|p| p.parse::<f32>()) {
+                    Some(Ok(percent)) => lights.film_strength = percent / 100.0,
+                    _ if matches!(parts.get(1), Some(&"on" | &"off")) => {}
+                    _ => return Err("film-light needs on, off or a percentage".into()),
+                }
+                self.run_frames(3)?;
             }
             Some("anti-shimmer") => {
                 self.app.settings.display.anti_shimmer = parts.get(1) != Some(&"off");
