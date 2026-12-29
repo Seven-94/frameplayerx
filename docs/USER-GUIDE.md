@@ -1369,9 +1369,9 @@ opens the adjust panel for the video playing. It has these tabs:
 Drag a slider by its knob. For fine steps, point at it and push the thumbstick
 left or right.
 
-On the VR tab, lower **Depth** if the picture is hard to fuse. **Vertical
-align** and **Rotation align** are for a video whose two pictures don't line
-up.
+On the VR tab, raise **Depth** if close things look double, and lower it if
+distant ones do. **Vertical align** and **Rotation align** are for a video
+whose two pictures don't line up.
 
 ### The flat screen
 

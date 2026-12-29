@@ -511,9 +511,9 @@ pub(crate) fn vr_tab(
         }
         r.slider(
             tr!("adjust-depth"),
-            Some(tr!("adjust-depth-desc")),
+            Some(tr!("adjust-depth-double-desc")),
             &mut s.ipd_offset,
-            -5.0..=5.0,
+            -10.0..=10.0,
             0.0,
             "°",
             1,
