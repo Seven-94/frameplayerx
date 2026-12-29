@@ -92,7 +92,7 @@ wikimedia=https://upload.wikimedia.org/wikipedia/commons
 bunny=http://distribution.bbb3d.renderfarming.net/video/mp4/bbb_sunflower_1080p_30fps_stereo_abl.mp4
 have Sintel.mp4 sintel-bars.mp4 ||
   fetch sintel_trailer.ogv "$wikimedia/0/06/Sintel_trailer-1080p.ogv"
-have Spring.mp4 spring-forest.mp4 ||
+have Spring.mp4 spring-forest.mp4 spring-mountains.mp4 ||
   fetch spring.webm "$wikimedia/a/a5/Spring_-_Blender_Open_Movie.webm"
 have "Tears of Steel.mp4" ||
   fetch tos.webm "$wikimedia/c/cb/Tears_of_Steel_1080p.webm"
@@ -102,6 +102,8 @@ have "Cosmos Laundromat.mp4" ||
 encode "Big Buck Bunny_TB.mp4" -ss 88 -i "$bunny" -t 10
 encode Spring.mp4 -ss 326 -i "$(ff_path "$raw/spring.webm")" -t 14
 encode spring-forest.mp4 -ss 196 -i "$(ff_path "$raw/spring.webm")" -t 10
+# Cropped to 1.43:1, the shape of the Grand's screen.
+encode spring-mountains.mp4 -ss 385.5 -i "$(ff_path "$raw/spring.webm")" -t 8.9 -vf crop=1228:858:380:0
 # The trailer's film without its black bars, and with them.
 encode Sintel.mp4 -ss 27 -i "$(ff_path "$raw/sintel_trailer.ogv")" -t 14 -vf crop=1920:816:0:132
 encode sintel-bars.mp4 -ss 27 -i "$(ff_path "$raw/sintel_trailer.ogv")" -t 14
@@ -387,6 +389,7 @@ PY
 scenes="$home/scenes.fps"
 cat >"$scenes" <<EOF
 battery 88
+foveation off
 wait 1
 # The player in an 8K 360° video, and its panels close up.
 open $movies/Simon's Town Rocks_360.mp4
@@ -449,6 +452,20 @@ lights 1
 camera 1650 1045 84 0 2
 frames 10
 shot scene-luxe-seats
+environment grand
+open $videos/spring-mountains.mp4
+wait-playing 60
+pause
+wait-cinema
+seek 4.5
+wait 1.2
+hide-controls
+view grand_row 11
+look 16 0
+lights 1
+camera 1650 1045 104 0 2
+frames 10
+shot scene-grand
 # The Den and the Park take a while to load in a debug build.
 environment den
 open $movies/Tears of Steel.mp4
@@ -535,7 +552,7 @@ frames 9
 record-stop
 EOF
 fi
-cp "$clips/spring-forest.mp4" "$clips/sintel-bars.mp4" "$videos/"
+cp "$clips/spring-forest.mp4" "$clips/spring-mountains.mp4" "$clips/sintel-bars.mp4" "$videos/"
 preview 1024 <"$scenes"
 
 # The same moment of a film with black bars, before and after Crop black bars.
