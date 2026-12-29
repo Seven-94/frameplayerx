@@ -1019,6 +1019,10 @@ the picture and leave the panels alone, press the left thumbstick.
 - **Screen follows you**, the bed button on the control bar, keeps a flat video
   and the menus in front of you as you turn, lie back or roll onto your side.
   180° and 360° videos don't follow, since you look around those.
+
+  [Recenter](#recentering) after you turn it off: the screen stays where you
+  last looked, and **Reset** and **Put back** on the adjust panel don't undo
+  that, as you may have moved since you turned it on.
 - [**Comfort focus**](#comfort-focus) keeps close things from doubling in 3D
   180° and fisheye videos.
 

@@ -484,7 +484,7 @@ fn view_keys(
         }
     } else if pb.format.projection == Projection::Flat
         && widgets::key(ui, icons::BED, 52.0, settings.follow)
-            .tip(tr!("settings-follow"))
+            .tip(tr!("player-follow-tip"))
             .clicked()
     {
         actions.push(Action::ToggleFollow);

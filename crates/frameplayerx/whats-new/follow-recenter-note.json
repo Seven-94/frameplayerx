@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "The label on the control bar's Screen follows you button now reminds you to recenter after you turn it off, as the screen stays where you last looked.",
+  "de": "Der Hinweis der Schaltfläche „Bildschirm folgt Ihnen“ in der Steuerleiste erinnert Sie jetzt daran, nach dem Ausschalten neu zu zentrieren, da der Bildschirm dort bleibt, wohin Sie zuletzt geschaut haben.",
+  "es": "La etiqueta del botón «La pantalla te sigue» de la barra de control ahora te recuerda que recentres después de desactivarlo, ya que la pantalla se queda donde miraste por última vez.",
+  "fr": "L’étiquette du bouton « L’écran vous suit » de la barre de commandes vous rappelle maintenant de recentrer après l’avoir désactivé, car l’écran reste là où vous avez regardé en dernier.",
+  "pl": "Podpowiedź przycisku „Ekran podąża za tobą” na pasku sterowania przypomina teraz, by po wyłączeniu wyśrodkować widok, bo ekran zostaje tam, gdzie był w chwili wyłączenia.",
+  "ja": "操作バーの「画面が追従」ボタンの説明に、オフにした後は「中央に戻す」を使うよう案内を加えました。オフにすると、画面は最後に見ていた場所に留まるためです。",
+  "zh-CN": "控制栏上“屏幕跟随你”按钮的提示现在会提醒你在关闭后重新居中，因为屏幕会停在你最后看向的位置。",
+  "zh-TW": "控制列上「螢幕跟隨您」按鈕的提示現在會提醒您在關閉後重新置中，因為螢幕會停在您最後看向的位置。"
+}

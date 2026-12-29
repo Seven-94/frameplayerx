@@ -408,6 +408,7 @@ player-hide = Ocultar
 player-show-controls = Mostrar controles
 player-room = Habitación
 player-room-mask = Habitación, a través de la máscara del vídeo
+player-follow-tip = La pantalla te sigue. Recentra después de desactivarlo.
 player-bookmark = Marcador
 player-adjust = Ajustar
 adjust-format = Formato

@@ -410,6 +410,7 @@ player-hide = Ukryj
 player-show-controls = Pokaż sterowanie
 player-room = Pokój
 player-room-mask = Pokój, przez maskę filmu
+player-follow-tip = Ekran podąża za tobą. Po wyłączeniu wyśrodkuj.
 player-bookmark = Zakładka
 player-adjust = Dostosuj
 adjust-format = Format
