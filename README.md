@@ -74,7 +74,7 @@ Every feature, in more detail, is on the website's [Features page](https://frame
    - **`frameplayerx-install`, from a PC's terminal**: turn on Developer Mode, and download `frameplayerx-install` for your PC from the [latest release](https://github.com/remotesojourner/frameplayerx/releases/latest). Open Steam Settings › Developer › Pair new host on the headset, keep it showing, and run:
 
      ```bash
-     frameplayerx-install pair 192.168.0.68    # once, with the headset's IP address
+     frameplayerx-install pair 192.168.x.x     # once, with the headset's IP address
      frameplayerx-install                      # installs the latest release
      ```
 
