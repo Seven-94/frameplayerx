@@ -403,7 +403,7 @@ point bar 0.50 0.66
 frames 8
 shot scene-vr
 panel bar close-controls
-adjust 3
+adjust 4
 frames 8
 panel adjust close-picture
 button secondary

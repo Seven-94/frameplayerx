@@ -1356,7 +1356,8 @@ opens the adjust panel for the video playing. It has these tabs:
 | Tab | What's on it |
 |---|---|
 | Format | [The video's format](#changing-the-format) |
-| Position | Where the picture is, its zoom, and the [background](#background) |
+| Position | Where the picture is, and its zoom or the screen's size |
+| Environment | [What is around the picture](#background), such as a [cinema](#cinema) |
 | VR | [Comfort focus](#comfort-focus), depth and eye alignment, for 3D 180°, 360° and fisheye videos |
 | Picture | [Brightness and colours](#picture) |
 | Sound | [Dialogue, loud scenes, surround and bass](#sound) |
@@ -1367,8 +1368,8 @@ opens the adjust panel for the video playing. It has these tabs:
 - **Save for this video** keeps your changes with the video. Without it, they
   last until the video closes.
 - **Reset** puts everything back to where Settings starts every video.
-- **To set every video's start**, use the Video position, Picture, and Sound
-  and subtitles pages in Settings.
+- **To set every video's start**, use the Video position, Environment, Picture,
+  and Sound and subtitles pages in Settings.
 
 Drag a slider by its knob. For fine steps, point at it and push the thumbstick
 left or right.
@@ -1389,7 +1390,7 @@ with.
 
 ### Background
 
-**Background**, in Settings › Video position for every video or on the Position
+**Background**, in Settings › Environment for every video or on the Environment
 tab for one, is what you see around a flat screen and the menus:
 
 - **Aurora**: northern lights in a starry sky, over a platform at your floor's
@@ -1403,7 +1404,7 @@ the colours at the picture's edges, like an LED strip behind a television.
 **Brightness** and **Spread** set how strong it is and how far it reaches. It
 doesn't show in a cinema or over your room.
 
-**Dimming**, in Settings › Video position, sets how much of the aurora's or the
+**Dimming**, in Settings › Environment, sets how much of the aurora's or the
 cinema's light stays on while a video plays, and how long the lights take to go
 down. They come up again when you pause.
 
@@ -1476,8 +1477,8 @@ Settings › Picture › **VR** turns it on for every video.
 ### Presets
 
 A preset keeps a set of adjustments to use on any video: the format if you
-picked one, and the Position, VR, Picture, Sound and Passthrough tabs. Presets
-are at the top of the adjust panel.
+picked one, and the Position, Environment, VR, Picture, Sound and Passthrough
+tabs. Presets are at the top of the adjust panel.
 
 - **New preset** saves what the playing video has. Where the video follows
   Settings, as for its background, the preset keeps what that is now; only the

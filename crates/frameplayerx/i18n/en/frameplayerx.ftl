@@ -37,6 +37,8 @@ settings-general = General
 settings-playback = Playback
 # Short: a tab.
 settings-video-position = Video position
+# Also a tab of the adjust panel, so short: what surrounds the video, such as a cinema.
+settings-environment = Environment
 settings-picture = Picture
 # Short: a tab.
 settings-sound = Sound and subtitles
@@ -169,6 +171,7 @@ settings-vr-videos = 180° and 360° videos
 settings-all-videos = All videos
 settings-height = Height
 settings-height-desc = Raise or lower yourself in videos without their own.
+settings-environment-desc = What surrounds your videos. A video you adjust in the player keeps its own.
 settings-background = Background
 settings-background-desc = Around flat videos and the menus. Your room replaces it while it shows.
 settings-background-menus-desc = Around the menus and videos that aren't flat. Your room replaces it while it shows.
@@ -176,7 +179,7 @@ settings-screen-glow = Screen glow
 settings-screen-glow-desc = Lights the background round a flat video with the colours at the picture's edges, as they change.
 settings-glow-brightness = Brightness
 settings-glow-spread = Spread
-# Short: a chip. The video follows Settings › Video position.
+# Short: a chip. The video follows Settings › Environment.
 background-use-global = Use global
 # Short: a chip.
 background-colour = Colour

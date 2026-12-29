@@ -20,7 +20,7 @@ fn backgrounds() -> [(&'static str, [f32; 3]); 4] {
 }
 
 /// The background chips: the rooms built into this player, and for a
-/// single video, following Settings › Video position.
+/// single video, following Settings › Environment.
 fn environment_picker(
     ui: &mut egui::Ui,
     selected: BackgroundEnvironment,
@@ -120,7 +120,7 @@ pub(crate) fn global_background(ui: &mut egui::Ui, settings: &mut crate::setting
 }
 
 /// The glow round a flat screen on a colour background for every video that
-/// follows Settings › Video position.
+/// follows Settings › Environment.
 fn screen_glow(ui: &mut egui::Ui, glow: &mut crate::settings::ScreenGlow) {
     let mut view = ViewSettings::default();
     let d = crate::settings::ScreenGlow::default();

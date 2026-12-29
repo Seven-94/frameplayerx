@@ -17,7 +17,7 @@ pub const TV_GAMMA: f32 = 2.2 / 2.4;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BackgroundEnvironment {
-    /// A video follows Settings › Video position, its colour included.
+    /// A video follows Settings › Environment, its colour included.
     #[default]
     UseGlobal,
     Colour,
@@ -114,16 +114,16 @@ pub struct ViewSettings {
     pub background: [f32; 3],
     pub environment: BackgroundEnvironment,
     /// The cinema row to sit in, 1 being the front row; `None` follows
-    /// Settings › Video position.
+    /// Settings › Environment.
     pub cinema_row: Option<u8>,
     /// How much the cinema's screen curves, from 0 (flat) to 1 (as deep as
-    /// the room allows); `None` follows Settings › Video position.
+    /// the room allows); `None` follows Settings › Environment.
     pub cinema_curvature: Option<f32>,
     /// The size of a room's screen that comes in sizes (the den's),
-    /// 1 being the smallest; `None` follows Settings › Video position.
+    /// 1 being the smallest; `None` follows Settings › Environment.
     pub screen_size: Option<u8>,
     /// How far from the screen you sit in a room without rows (the park),
-    /// metres; `None` follows Settings › Video position.
+    /// metres; `None` follows Settings › Environment.
     pub seat_distance: Option<f32>,
     /// Subtitle depth in metres.
     pub subtitle_distance: f32,
@@ -138,7 +138,7 @@ pub struct ViewSettings {
     pub subtitle_colour: Option<[f32; 3]>,
     /// Screen glow round a flat screen on a colour background, and its
     /// brightness and spread as shares of their most; `None` follows
-    /// Settings › Video position.
+    /// Settings › Environment.
     pub screen_glow: Option<bool>,
     pub glow_brightness: Option<f32>,
     pub glow_spread: Option<f32>,

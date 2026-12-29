@@ -459,6 +459,7 @@ impl Sim {
                         "profiles" => SettingsTab::Profiles,
                         "playback" => SettingsTab::Playback,
                         "position" => SettingsTab::VideoPosition,
+                        "environment" => SettingsTab::Environment,
                         "picture" => SettingsTab::Picture,
                         "sound" => SettingsTab::Sound,
                         "passthrough" => SettingsTab::Passthrough,

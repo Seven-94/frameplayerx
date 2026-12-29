@@ -130,7 +130,7 @@ pub const DEFAULT_CINEMA_ROW: u8 = 2;
 /// Medium, of Small, Medium and Large.
 pub const DEFAULT_SCREEN_SIZE: u8 = 2;
 
-/// Settings › Video position's screen glow: the background round a flat
+/// Settings › Environment's screen glow: the background round a flat
 /// screen lit by the colours at the picture's edges. Brightness and spread
 /// are each a share of their most.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -164,7 +164,7 @@ impl ScreenGlow {
     }
 }
 
-/// Settings › Video position's house lights round the aurora and in a
+/// Settings › Environment's house lights round the aurora and in a
 /// cinema: how much of the dimmed light stays on while a video plays (all of
 /// it at 1, none at 0, the stars, step lights and exit signs too), and how
 /// long in seconds they take to go down when it starts
@@ -571,7 +571,7 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// What surrounds flat videos that follow Settings › Video position.
+    /// What surrounds flat videos that follow Settings › Environment.
     pub fn environment(&self) -> BackgroundEnvironment {
         match self.default_view.environment {
             BackgroundEnvironment::UseGlobal => BackgroundEnvironment::Aurora,
@@ -583,7 +583,7 @@ impl Settings {
         self.default_view.environment = environment;
     }
 
-    /// The cinema row for videos that follow Settings › Video position.
+    /// The cinema row for videos that follow Settings › Environment.
     pub fn cinema_row(&self) -> u8 {
         self.default_view.cinema_row.unwrap_or(DEFAULT_CINEMA_ROW)
     }
@@ -593,7 +593,7 @@ impl Settings {
     }
 
     /// The den's screen size for videos that follow Settings ›
-    /// Video position, 1 being the smallest.
+    /// Environment, 1 being the smallest.
     pub fn screen_size(&self) -> u8 {
         self.default_view.screen_size.unwrap_or(DEFAULT_SCREEN_SIZE)
     }
