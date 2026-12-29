@@ -2,7 +2,7 @@
 
 use super::Playback;
 use crate::settings::SubtitleMode;
-use crate::wording::{language_name, video_codec};
+use crate::wording::{fmt_time, language_name, video_codec};
 use fp_core::SubtitleTrack;
 use fp_core::format::{StereoLayout, VideoFormat};
 use fp_core::language::Tag;
@@ -233,6 +233,41 @@ fn named(s: &StreamInfo) -> Option<String> {
         .code
         .and_then(language_name)
         .or_else(|| s.title.clone())
+}
+
+/// A disc image's title as the picker lists it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct DiscTitleRow {
+    pub id: String,
+    pub title: String,
+    pub detail: String,
+}
+
+/// The titles of a disc image to choose from, labelled; none when it has only
+/// one. Discs name none of them, so what tells them apart is how long each
+/// is and which playlist on the disc. `main`: the one the image opens with.
+pub fn disc_title_rows(info: &MediaInfo, main: Option<&str>) -> Vec<DiscTitleRow> {
+    if info.disc_titles.len() < 2 {
+        return Vec::new();
+    }
+    (1..)
+        .zip(&info.disc_titles)
+        .map(|(number, t)| {
+            let mut detail = vec![fmt_time(t.duration)];
+            if t.stereo {
+                detail.push("3D".into());
+            }
+            if main == Some(&t.id) {
+                detail.push(tr!("tracks-disc-title-main").into());
+            }
+            detail.push(t.id.clone());
+            DiscTitleRow {
+                id: t.id.clone(),
+                title: tr!("tracks-disc-title", number = number),
+                detail: detail.join(" · "),
+            }
+        })
+        .collect()
 }
 
 /// A video track as the picker lists it.
@@ -607,6 +642,8 @@ mod tests {
             hints: Default::default(),
             video: Some(0),
             audio: Some(1),
+            disc_titles: Vec::new(),
+            disc_title: None,
             title: None,
         }
     }
@@ -626,6 +663,34 @@ mod tests {
     }
 
     use SubtitleMode::{Always, Automatic, Off};
+
+    #[test]
+    fn disc_titles_tell_their_length_and_playlist() {
+        let title = |id: &str, duration, stereo| fp_media::info::DiscTitle {
+            id: id.into(),
+            duration,
+            stereo,
+            main: id == "00800",
+        };
+        let mut info = video(None, Vec::new());
+        let main = Some("00800");
+        assert!(disc_title_rows(&info, main).is_empty(), "not a disc");
+        info.disc_titles = vec![title("00800", 7451.0, true)];
+        assert!(disc_title_rows(&info, main).is_empty(), "nothing to choose");
+        info.disc_titles.push(title("00012", 144.0, false));
+        let rows: Vec<_> = disc_title_rows(&info, main)
+            .into_iter()
+            .map(|r| (r.id, r.title, r.detail))
+            .collect();
+        let row = |id: &str, title: &str, detail: &str| (id.into(), title.into(), detail.into());
+        assert_eq!(
+            rows,
+            [
+                row("00800", "Title 1", "2:04:11 · 3D · main title · 00800"),
+                row("00012", "Title 2", "2:24 · 00012"),
+            ]
+        );
+    }
 
     #[test]
     fn video_tracks_are_named_by_what_tells_them_apart() {

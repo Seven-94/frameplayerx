@@ -121,6 +121,8 @@ pub(super) struct Known<'a> {
     pub start_at: f64,
     /// Its row, when that was made for this open.
     pub new: Option<NewRow<'a>>,
+    /// The title the viewer made its disc's main one.
+    pub main_title: Option<String>,
 }
 
 impl<'a> Known<'a> {
@@ -129,7 +131,10 @@ impl<'a> Known<'a> {
     /// was found to be.
     pub fn find(req: &OpenRequest, video: &Video, was: Option<MediaId>, cx: Context<'a>) -> Self {
         let library = cx.library;
-        let row_at = |location: &str| library.get_by_location(location).ok().flatten();
+        let row_at = |location: &str| {
+            let location = req.library_location(location);
+            library.get_by_location(&location).ok().flatten()
+        };
         // A colliding legacy record is kept during migration rather than losing
         // its user data. Opening that history row must retain its own record ID.
         let mut record = (!req.cast && !fp_sources::is_source_location(&req.location))
@@ -138,17 +143,23 @@ impl<'a> Known<'a> {
             .filter(|r| req.source_id.as_deref() == Some(r.source_id.as_str()))
             .or_else(|| (!req.cast).then(|| row_at(&video.location)).flatten());
         let mut new = None;
-        if let (Some(e), Some(sid)) = (&video.entry, &req.source_id) {
+        let new_row = |r: &MediaRecord| NewRow {
+            library,
+            id: r.id,
+            location: r.library_location().into_owned(),
+            kept: false,
+        };
+        if let Some(title) = &req.disc_title {
+            if record.is_none() && !req.cast {
+                record = disc_title_row(library, req, video, title);
+                new = record.as_ref().map(new_row);
+            }
+        } else if let (Some(e), Some(sid)) = (&video.entry, &req.source_id) {
             match &record {
                 None => {
                     if library.upsert_entry(sid, e).is_ok() {
                         record = row_at(&video.location);
-                        new = record.as_ref().map(|r| NewRow {
-                            library,
-                            id: r.id,
-                            location: r.location.clone(),
-                            kept: false,
-                        });
+                        new = record.as_ref().map(new_row);
                     }
                 }
                 // What its own source says now, as titles are kept current; a
@@ -174,7 +185,13 @@ impl<'a> Known<'a> {
             }
             record = record.and_then(|r| library.get(r.id).ok().flatten());
         }
+        let main_title = match &req.disc_title {
+            None => record.as_ref().and_then(|r| r.main_title.clone()),
+            Some(_) if req.cast => None,
+            Some(_) => disc_row(library, req, video).and_then(|r| r.main_title),
+        };
         Known {
+            main_title,
             start_at: start_at(req, video, record.as_ref(), !were.is_empty(), cx),
             picked: (record.as_ref()).map_or_else(|| req.picked.clone(), |r| r.tracks.clone()),
             record,
@@ -182,6 +199,29 @@ impl<'a> Known<'a> {
             new,
         }
     }
+}
+
+/// The row of the disc image `video`.
+fn disc_row(library: &Library, req: &OpenRequest, video: &Video) -> Option<MediaRecord> {
+    [&req.location, &video.location]
+        .into_iter()
+        .find_map(|l| library.get_by_location(l).ok().flatten())
+}
+
+/// A row for title `title` of the disc image `video`, when the image has one:
+/// without it nothing of the image is kept either.
+fn disc_title_row(
+    library: &Library,
+    req: &OpenRequest,
+    video: &Video,
+    title: &str,
+) -> Option<MediaRecord> {
+    let image = disc_row(library, req, video)?;
+    let row = library
+        .upsert_disc_title(&image, title)
+        .inspect_err(|e| log::warn!("adding title {title} of {}: {e}", image.location))
+        .ok()?;
+    library.get(row.id).ok().flatten()
 }
 
 /// A row made for a video that is opening. Dropped before the video is open,

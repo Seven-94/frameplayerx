@@ -162,12 +162,18 @@ impl App {
     }
 
     /// Takes the video at `location` out of the library, with its pictures
-    /// and its download.
+    /// and its download, and a disc's other titles.
     fn forget_deleted(&mut self, location: &str) {
         self.thumbs.forget(location);
-        let Ok(Some(rec)) = self.services.library.get_by_location(location) else {
-            return;
-        };
+        let library = &self.services.library;
+        let mut rows = library.disc_titles(location).unwrap_or_default();
+        rows.extend(library.get_by_location(location).ok().flatten());
+        for rec in rows {
+            self.forget_row(&rec);
+        }
+    }
+
+    fn forget_row(&mut self, rec: &fp_library::MediaRecord) {
         if let Some(pic) = rec.picture() {
             self.thumbs.forget(&pic);
         }

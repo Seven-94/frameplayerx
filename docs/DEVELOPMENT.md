@@ -716,8 +716,15 @@ that any decoder takes.
   streams it has a PID of its own, which FFmpeg's parser holds back whole, so
   `second_view.rs` reads it from the file.
 - `fp-media/src/bluray` opens disc images: a read-only UDF reader, the
-  playlists, and the main title, which is the longest playlist. 3D titles read
-  each clip's SSIF straight out of the image.
+  playlists, and the main title, which is the longest playlist whose clips are
+  all there, the 3D one of two as long. A stretch it plays again counts once, as
+  a menu's background can loop for longer than the film. 3D titles read each
+  clip's SSIF straight out of the image.
+- Any other title is a video of its own in the library, at the image's location
+  followed by `#title=` and its playlist's name (`fp_core::disc`).
+  `MediaRecord` has the two apart, so only library lookups see them together.
+  **Set main title** swaps the locations of two titles' rows and notes the
+  pick in the image's row (`Library::make_main_title`).
 
 ### MV-HEVC
 

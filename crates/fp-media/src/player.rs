@@ -23,7 +23,7 @@ use crate::audio::{
 use crate::clock::Clock;
 use crate::decode::{Decoder, Frame, HwDecode, Packet};
 use crate::frame::{FrameConverter, VideoFrame};
-use crate::info::{MediaInfo, read_info};
+use crate::info::{DiscPick, MediaInfo, read_info};
 use crate::input::Input;
 use crate::subtitle::{self, Cue};
 use crate::v4l2::AnnexbFilter;
@@ -96,6 +96,8 @@ pub struct PlayerConfig {
     /// Set for a stream a server transcodes; [`Self::start_at`] is then
     /// ignored.
     pub timeline: Option<Timeline>,
+    /// The title of a disc image to play.
+    pub disc: DiscPick,
     /// Whether the viewer says the video is frame sequential 3D; None goes
     /// by its labels.
     pub frame_sequential: Option<bool>,
@@ -127,6 +129,7 @@ impl Default for PlayerConfig {
             start_paused: false,
             volume: 1.0,
             timeline: None,
+            disc: DiscPick::default(),
             frame_sequential: None,
             deinterlace: None,
             sound: Sound::default(),
@@ -469,7 +472,7 @@ impl Player {
         let config = config.for_source(&*src);
         let net = src.net();
         let quit = config.quit.clone().unwrap_or_default();
-        let mut input = Input::open(src, name, quit.clone())?;
+        let mut input = Input::open_title(src, name, &config.disc, quit.clone())?;
         input.set_frame_sequential(config.frame_sequential);
         input.set_deinterlace(config.deinterlace);
         if let Some(tl) = &config.timeline {

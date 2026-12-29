@@ -416,6 +416,8 @@ pub fn picker(ui: &mut egui::Ui, v: &mut View) {
                 super::downloads::button(ui, parts, req, &title);
             }
             if from_row
+                // Its file has the disc's other titles too.
+                && req.disc_title.is_none()
                 && super::delete_file::can_delete_entry(v, req.source_id.as_deref(), &req.location)
                 && super::delete_file::delete_button(ui, v.state, &req.location)
             {

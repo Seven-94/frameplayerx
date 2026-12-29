@@ -106,7 +106,7 @@ pub fn row(library: &Library, default_format: VideoFormat, req: &OpenRequest) ->
     let e = req.entry.as_ref();
     let listed = e.and_then(|e| e.thumbnail_url.clone());
     let location = fp_core::volume::stable(&req.location);
-    if let Ok(Some(r)) = library.get_by_location(&location) {
+    if let Ok(Some(r)) = library.get_by_location(&req.library_location(&location)) {
         return Row {
             title: display_title(&r.title),
             facts: super::library::facts(&r, default_format),

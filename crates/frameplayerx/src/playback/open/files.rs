@@ -4,11 +4,11 @@
 use super::Context;
 use super::video::Video;
 use crate::playback::subtitles::Pick;
-use crate::playback::{local_subtitle_original, local_video_path, subtitle_signature};
+use crate::playback::{OpenRequest, local_subtitle_original, local_video_path, subtitle_signature};
 use crate::services::Opener;
 use fp_core::source::{Entry, SubtitleFile};
 use fp_haptics::{Axis, Script};
-use fp_library::{MediaRecord, OriginalSubtitleSignature, UserSubtitle};
+use fp_library::{MediaRecord, OriginalSubtitleSignature, PickedSubtitles, UserSubtitle};
 use fp_sources::Source;
 use fp_sources::sidecar::subtitle_file;
 use fp_sources::urlutil::last_segment;
@@ -21,7 +21,8 @@ pub(super) struct Files {
     /// The files beside it, then those downloaded for it.
     pub subtitles: Vec<SubtitleFile>,
     /// The places in [`Self::subtitles`] of those it may start with: not a
-    /// download that is gone or was made for another version of the video.
+    /// download that is gone or was made for another version of the video, nor
+    /// what is beside a disc image, for a title that isn't its main one.
     pub eligible: Vec<usize>,
     pub downloaded: Vec<UserSubtitle>,
     /// Tells the video a subtitle was downloaded for from another version.
@@ -29,8 +30,15 @@ pub(super) struct Files {
 }
 
 impl Files {
-    pub fn find(video: &Video, record: Option<&MediaRecord>, cx: Context) -> Files {
-        let haptics = cx.settings.haptics_enabled;
+    pub fn find(
+        req: &OpenRequest,
+        video: &Video,
+        record: Option<&MediaRecord>,
+        cx: Context,
+    ) -> Files {
+        // The files beside a disc image are timed to its main title.
+        let main = req.disc_title.is_none();
+        let haptics = cx.settings.haptics_enabled && main;
         let (scripts, mut subtitles) = match &video.download {
             Some(d) => (
                 (d.script_locations().into_iter())
@@ -54,7 +62,12 @@ impl Files {
             })
         });
         let signature = signature(video, record, &downloaded);
-        let mut eligible: Vec<usize> = (0..subtitles.len()).collect();
+        let picked = record.and_then(|r| r.tracks.subtitles.as_ref());
+        let by_hand =
+            |f: &SubtitleFile| matches!(picked, Some(PickedSubtitles::File(l)) if *l == f.location);
+        let mut eligible: Vec<usize> = (0..subtitles.len())
+            .filter(|&i| main || by_hand(&subtitles[i]))
+            .collect();
         for attachment in &downloaded {
             let file = attachment.as_file();
             let present = cx.opener.open(&file.location).is_ok();

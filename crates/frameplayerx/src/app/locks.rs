@@ -139,7 +139,7 @@ fn request_source(library: &Library, req: &OpenRequest) -> Option<String> {
         .or_else(|| req.source_id.clone())
         .or_else(|| {
             library
-                .get_by_location(&req.location)
+                .get_by_location(&req.library_location(&req.location))
                 .ok()
                 .flatten()
                 .map(|r| r.source_id)

@@ -7,7 +7,7 @@ use crate::services::Opener;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
 use egui::ColorImage;
 use fp_core::Entry;
-use fp_media::thumb::{Crop, Grabber};
+use fp_media::thumb::{Crop, Grabber, PicturesOf};
 use fp_sources::urlutil::last_segment;
 use fp_sources::{
     Source, TRICKPLAY_MAX_DIMENSION, TRICKPLAY_MAX_PIXELS, TRICKPLAY_SHEET_BYTES, Trickplay,
@@ -54,8 +54,7 @@ enum Kind {
         opener: Arc<Opener>,
         source_id: Option<String>,
         location: String,
-        /// The video stream they are of.
-        video: Option<usize>,
+        of: PicturesOf,
     },
 }
 
@@ -105,19 +104,18 @@ impl Preview {
             .then(|| Self::with(Kind::Server(source, Box::new(entry.clone()))))
     }
 
-    /// Pictures made from stream `video` of `location` itself as the pointer
-    /// moves.
+    /// Pictures made from `location` itself as the pointer moves.
     pub fn live(
         opener: Arc<Opener>,
         source_id: Option<String>,
         location: String,
-        video: Option<usize>,
+        of: PicturesOf,
     ) -> Self {
         Self::with(Kind::Live {
             opener,
             source_id,
             location,
-            video,
+            of,
         })
     }
 
@@ -454,7 +452,7 @@ impl LiveCache {
                 opener,
                 source_id,
                 location,
-                video,
+                of,
             } = &self.query.kind
             else {
                 return None;
@@ -463,13 +461,10 @@ impl LiveCache {
                 .open_in(source_id.as_deref(), location)
                 .and_then(|src| {
                     let stop = self.query.cancelled.clone();
-                    Ok(Grabber::open(src, &last_segment(location), stop)?)
+                    Ok(Grabber::open_for(src, &last_segment(location), of, stop)?)
                 });
             match opened {
-                Ok(mut g) => {
-                    g.pick_video(*video);
-                    self.grabber = Some(g);
-                }
+                Ok(g) => self.grabber = Some(g),
                 Err(e) => {
                     log::info!("no live seek previews: {e}");
                     return None;
@@ -593,7 +588,7 @@ mod tests {
             Arc::new(Opener::new()),
             None,
             file.to_string_lossy().into_owned(),
-            None,
+            PicturesOf::default(),
         );
         let until = Instant::now() + Duration::from_secs(20);
         let mut shown = false;
@@ -608,7 +603,8 @@ mod tests {
         let tile = p.take_tile().expect("a new tile");
         assert_eq!(tile.size, [144, 144], "the left eye, as large as fits");
         // Not while the stream isn't ahead.
-        let mut q = Preview::live(Arc::new(Opener::new()), None, "/nowhere.mp4".into(), None);
+        let (nowhere, of) = ("/nowhere.mp4".into(), PicturesOf::default());
+        let mut q = Preview::live(Arc::new(Opener::new()), None, nowhere, of);
         q.update(Some(1.0), 2.0, Crop::Full, false);
         assert!(!q.pending);
     }

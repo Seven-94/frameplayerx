@@ -1068,7 +1068,9 @@ fn details(ui: &mut egui::Ui, v: &mut View, id: MediaId) {
                 rows.row(tr!("library-file"), Some(&location), |_| {});
             });
             let src = (!r.source_id.is_empty()).then_some(r.source_id.as_str());
-            let can_delete = super::delete_file::can_delete_entry(v, src, &r.location);
+            // Its file has the disc's other titles too.
+            let can_delete =
+                r.disc_title.is_none() && super::delete_file::can_delete_entry(v, src, &r.location);
             {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {

@@ -28,7 +28,7 @@ use fp_core::time::now_ms;
 use fp_core::view::{BackgroundEnvironment, ViewSettings};
 use fp_haptics::Heatmap;
 use fp_library::{Library, MediaId, SessionId, TimedTrack};
-use fp_media::thumb::{Crop, Grabber};
+use fp_media::thumb::{Crop, Grabber, PicturesOf};
 use fp_media::{Player, PlayerState, StreamInfo};
 use fp_sources::urlutil::last_segment;
 use fp_sources::{Source, TranscodeTarget, WatchSession};
@@ -74,6 +74,9 @@ pub struct Playback {
     pub request: OpenRequest,
     pub title: String,
     pub record_id: Option<MediaId>,
+    /// The disc's title that its image opens with, by its
+    /// [`DiscTitle::id`](fp_media::info::DiscTitle::id).
+    pub main_title: Option<String>,
     /// Its stars, 0 for none: its server's where that takes new ones, else
     /// the library's.
     pub rating: u8,
@@ -117,8 +120,8 @@ pub struct Playback {
     pub last_subtitles: Option<Pick>,
     /// [`Settings::audio_delay_ms`], put on the player with its track's own.
     pub audio_delay_ms: i32,
-    /// The video track, audio and subtitles picked for this video in the
-    /// player (see [`Self::save_tracks`]).
+    /// The disc's title, video track, audio and subtitles picked for this
+    /// video in the player (see [`Self::save_tracks`]).
     pub picked: fp_library::PickedTracks,
     pub script_count: usize,
     last_save: Instant,
@@ -186,6 +189,19 @@ pub struct Kept {
     last_subtitles: Option<fp_library::PickedSubtitles>,
 }
 
+impl Kept {
+    /// What another title of the same disc goes on with: nothing about this
+    /// one's times and tracks.
+    pub fn for_another_title(self) -> Kept {
+        Kept {
+            part: Default::default(),
+            skips: Default::default(),
+            last_subtitles: None,
+            ..self
+        }
+    }
+}
+
 /// What [`Playback::next_audio`] found, and its name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NextAudio {
@@ -224,19 +240,18 @@ pub enum Backdrop {
 struct SecondReader<T> {
     source_id: Option<String>,
     location: String,
-    /// The video stream to look in; None is the file's own choice.
-    video: Option<usize>,
+    of: PicturesOf,
     answer: Option<mpsc::Receiver<Option<T>>>,
     /// Stops its reads when the video closes.
     stop: Arc<AtomicBool>,
 }
 
 impl<T: Send + 'static> SecondReader<T> {
-    fn new(source_id: Option<String>, location: String, video: Option<usize>) -> SecondReader<T> {
+    fn new(source_id: Option<String>, location: String, of: PicturesOf) -> SecondReader<T> {
         SecondReader {
             source_id,
             location,
-            video,
+            of,
             answer: None,
             stop: Arc::new(AtomicBool::new(false)),
         }
@@ -253,10 +268,10 @@ impl<T: Send + 'static> SecondReader<T> {
         find: fn(&mut Grabber, f64) -> fp_media::Result<Option<T>>,
     ) {
         let (tx, rx) = mpsc::channel();
-        let (source_id, location, video, stop) = (
+        let (source_id, location, of, stop) = (
             self.source_id.clone(),
             self.location.clone(),
-            self.video,
+            self.of.clone(),
             self.stop.clone(),
         );
         // Without a thread its sender is gone, which answers None.
@@ -268,8 +283,8 @@ impl<T: Send + 'static> SecondReader<T> {
                 let began = Instant::now();
                 let look = || -> Result<Option<T>, OpenError> {
                     let src = opener.open_in(source_id.as_deref(), &location)?;
-                    let mut grabber = Grabber::open(src, &last_segment(&location), stop)?;
-                    grabber.pick_video(video);
+                    let name = last_segment(&location);
+                    let mut grabber = Grabber::open_for(src, &name, &of, stop)?;
                     let length = Some(grabber.info().duration)
                         .filter(|d| *d > 0.0)
                         .unwrap_or(duration);
@@ -322,13 +337,9 @@ pub struct BackdropSearch {
 }
 
 impl BackdropSearch {
-    pub fn new(
-        source_id: Option<String>,
-        location: String,
-        video: Option<usize>,
-    ) -> BackdropSearch {
+    pub fn new(source_id: Option<String>, location: String, of: PicturesOf) -> BackdropSearch {
         BackdropSearch {
-            reader: SecondReader::new(source_id, location, video),
+            reader: SecondReader::new(source_id, location, of),
             state: Backdrop::Looking,
         }
     }
@@ -1784,6 +1795,8 @@ pub(crate) mod tests {
             video: None,
             audio: None,
             title: None,
+            disc_titles: Vec::new(),
+            disc_title: None,
         };
         let record = library.get(id).unwrap();
         let mut m = markers(&info, None, record.as_ref(), &library);
@@ -1830,7 +1843,8 @@ pub(crate) mod tests {
         .save(&path)
         .unwrap();
         let search = |location: &std::path::Path| {
-            let mut s = BackdropSearch::new(None, location.to_string_lossy().into_owned(), None);
+            let location = location.to_string_lossy().into_owned();
+            let mut s = BackdropSearch::new(None, location, PicturesOf::default());
             s.start(Arc::new(Opener::new()), 0.0);
             let until = Instant::now() + Duration::from_secs(20);
             while s.state == Backdrop::Looking && Instant::now() < until {
@@ -2074,6 +2088,106 @@ pub(crate) mod tests {
         // A file changed since, which has fewer tracks.
         library.set_tracks(id, &picked(Some(7))).unwrap();
         assert_eq!(play(OpenRequest::default()), (Some(0), Mono));
+    }
+
+    #[test]
+    fn each_title_of_a_disc_is_a_video_of_its_own() {
+        let disc = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../fp-media/tests/data/titles.iso")
+            .to_string_lossy()
+            .into_owned();
+        let library = Library::open_in_memory().unwrap();
+        let film = fp_library::MediaUpsert::new(&disc, "local");
+        let film = library.upsert(&film).unwrap().id;
+        let open = |request: OpenRequest| {
+            let settings = Settings {
+                hardware_decoding: false,
+                ..Default::default()
+            };
+            let reports = Reports::start();
+            let opened = open(request, &Opener::new(), &library, &settings, &reports);
+            opened.map(|o| {
+                let info = o.playback.player.info();
+                let at = o.playback.beginning.as_ref().unwrap().at;
+                let title = info.disc_title.clone().unwrap();
+                let main = o.playback.main_title.as_deref();
+                assert_eq!(
+                    main == Some(&title),
+                    o.playback.request.disc_title.is_none()
+                );
+                (o.playback.record_id.unwrap(), title, info.duration, at)
+            })
+        };
+        let pick = |title: Option<&str>| {
+            open(OpenRequest {
+                location: disc.clone(),
+                disc_title: title.map(str::to_owned),
+                ..Default::default()
+            })
+        };
+        let playing = |title: &str, length, at| (title.to_string(), length, at);
+
+        let (id, title, length, at) = pick(None).unwrap();
+        assert_eq!(id, film);
+        assert_eq!((title, length, at), playing("00800", 7451.0, 0.0));
+        let session = library.start_playback(film).unwrap();
+        library.update_playback(session, 1.2, false).unwrap();
+
+        let (extra, title, length, at) = pick(Some("00801")).unwrap();
+        assert_ne!(extra, film);
+        assert_eq!((title, length, at), playing("00801", 144.0, 0.0));
+        let session = library.start_playback(extra).unwrap();
+        library.update_playback(session, 1.4, false).unwrap();
+
+        // Each goes on where it was left, and has its own card in the history.
+        assert_eq!(pick(None).unwrap().3, 1.2);
+        assert_eq!(pick(Some("00801")).unwrap().3, 1.4);
+        let mut cards = library.continue_watching(9).unwrap();
+        cards.sort_by_key(|r| r.id);
+        let titles: Vec<&str> = cards.iter().map(|r| &*r.title).collect();
+        assert_eq!(titles, ["titles", "titles · 00801"]);
+        for (card, title) in cards.iter().zip(["00800", "00801"]) {
+            let opened = open(OpenRequest::of_record(card)).unwrap();
+            assert_eq!((opened.0, &*opened.1), (card.id, title));
+        }
+        // Watching the extra to its end says nothing of the film.
+        library.update_playback(session, 144.0, true).unwrap();
+        let film = library.get(film).unwrap().unwrap();
+        assert_eq!((film.play_count, film.resume_position), (0, 1.2));
+
+        // One the disc doesn't have, and one whose clip isn't there.
+        for title in ["00900", "00802"] {
+            assert!(pick(Some(title)).is_err());
+        }
+        assert_eq!(library.disc_titles(&disc).unwrap().len(), 1);
+
+        // Made the main one, the extra is what the disc opens with, and the
+        // film has the entry of its own, each still at its place.
+        let session = library.start_playback(extra).unwrap();
+        library.update_playback(session, 1.4, false).unwrap();
+        library.make_main_title(extra, "00800").unwrap();
+        let (id, title, _, at) = pick(None).unwrap();
+        assert_eq!((id, &*title, at), (extra, "00801", 1.4));
+        let (id, title, _, at) = pick(Some("00800")).unwrap();
+        assert_eq!((id, &*title, at), (film.id, "00800", 1.2));
+        let card = library.get(film.id).unwrap().unwrap();
+        assert_eq!(card.title, "titles · 00800");
+        assert_eq!(open(OpenRequest::of_record(&card)).unwrap().1, "00800");
+    }
+
+    #[test]
+    fn another_title_goes_on_without_what_was_about_the_one_before() {
+        let kept = Kept {
+            part: Default::default(),
+            skips: Default::default(),
+            speed: 1.5,
+            place: Some([10.0, 0.0]),
+            unsaved: None,
+            last_subtitles: Some(fp_library::PickedSubtitles::Stream(3)),
+        };
+        let next = kept.for_another_title();
+        assert_eq!((next.speed, next.place), (1.5, Some([10.0, 0.0])));
+        assert_eq!(next.last_subtitles, None);
     }
 
     #[test]

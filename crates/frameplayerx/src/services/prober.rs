@@ -6,7 +6,8 @@ use fp_core::halves::{self, Halves};
 use fp_core::source::{ByteSource, NetCounters, Pieces};
 use fp_core::{Projection, StereoLayout, VideoFormat};
 use fp_library::{MediaProber, MediaRecord, ProbeInfo, RgbaImage, ThumbnailCrop};
-use fp_media::thumb::{Crop, Grabber};
+use fp_media::DiscPick;
+use fp_media::thumb::{Crop, Grabber, PicturesOf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -106,9 +107,16 @@ impl FfmpegProber {
             file,
             failed: AtomicBool::new(false),
         });
-        match Grabber::open(file.clone(), location, self.busy.clone()) {
+        let of = PicturesOf {
+            disc: DiscPick {
+                title: video.disc_title.clone(),
+                main: video.main_title.clone(),
+            },
+            video: None,
+        };
+        match Grabber::open_for(file.clone(), location, &of, self.busy.clone()) {
             Ok(grabber) => Ok(OpenVideo {
-                location: location.clone(),
+                location: video.pictured().into_owned(),
                 grabber,
                 file,
             }),
@@ -135,7 +143,7 @@ impl FfmpegProber {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         match open {
-            Some(open) if open.location == video.location => Ok(open),
+            Some(open) if open.location == video.pictured() => Ok(open),
             _ => self.open(video),
         }
     }

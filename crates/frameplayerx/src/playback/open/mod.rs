@@ -30,7 +30,8 @@ use fp_core::source::{Entry, EntryKind, ServerView};
 use fp_core::view::ViewSettings;
 use fp_haptics::{Axis, Script};
 use fp_library::{Library, MediaId, MediaRecord};
-use fp_media::MediaInfo;
+use fp_media::thumb::PicturesOf;
+use fp_media::{DiscPick, MediaInfo};
 use server::Server;
 use start::{Start, Started};
 use std::time::Instant;
@@ -102,7 +103,7 @@ fn open_at(mut req: OpenRequest, was: Option<MediaId>, cx: Context) -> Result<Op
     if !wait_closed(CLOSE_WAIT) {
         log::warn!("previous video still closing; opening anyway");
     }
-    let files = Files::find(&video, known.record.as_ref(), cx);
+    let files = Files::find(&req, &video, known.record.as_ref(), cx);
     let server = video
         .server()
         .map(|source| Server::ask(source, &video, &known.picked, &mut req));
@@ -153,6 +154,7 @@ fn playing(
         picked,
         start_at,
         new,
+        main_title: _,
     } = known;
     let Started {
         player,
@@ -274,10 +276,17 @@ fn playing(
     // A stream only sent as it plays can't be read a second time; a transcode's
     // file can.
     let reread = transcoding.is_some() || (player.can_seek() && !one_reader);
+    let pictures = |video| PicturesOf {
+        disc: DiscPick {
+            title: info.disc_title.clone(),
+            main: None,
+        },
+        video,
+    };
     let mut backdrop = BackdropSearch::new(
         req.opened_through(),
         location.clone(),
-        info.video.filter(|_| other_video),
+        pictures(info.video.filter(|_| other_video)),
     );
     if !reread {
         backdrop.state = Backdrop::NotFound;
@@ -285,7 +294,7 @@ fn playing(
     let film = detected.format.projection == Projection::Flat;
     let untold = detected.evidence > Evidence::Picture || (film && info.hints.may_be_vr180(&name));
     let format_search = (untold && info.video.is_some() && !other_video && reread)
-        .then(|| SecondReader::new(req.opened_through(), location.clone(), None));
+        .then(|| SecondReader::new(req.opened_through(), location.clone(), pictures(None)));
     let playback = Playback {
         player,
         request: OpenRequest {
@@ -298,6 +307,7 @@ fn playing(
         },
         title,
         record_id,
+        main_title: (info.disc_titles.iter().find(|t| t.main)).map(|t| t.id.clone()),
         rating,
         session: None,
         beginning: Some(beginning),

@@ -84,6 +84,10 @@ pub enum AdjustAction {
 /// Which of the video's tracks play.
 #[derive(Clone, Debug)]
 pub enum TrackAction {
+    /// Plays this title of the disc image, from where it was left.
+    DiscTitle(String),
+    /// Makes the title playing the disc's main one.
+    MainTitle,
     /// Plays this video stream of the file from where it is, and keeps it as
     /// this video's pick.
     Video(usize),

@@ -1227,6 +1227,8 @@ fn a_servers_word_on_the_eyes_and_the_mask_counts() {
             hints,
             video: None,
             audio: None,
+            disc_titles: Vec::new(),
+            disc_title: None,
             title: None,
         };
         detect_format("7", &info, Some(entry), record, false, &settings).0
@@ -1364,6 +1366,61 @@ fn picks_become_the_servers_tracks_and_back() {
     };
     use_saved_source_tracks(&mut asked, &PickedTracks::default(), &tracks);
     assert_eq!(asked.source_audio.as_deref(), Some("201"));
+}
+
+#[test]
+fn files_beside_a_disc_image_start_only_with_its_main_title() {
+    use crate::settings::SubtitleMode;
+
+    let dir = std::env::temp_dir().join(format!("fp-playback-disc-files-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fp-media/tests/data");
+    let disc = dir.join("Film.iso");
+    std::fs::copy(data.join("titles.iso"), &disc).unwrap();
+    std::fs::copy(data.join("h264_aac_180_LR.srt"), dir.join("Film.srt")).unwrap();
+    std::fs::write(
+        dir.join("Film.funscript"),
+        r#"{"actions":[{"at":0,"pos":0},{"at":1000,"pos":100}]}"#,
+    )
+    .unwrap();
+    let library = Library::open_in_memory().unwrap();
+    let disc = disc.to_string_lossy().into_owned();
+    (library.upsert(&fp_library::MediaUpsert::new(&disc, "local"))).unwrap();
+    let open = |title: Option<&str>| {
+        let settings = Settings {
+            hardware_decoding: false,
+            haptics_enabled: true,
+            subtitles: SubtitleMode::Always,
+            ..Default::default()
+        };
+        let request = OpenRequest {
+            location: disc.clone(),
+            disc_title: title.map(str::to_owned),
+            ..Default::default()
+        };
+        let reports = Reports::start();
+        let opened = open(request, &Opener::new(), &library, &settings, &reports);
+        let Opened {
+            playback, scripts, ..
+        } = opened.unwrap();
+        let on = playback.active_subtitle_file.is_some();
+        let listed = playback.subtitle_files.len();
+        (playback.record_id.unwrap(), listed, on, scripts.len())
+    };
+
+    let (_, listed, on, scripts) = open(None);
+    assert_eq!((listed, on, scripts), (1, true, 1));
+    // Another title lists the subtitles, for the viewer to turn on.
+    let (extra, listed, on, scripts) = open(Some("00801"));
+    assert_eq!((listed, on, scripts), (1, false, 0));
+    let subtitles = dir.join("Film.srt").to_string_lossy().into_owned();
+    let picked = fp_library::PickedTracks {
+        subtitles: Some(fp_library::PickedSubtitles::File(subtitles)),
+        ..Default::default()
+    };
+    library.set_tracks(extra, &picked).unwrap();
+    assert!(open(Some("00801")).2, "picked by hand");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
