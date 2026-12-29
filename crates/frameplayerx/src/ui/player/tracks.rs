@@ -75,6 +75,7 @@ pub(crate) const VIEW_WIDTH: f32 = 2.0 * COLUMN_WIDTH + 3.0 * TRACK_PAD;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Section {
     Quality,
+    DiscTitle,
     Video,
     Audio,
     Subtitles,
@@ -84,6 +85,7 @@ impl Section {
     fn icon(self) -> &'static str {
         match self {
             Section::Quality => icons::GAUGE,
+            Section::DiscTitle => icons::DISC,
             Section::Video => icons::FILM_STRIP,
             Section::Audio => icons::SPEAKER_HIGH,
             Section::Subtitles => icons::SUBTITLES,
@@ -97,6 +99,7 @@ struct Choices<'a> {
     pb: &'a crate::playback::Playback,
     /// The server's tracks stand for the file's while it transcodes (Plex).
     server_tracks: bool,
+    disc_titles: Vec<crate::playback::subtitles::DiscTitleRow>,
     videos: Vec<crate::playback::subtitles::VideoRow>,
     audio: Vec<&'a fp_media::StreamInfo>,
     subtitles: Vec<crate::playback::subtitles::Row>,
@@ -108,6 +111,10 @@ impl<'a> Choices<'a> {
         Choices {
             pb,
             server_tracks: pb.transcoding.is_some() && !pb.source_tracks.is_empty(),
+            disc_titles: crate::playback::subtitles::disc_title_rows(
+                pb.player.info(),
+                pb.main_title.as_deref(),
+            ),
             videos: crate::playback::subtitles::video_rows(pb.player.info()),
             audio: info.audio_streams().collect(),
             subtitles: crate::playback::subtitles::rows(language, info, &pb.subtitle_files),
@@ -120,13 +127,14 @@ impl<'a> Choices<'a> {
     }
 
     /// The sections with something to do in them: Quality when the server
-    /// can transcode the video, Video with more than one video track, Audio
-    /// when it has sound (whose timing can move), and Subtitles always (they
-    /// can be found for any video).
+    /// can transcode the video, Titles for a disc image with several, Video
+    /// with more than one video track, Audio when it has sound (whose timing
+    /// can move), and Subtitles always (they can be found for any video).
     fn sections(&self) -> Vec<Section> {
         let audio = !self.audio.is_empty() || self.server_audio().next().is_some();
         [
             (Section::Quality, !self.pb.targets.is_empty()),
+            (Section::DiscTitle, !self.disc_titles.is_empty()),
             (Section::Video, !self.videos.is_empty()),
             (Section::Audio, audio),
             (Section::Subtitles, true),
@@ -146,6 +154,11 @@ impl<'a> Choices<'a> {
                 (None, Quality::Original) => tr!("tracks-quality-original").into(),
                 (None, _) => tr!("tracks-quality-automatic").into(),
             },
+            Section::DiscTitle => self
+                .disc_titles
+                .iter()
+                .find(|t| Some(&t.id) == pb.player.info().disc_title.as_ref())
+                .map_or_else(off, |t| t.title.clone()),
             Section::Video => self
                 .videos
                 .iter()
@@ -241,6 +254,7 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
         .iter()
         .map(|section| match section {
             Section::Quality => 2 + pb.targets.len(),
+            Section::DiscTitle => choices.disc_titles.len(),
             Section::Video => choices.videos.len(),
             Section::Audio => {
                 let tracks = if server_tracks {
@@ -287,6 +301,10 @@ pub fn tracks_panel(ctx: &egui::Context, v: &mut View) {
                 x += w + TRACK_PAD;
                 match section {
                     Section::Quality => quality_list(ui, rect, pb, actions),
+                    Section::DiscTitle => {
+                        let compact = other_w < COLUMN_WIDTH;
+                        disc_title_list(ui, rect, &choices.disc_titles, pb, compact, actions);
+                    }
                     Section::Video => video_list(ui, rect, &choices.videos, pb, actions),
                     Section::Audio => {
                         if audio_list(ui, rect, &choices, timing_open, stacked, actions) {
@@ -568,6 +586,65 @@ pub(super) fn pill(
             .galley_with_override_text_color(rect.center() - g.size() / 2.0, g, fg);
     }
     resp
+}
+
+/// The button over the Titles list that makes the one playing the disc's main
+/// title. Returns whether it was pressed.
+fn main_title_button(ui: &mut egui::Ui, pb: &crate::playback::Playback, compact: bool) -> bool {
+    // Without a row there is nothing to keep it with.
+    if pb.record_id.is_none() {
+        return false;
+    }
+    let is_main = pb.main_title == pb.player.info().disc_title;
+    let label = if compact {
+        ""
+    } else {
+        tr!("tracks-main-title")
+    };
+    let tip = if is_main {
+        tr!("tracks-main-title-is")
+    } else {
+        tr!("tracks-main-title-tip")
+    };
+    ui.add_enabled_ui(!is_main, |ui| pill(ui, icons::DISC, label, false, false))
+        .inner
+        .tip(tip)
+        .clicked()
+}
+
+/// The Titles list: the titles of the disc image. Picking one plays it from
+/// where it was left.
+fn disc_title_list(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    titles: &[crate::playback::subtitles::DiscTitleRow],
+    pb: &crate::playback::Playback,
+    compact: bool,
+    actions: &mut Actions,
+) {
+    let playing = pb.player.info().disc_title.as_ref();
+    let make_main = track_list(
+        ui,
+        rect,
+        tr!("tracks-disc-titles"),
+        &pb.title,
+        |ui| main_title_button(ui, pb, compact),
+        |ui, fresh| {
+            for t in titles {
+                let on = playing == Some(&t.id);
+                let row = track_row(ui, &t.title, &t.detail, on);
+                if on && fresh {
+                    row.scroll_to_me(Some(Align::Center));
+                }
+                if row.clicked() && !on {
+                    actions.push(TrackAction::DiscTitle(t.id.clone()));
+                }
+            }
+        },
+    );
+    if make_main {
+        actions.push(TrackAction::MainTitle);
+    }
 }
 
 /// The Video list: the file's video tracks. Picking one plays it from where

@@ -1284,8 +1284,30 @@ decoder. These files work:
   name has only the left eye.
 
 A disc image, 2D or 3D, plays its main title with its chapters, audio and
-subtitles. Menus and extras aren't offered. The rare 3D disc that can't be
-decoded this way plays in 2D.
+subtitles. That is the longest one, and the 3D one when the disc also has the
+film in 2D at the same length. The rare 3D disc that can't be decoded this way
+plays in 2D.
+
+To play an extra, or the film when something else started, press the pill beside
+the video's format on the control bar and pick another one under **Titles**. The
+longest comes first. Discs don't name their titles, so each shows its length,
+**3D** if it is, and its playlist's number on the disc, such as 00800. Titles
+under a minute and looping menu backgrounds are left out, and menus themselves
+don't work.
+
+Each title is a video of its own: it has its own card in the history, called
+after the disc and the title's number, and keeps its own place, bookmarks and
+picture settings.
+
+The main title stands for the disc: opening the disc image plays it, its entry
+is called after the disc alone, and that entry has **Delete file**. If another
+title should be the main one, play it and press **Set main title** above the
+list. The one it replaces gets an entry with its number, and both keep their
+place and settings.
+
+Every title has its own audio and subtitles. Subtitle files and haptic scripts
+beside the disc image start only with the main title; for another title, pick
+the file under **Subtitles** if it belongs to it.
 
 ### 3D films and spatial video (MV-HEVC)
 
@@ -1502,7 +1524,8 @@ lists the audio tracks and the subtitles side by side, with subtitles in your
 language first. Pick one and it plays at once.
 
 A **Video** list comes first when the file has more than one picture, such as
-another camera angle.
+another camera angle. For a disc image, a **Titles** list has the film and the
+[other titles on the disc](#3d-blu-rays-and-disc-images).
 
 What you pick is kept with the video. A video you never changed follows
 Settings.

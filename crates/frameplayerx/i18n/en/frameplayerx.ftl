@@ -701,6 +701,17 @@ adjust-chapters-heading = Chapters and bookmarks
 # A tooltip: plays from this chapter.
 adjust-chapter-go = Go
 adjust-bookmark-remove = Remove bookmark
+# Short: the title of the list of what a Blu-ray disc image has to play, such as the film and its extras (discs call each a title).
+tracks-disc-titles = Titles
+# One of the titles on a Blu-ray disc image, which have no names of their own.
+tracks-disc-title = Title { $number }
+# Marks the title the disc image opens with, in a line such as "2:04:11 · 3D · main title · 00800".
+tracks-disc-title-main = main title
+# A small button over the list of titles: the title playing becomes the one the disc image opens with.
+tracks-main-title = Set main title
+# Tips of that button, before and after.
+tracks-main-title-tip = Opening the disc image plays this title from now on
+tracks-main-title-is = Opening the disc image plays this title
 # Short: the title of the list of the file's video tracks, when it has several.
 tracks-video = Video
 # A video track with no title or language.

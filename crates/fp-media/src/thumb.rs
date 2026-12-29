@@ -1,7 +1,7 @@
 //! Probing and single-frame grabs for the media library.
 
 use crate::decode::{Decoder, Frame, HwDecode, Packet};
-use crate::info::{MediaInfo, read_info};
+use crate::info::{DiscPick, MediaInfo, read_info};
 use crate::input::Input;
 use crate::{Error, Result};
 use fp_core::ByteSource;
@@ -108,6 +108,15 @@ pub fn grab(
     Grabber::open(src, name, interrupt)?.grab(at, max_w, max_h, crop)
 }
 
+/// Which pictures of a file to take. None is the file's own choice.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PicturesOf {
+    /// A disc image's title.
+    pub disc: DiscPick,
+    /// The video stream.
+    pub video: Option<usize>,
+}
+
 /// Thumbnails of one video: opened (and probed) once, then any number of
 /// frames.
 pub struct Grabber {
@@ -130,8 +139,19 @@ impl Grabber {
         name: &str,
         interrupt: Arc<AtomicBool>,
     ) -> Result<Grabber> {
-        let input = Input::open(src, name, interrupt)?;
-        let info = read_info(&input);
+        Grabber::open_for(src, name, &PicturesOf::default(), interrupt)
+    }
+
+    /// [`Grabber::open`], for the pictures `of` says, when the file has them.
+    pub fn open_for(
+        src: Arc<dyn ByteSource>,
+        name: &str,
+        of: &PicturesOf,
+        interrupt: Arc<AtomicBool>,
+    ) -> Result<Grabber> {
+        let input = Input::open_title(src, name, &of.disc, interrupt)?;
+        let mut info = read_info(&input);
+        info.pick_video(of.video);
         Ok(Grabber {
             input,
             info,
@@ -139,13 +159,6 @@ impl Grabber {
             used: false,
             last: None,
         })
-    }
-
-    /// Takes the pictures from video stream `stream`, when the file has it,
-    /// rather than from the file's own choice. Call it before the first.
-    pub fn pick_video(&mut self, stream: Option<usize>) {
-        debug_assert!(self.video.is_none(), "already grabbing");
-        self.info.pick_video(stream);
     }
 
     /// The video stream, its shape, whether it is interlaced, and its decoder,
@@ -1047,9 +1060,12 @@ mod tests {
             (Some(1), (128, 64)),
             (Some(9), (160, 90)),
         ] {
-            let mut g =
-                Grabber::open(src("two_videos.mkv"), "two_videos.mkv", no_interrupt()).unwrap();
-            g.pick_video(video);
+            let of = PicturesOf {
+                video,
+                ..Default::default()
+            };
+            let name = "two_videos.mkv";
+            let mut g = Grabber::open_for(src(name), name, &of, no_interrupt()).unwrap();
             let picture = g.grab(1.0, 160, 90, Crop::Full).unwrap();
             assert_eq!((picture.width, picture.height), size, "{video:?}");
         }

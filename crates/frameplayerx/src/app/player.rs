@@ -133,7 +133,8 @@ impl App {
     /// no server, and a video once watched stays watched.
     pub(super) fn close_video(&mut self, p: Playback) {
         let location = p.request.location.clone();
-        let kept = p.reports_watching() || p.kept_in_history();
+        // A folder's file is its disc's main title.
+        let kept = (p.reports_watching() || p.kept_in_history()) && p.request.disc_title.is_none();
         let (at, length) = (p.player.position(), p.player.duration());
         let ended = p.player.state() == PlayerState::Ended;
         p.close(&self.services.library);

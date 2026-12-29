@@ -165,6 +165,7 @@ impl Queue {
         for item in self.items.iter_mut().filter(|r| r.location == was) {
             *item = OpenRequest {
                 start_at: item.start_at,
+                disc_title: item.disc_title.take(),
                 ..now.clone()
             };
             self.version += 1;
@@ -175,6 +176,20 @@ impl Queue {
                     *location = now.location.clone();
                 }
             }
+        }
+    }
+
+    /// Title `now` became the main one of the disc image at `image`, in place
+    /// of `was`: what is queued stays the title it was.
+    pub fn main_title_changed(&mut self, image: &str, was: &str, now: &str) {
+        for item in self.items.iter_mut().filter(|r| r.location == image) {
+            let title = match item.disc_title.as_deref() {
+                None => Some(was.to_string()),
+                Some(title) if title == now => None,
+                Some(_) => continue,
+            };
+            *item = std::mem::take(item).for_disc_title(title);
+            self.version += 1;
         }
     }
 
@@ -284,6 +299,20 @@ mod tests {
                     .to_string()
             })
             .collect()
+    }
+
+    #[test]
+    fn what_is_queued_of_a_disc_stays_the_title_it_was() {
+        let title = |title: Option<&str>| OpenRequest {
+            disc_title: title.map(str::to_owned),
+            ..req("disc")
+        };
+        let mut q = Queue::default();
+        let queued = [None, Some("00800"), Some("00801")].map(title);
+        q.set(queued.into_iter().chain([req("other")]).collect(), 0);
+        q.main_title_changed("/v/disc.mp4", "00001", "00800");
+        let titles: Vec<_> = q.items.iter().map(|r| r.disc_title.as_deref()).collect();
+        assert_eq!(titles, [Some("00001"), None, Some("00801"), None]);
     }
 
     #[test]

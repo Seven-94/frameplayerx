@@ -41,6 +41,7 @@ pub const CLOUD_ARROW_DOWN: &str = "\u{E1AC}";
 pub const CUBE: &str = "\u{E1DA}";
 pub const DATABASE: &str = "\u{E1DE}";
 pub const DEVICE_MOBILE: &str = "\u{E1E0}";
+pub const DISC: &str = "\u{E564}";
 pub const DISCORD_LOGO: &str = "\u{E61A}";
 pub const DOTS_THREE: &str = "\u{E1FE}";
 pub const DOWNLOAD_SIMPLE: &str = "\u{E20C}";

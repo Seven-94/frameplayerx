@@ -180,9 +180,13 @@ ALTER TABLE downloads DROP COLUMN played_offline;";
 /// looked at.
 const V9: &str = "ALTER TABLE media ADD COLUMN mounted_from TEXT;";
 
+/// Version 10: the title the viewer made a disc image's main one; NULL leaves
+/// that to the player.
+const V10: &str = "ALTER TABLE media ADD COLUMN main_title TEXT;";
+
 /// All migrations, oldest first. The schema version equals the number of
 /// migrations applied.
-pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10];
 
 /// Schema version this build writes.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;

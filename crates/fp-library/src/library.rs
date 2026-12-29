@@ -6,11 +6,12 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use fp_core::format::{DetectedFormat, Evidence, detect_from_name};
 use fp_core::source::{Entry, EntryKind};
-use fp_core::{VideoFormat, ViewSettings};
+use fp_core::{VideoFormat, ViewSettings, disc};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_iter};
 
 use crate::error::{Error, Result};
+use crate::follow::absorb;
 use crate::record::{
     HistoryEntry, MEDIA_COLUMNS, Marker, MarkerId, MediaId, MediaRecord, PickedTracks, SessionId,
     TagCount, effective_columns, evidence_str, file_name_of, media_from_row, stem_of,
@@ -62,7 +63,7 @@ fn partly_watched_sql() -> String {
 /// media table aliased `m`. `keyframes` is what versions before 1.0 saved to
 /// change adjustments along a video: unused, but still the user's.
 pub(crate) const NOTHING_KEPT: &str = "(m.last_played IS NULL AND m.favorite = 0 AND m.rating = 0
-    AND m.user_format IS NULL AND m.view_settings IS NULL
+    AND m.user_format IS NULL AND m.view_settings IS NULL AND m.main_title IS NULL
     AND COALESCE(json_array_length(m.keyframes, '$.frames'), 0) = 0
     AND NOT EXISTS (SELECT 1 FROM media_tags t WHERE t.media_id = m.id)
     AND NOT EXISTS (SELECT 1 FROM markers k WHERE k.media_id = m.id AND k.from_source = 0)
@@ -732,6 +733,11 @@ pub(crate) fn upsert_conn(conn: &Connection, u: &MediaUpsert) -> Result<UpsertOu
         )?
         .execute([old.id.0])?;
     }
+    if size.is_some() && old.size.is_some() && size != old.size {
+        // Another disc, whose titles are numbered its own way.
+        conn.prepare_cached("UPDATE media SET main_title = NULL WHERE id = ?1")?
+            .execute([old.id.0])?;
+    }
     if let Some(markers) = &u.source_markers {
         changed |= replace_source_markers(conn, old.id, markers)?;
     }
@@ -1114,6 +1120,89 @@ impl Library {
     pub fn upsert_entry(&self, source_id: &str, entry: &Entry) -> Result<UpsertOutcome> {
         let u = MediaUpsert::from_entry(source_id, entry)?;
         self.upsert(&u)
+    }
+
+    /// Indexes title `title` of the disc image `disc`, a video of its own.
+    pub fn upsert_disc_title(&self, disc: &MediaRecord, title: &str) -> Result<UpsertOutcome> {
+        self.upsert(&MediaUpsert {
+            location: disc::location(&disc.location, Some(title)).into_owned(),
+            title: disc::name(&disc.title, title),
+            size: disc.size,
+            mtime: disc.mtime,
+            description: disc.description.clone(),
+            tags: Some(disc.tags.clone()),
+            ..MediaUpsert::new(&disc.location, &disc.source_id)
+        })
+    }
+
+    /// Makes title `id` of a disc image its main one in place of `was`: from
+    /// now on the image's own location is that title, and `was` is one like
+    /// any other. Each keeps what the viewer kept of it.
+    pub fn make_main_title(&self, id: MediaId, was: &str) -> Result<()> {
+        self.in_tx(|c| {
+            let now = get_conn(c, id)?.ok_or(Error::MediaNotFound(id))?;
+            let Some(title) = now.disc_title.as_deref().filter(|t| *t != was) else {
+                return Err(Error::InvalidArgument(format!("{id} is the main title")));
+            };
+            let old = get_by_location_conn(c, &now.location)?;
+            let name = match &old {
+                Some(old) => &*old.title,
+                None => disc::split_name(&now.title).map_or(&*now.title, |(disc, _)| disc),
+            };
+            if let Some(old) = &old {
+                let aside = disc::location(&old.location, Some(was));
+                if let Some(same) = get_by_location_conn(c, &aside)? {
+                    absorb(c, same.id, old.id, true)?;
+                }
+                c.execute(
+                    "UPDATE media SET location = ?2, title = ?3, main_title = NULL,
+                         scripts = '[]', subtitles = '[]', thumbnail_url = NULL
+                     WHERE id = ?1",
+                    params![old.id.0, aside, disc::name(&old.title, was)],
+                )?;
+            }
+            // What is the file's goes with it.
+            let file = old.as_ref().unwrap_or(&now);
+            c.execute(
+                "UPDATE media SET location = ?2, title = ?3, main_title = ?4, source_id = ?5,
+                     size = ?6, mtime = ?7, missing = ?8, scripts = ?9, subtitles = ?10,
+                     thumbnail_url = ?11
+                 WHERE id = ?1",
+                params![
+                    id.0,
+                    now.location,
+                    name,
+                    title,
+                    file.source_id,
+                    size_i64(file.size),
+                    file.mtime,
+                    file.missing,
+                    json(&file.scripts)?,
+                    json(&file.subtitles)?,
+                    file.thumbnail_url,
+                ],
+            )?;
+            if let Some(old) = &old {
+                c.execute(
+                    "UPDATE downloads SET media_id = ?2 WHERE media_id = ?1",
+                    [old.id.0, id.0],
+                )?;
+                c.execute(
+                    &format!(
+                        "DELETE FROM media WHERE id IN (
+                             SELECT m.id FROM media m WHERE m.id = ?1 AND {NOTHING_KEPT})"
+                    ),
+                    [old.id.0],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    /// The titles of the disc image at `image` that are videos of their own.
+    pub fn disc_titles(&self, image: &str) -> Result<Vec<MediaRecord>> {
+        let (first, end) = disc::titles(image);
+        self.with(|c| query_records(c, "WHERE m.location > ?1 AND m.location < ?2", [first, end]))
     }
 
     /// Indexes many entries from one listing in a single transaction,
@@ -1602,14 +1691,15 @@ impl Library {
     pub(crate) fn made_thumbnails(&self) -> Result<Vec<MadeThumbnail>> {
         self.with(|c| {
             Ok(c.prepare(
-                "SELECT id, thumbnail, location, size, mtime, projection_kind, stereo
+                "SELECT id, thumbnail, location, size, mtime, projection_kind, stereo, main_title
                  FROM media WHERE thumbnail IS NOT NULL AND thumbnail_url IS NULL",
             )?
             .query_map([], |r| {
+                let (location, main_title): (String, Option<String>) = (r.get(2)?, r.get(7)?);
                 Ok(MadeThumbnail {
                     id: MediaId(r.get(0)?),
                     path: PathBuf::from(r.get::<_, String>(1)?),
-                    location: r.get(2)?,
+                    location: disc::location(&location, main_title.as_deref()).into_owned(),
                     size: r.get::<_, Option<i64>>(3)?.map(|s| s.max(0) as u64),
                     mtime: r.get(4)?,
                     kind: r.get(5)?,

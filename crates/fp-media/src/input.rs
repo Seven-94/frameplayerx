@@ -6,6 +6,7 @@ pub(crate) use runs::begins_anew;
 
 use crate::bluray::Title;
 use crate::decode::Packet;
+use crate::info::DiscPick;
 use crate::io::{IoContext, PieceOpener, close_piece, open_piece};
 use crate::nal::{NalReader, Packing};
 use crate::second_view::{BASE_PID, ENHANCEMENT_PID, SECOND_PID, SecondView};
@@ -167,14 +168,24 @@ impl Input {
     /// Opens `src`. `name` (file name or URL) helps FFmpeg pick the demuxer;
     /// a `.iso` name opens the Blu-ray image's main title.
     pub fn open(src: Arc<dyn ByteSource>, name: &str, interrupt: Arc<AtomicBool>) -> Result<Input> {
+        Input::open_title(src, name, &DiscPick::default(), interrupt)
+    }
+
+    /// [`Input::open`], on the title of a disc image that `pick` says.
+    pub fn open_title(
+        src: Arc<dyn ByteSource>,
+        name: &str,
+        pick: &DiscPick,
+        interrupt: Arc<AtomicBool>,
+    ) -> Result<Input> {
         if crate::bluray::is_disc_image(name) {
-            return Input::open_title(crate::bluray::main_title(src)?, name, interrupt);
+            return Input::open_clips(crate::bluray::title(src, pick)?, name, interrupt);
         }
         Input::open_file(src, name, interrupt)
     }
 
     /// A title, its first clip opened as this input.
-    fn open_title(title: Title, name: &str, interrupt: Arc<AtomicBool>) -> Result<Input> {
+    fn open_clips(title: Title, name: &str, interrupt: Arc<AtomicBool>) -> Result<Input> {
         let first = title
             .clips
             .first()
@@ -598,6 +609,22 @@ impl Input {
             Some(p) if p.second == i => Some(p.base),
             _ => Some(i),
         }
+    }
+
+    /// The audio to start with: FFmpeg's choice, if a disc's title offers it.
+    /// A clip that several titles play can have more than each of them offers.
+    pub(crate) fn starting_audio(&self) -> Option<usize> {
+        let best = self.best_stream(ff::AVMEDIA_TYPE_AUDIO)?;
+        let Some(title) = self.title() else {
+            return Some(best);
+        };
+        let audio: Vec<(usize, i32)> = (self.streams().iter().enumerate())
+            // SAFETY: streams and their parameters are valid while open.
+            .map(|(i, &st)| unsafe { (i, (*st).id, (*(*st).codecpar).codec_type) })
+            .filter(|(.., kind)| *kind == ff::AVMEDIA_TYPE_AUDIO)
+            .map(|(i, pid, _)| (i, pid))
+            .collect();
+        Some(title.own_audio(&audio, best))
     }
 
     /// Seeks so the next packets start at or before `seconds` on the media's

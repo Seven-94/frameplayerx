@@ -2,13 +2,21 @@
 //! turn, its chapter marks, and its streams' languages. Times are in the
 //! playlist's 45 kHz ticks.
 
+use std::collections::HashSet;
+
 /// One clip of a title, from `in_time` to `out_time` of the clip's clock.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Item {
     /// The clip's name: `00800` for `STREAM/00800.m2ts`.
     pub clip: String,
     pub in_time: u32,
     pub out_time: u32,
+}
+
+impl Item {
+    fn seconds(&self) -> f64 {
+        f64::from(self.out_time.saturating_sub(self.in_time)) / 45_000.0
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -23,9 +31,15 @@ pub(crate) struct Playlist {
 impl Playlist {
     /// Seconds.
     pub(crate) fn duration(&self) -> f64 {
-        self.items
-            .iter()
-            .map(|i| f64::from(i.out_time.saturating_sub(i.in_time)) / 45_000.0)
+        self.items.iter().map(Item::seconds).sum()
+    }
+
+    /// Seconds, a stretch of a clip it plays again counted only once.
+    pub(crate) fn unrepeated(&self) -> f64 {
+        let mut seen = HashSet::new();
+        (self.items.iter())
+            .filter(|i| seen.insert(*i))
+            .map(Item::seconds)
             .sum()
     }
 }

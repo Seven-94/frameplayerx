@@ -308,6 +308,18 @@ impl App {
         self.reopen_then(req, Then::default());
     }
 
+    /// Opens another title of the disc playing, as `req`.
+    pub(super) fn reopen_on_another_title(&mut self, req: OpenRequest) {
+        let kept = (self.playback.as_ref()).map(|p| p.kept().for_another_title());
+        self.open_then(
+            req,
+            Then {
+                kept,
+                ..Then::default()
+            },
+        );
+    }
+
     /// [`Self::reopen_as`], with the audio and subtitles picker open.
     pub(super) fn reopen_with_tracks(&mut self, req: OpenRequest) {
         self.reopen_then(

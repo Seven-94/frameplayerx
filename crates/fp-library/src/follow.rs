@@ -51,7 +51,7 @@ impl Library {
                 params![
                     rec.id.0,
                     known_by,
-                    rec.location,
+                    rec.library_location(),
                     rec.size.and_then(|s| i64::try_from(s).ok()),
                     rec.mtime
                 ],
@@ -105,8 +105,9 @@ impl Library {
 
     /// The videos `id` may take over from, last played first: those with
     /// something to keep whose file had `size` bytes or that share one of
-    /// `ids`. One that was downloaded stays its own, as it still plays, and
-    /// one of another source while that is hidden stays hidden.
+    /// `ids`, and are the same title of a disc. One that was downloaded stays
+    /// its own, as it still plays, and one of another source while that is
+    /// hidden stays hidden.
     pub fn earlier(&self, id: MediaId, size: Option<u64>, ids: &[String]) -> Result<Vec<Earlier>> {
         if size.is_none() && ids.is_empty() {
             return Ok(Vec::new());
@@ -127,6 +128,7 @@ impl Library {
             };
             query_records(c, &sql, params![id.0, file, ids])?
                 .into_iter()
+                .filter(|r| r.disc_title == video.disc_title)
                 .filter(|r| r.source_id == video.source_id || !hidden.hides(&r.source_id))
                 .take(EARLIER)
                 .map(|record| {
@@ -194,12 +196,18 @@ impl Library {
                 )
             })?;
             let now = same_size.iter().find(|r| {
-                (r.source_id == old.source_id || !hidden.hides(&old.source_id))
+                r.disc_title.is_none()
+                    && (r.source_id == old.source_id || !hidden.hides(&old.source_id))
                     && file_key(&r.location).as_ref() == Some(key)
             });
             if let Some(now) = now {
-                self.absorb(old.id, now.id, true)?;
-                followed.push(now.id);
+                let now = match &old.disc_title {
+                    // The scan finds images, not their titles.
+                    Some(title) => self.upsert_disc_title(now, title)?.id,
+                    None => now.id,
+                };
+                self.absorb(old.id, now, true)?;
+                followed.push(now);
             }
         }
         Ok(followed)
@@ -225,7 +233,7 @@ fn file_key(location: &str) -> Option<String> {
     Some(movie_hash(&file, deadline, || false).ok()??.key())
 }
 
-fn absorb(conn: &Connection, old: MediaId, new: MediaId, same_file: bool) -> Result<()> {
+pub(crate) fn absorb(conn: &Connection, old: MediaId, new: MediaId, same_file: bool) -> Result<()> {
     let from = get_conn(conn, old)?.ok_or(Error::MediaNotFound(old))?;
     let to = get_conn(conn, new)?.ok_or(Error::MediaNotFound(new))?;
     if same_file {
@@ -236,6 +244,11 @@ fn absorb(conn: &Connection, old: MediaId, new: MediaId, same_file: bool) -> Res
              SET original_signature = json_remove(original_signature, '$.version', '$.mtime')
              WHERE media_id = ?1 AND original_signature IS NOT NULL",
             [old.0],
+        )?;
+        conn.execute(
+            "UPDATE media SET main_title = (SELECT main_title FROM media WHERE id = ?1)
+             WHERE id = ?2 AND main_title IS NULL",
+            [old.0, new.0],
         )?;
     }
     for sql in [
@@ -433,6 +446,137 @@ mod tests {
         assert_eq!(after.detected.format.stereo, StereoLayout::SideBySide);
         assert_eq!(after.detected.evidence, Evidence::Metadata);
         assert_eq!(scan(&lib, dir.path(), "videos").unchanged, 1);
+    }
+
+    #[test]
+    fn a_renamed_discs_titles_are_followed_each_as_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = (dir.path().join("a.iso"), dir.path().join("Film.iso"));
+        video(&old, 1, LEN);
+        let lib = Library::open_in_memory().unwrap();
+        scan(&lib, dir.path(), "videos");
+        let film = at(&lib, &old).unwrap();
+        let extra = lib.upsert_disc_title(&film, "00801").unwrap().id;
+        let extra = lib.get(extra).unwrap().unwrap();
+        assert_eq!(extra.title, "a · 00801");
+        assert_eq!(
+            (&extra.location, extra.size, extra.disc_title.as_deref()),
+            (&film.location, film.size, Some("00801"))
+        );
+        watch(&lib, &film, 42.0);
+        watch(&lib, &extra, 7.0);
+
+        fs::rename(&old, &new).unwrap();
+        let report = scan(&lib, dir.path(), "videos");
+        assert_eq!((report.added, report.missing), (0, 0));
+        assert!(at(&lib, &old).is_none());
+        assert!(lib.disc_titles(&film.location).unwrap().is_empty());
+        let film = at(&lib, &new).unwrap();
+        assert_eq!((&*film.title, film.resume_position), ("Film", 42.0));
+        let titles = lib.disc_titles(&film.location).unwrap();
+        let [extra] = &titles[..] else {
+            panic!("{titles:?}")
+        };
+        assert_eq!(
+            (&*extra.title, extra.resume_position),
+            ("Film · 00801", 7.0)
+        );
+    }
+
+    #[test]
+    fn a_title_made_the_main_one_is_the_disc_and_each_keeps_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, moved) = (dir.path().join("Film.iso"), dir.path().join("New.iso"));
+        video(&path, 1, LEN);
+        let lib = Library::open_in_memory().unwrap();
+        scan(&lib, dir.path(), "videos");
+        let menu = at(&lib, &path).unwrap();
+        let image = menu.location.clone();
+        let film = lib.upsert_disc_title(&menu, "00800").unwrap().id;
+        let film = lib.get(film).unwrap().unwrap();
+        watch(&lib, &menu, 7.0);
+        watch(&lib, &film, 42.0);
+        lib.add_download(menu.id, "/d/1", "Film.iso", None).unwrap();
+        lib.finish_download(menu.id, 5).unwrap();
+        // The disc's own entry, then its titles: name, place and main title.
+        let disc = |path: &Path| {
+            let main = at(&lib, path).unwrap();
+            let mut all = lib.disc_titles(&main.location).unwrap();
+            all.insert(0, main);
+            let told = |r: MediaRecord| (r.id, r.title, r.resume_position, r.main_title);
+            all.into_iter().map(told).collect::<Vec<_>>()
+        };
+        let entry = |id, title: &str, at, main: Option<&str>| {
+            (id, title.to_string(), at, main.map(str::to_string))
+        };
+
+        assert!(lib.make_main_title(menu.id, "00001").is_err(), "it is");
+        lib.make_main_title(film.id, "00001").unwrap();
+        let switched = [
+            entry(film.id, "Film", 42.0, Some("00800")),
+            entry(menu.id, "Film · 00001", 7.0, None),
+        ];
+        assert_eq!(disc(&path), switched);
+        let download = lib.finished_download(&image).unwrap().unwrap();
+        assert_eq!(download.media_id, film.id, "of the file, so the disc's");
+        let main = lib.get(film.id).unwrap().unwrap();
+        assert_eq!(main.library_location(), image);
+        assert_eq!(main.pictured(), format!("{image}#title=00800"));
+
+        // A scan finds it as it is, under another name too.
+        lib.remove_download(film.id).unwrap();
+        assert_eq!(scan(&lib, dir.path(), "videos").unchanged, 1);
+        assert_eq!(disc(&path), switched);
+        fs::rename(&path, &moved).unwrap();
+        scan(&lib, dir.path(), "videos");
+        let [film, menu] = &disc(&moved)[..] else {
+            panic!("{:?}", disc(&moved))
+        };
+        assert_eq!(*film, entry(film.0, "New", 42.0, Some("00800")));
+        assert_eq!(*menu, entry(menu.0, "New · 00001", 7.0, None));
+
+        lib.make_main_title(menu.0, "00800").unwrap();
+        let back = [
+            entry(menu.0, "New", 7.0, Some("00001")),
+            entry(film.0, "New · 00800", 42.0, None),
+        ];
+        assert_eq!(disc(&moved), back);
+
+        // Another disc in its place has other titles.
+        video(&moved, 2, LEN + 1);
+        scan(&lib, dir.path(), "videos");
+        assert_eq!(at(&lib, &moved).unwrap().main_title, None);
+    }
+
+    #[test]
+    fn a_main_title_nothing_is_kept_of_leaves_no_entry() {
+        let lib = Library::open_in_memory().unwrap();
+        let menu = add(&lib, "smb://nas/Film.iso", "nas");
+        let film = lib.upsert_disc_title(&menu, "00800").unwrap().id;
+        lib.make_main_title(film, "00001").unwrap();
+        assert!(lib.get(menu.id).unwrap().is_none());
+        assert!(lib.disc_titles(&menu.location).unwrap().is_empty());
+        // The choice is the viewer's, so it is something kept.
+        assert_eq!(lib.forget_unwatched("nas").unwrap(), 0);
+    }
+
+    #[test]
+    fn a_disc_opened_elsewhere_takes_over_from_the_same_title() {
+        let lib = Library::open_in_memory().unwrap();
+        let disc = |location| {
+            let film = add(&lib, location, "nas");
+            let extra = lib.upsert_disc_title(&film, "00801").unwrap().id;
+            [film, lib.get(extra).unwrap().unwrap()]
+        };
+        let (old, new) = (disc("smb://nas/a.iso"), disc("smb://nas/b.iso"));
+        for (old, new) in old.iter().zip(&new) {
+            let session = lib.start_playback(old.id).unwrap();
+            lib.update_playback(session, 9.0, false).unwrap();
+            lib.set_known_by(old, &["movie:imdb:1".into()]).unwrap();
+            let earlier = lib.earlier(new.id, None, &["movie:imdb:1".into()]);
+            let found: Vec<_> = (earlier.unwrap().iter()).map(|e| e.record.id).collect();
+            assert_eq!(found, [old.id]);
+        }
     }
 
     #[test]

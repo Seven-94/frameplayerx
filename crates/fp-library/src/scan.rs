@@ -419,28 +419,40 @@ impl<'a> Indexer<'a> {
 
     /// Marks the videos missing that weren't found, except those
     /// `protected`, and those downloaded, which still play.
+    /// A disc's titles go and come back with its image.
     fn mark_missing(mut self, protected: impl Fn(&str) -> bool) -> Result<ScanReport> {
-        let gone: Vec<&String> = self
-            .known
-            .iter()
+        let file = |loc| fp_core::disc::split(loc).0;
+        let ours = || {
+            self.known
+                .iter()
+                .filter(|(_, k)| k.source_id == self.source_id)
+        };
+        let gone: Vec<&String> = ours()
             .filter(|(loc, k)| {
-                k.source_id == self.source_id
-                    && !k.missing
-                    && !self.seen.contains(*loc)
-                    && !protected(loc)
+                !k.missing && !self.seen.contains(file(loc)) && !protected(file(loc))
             })
             .map(|(loc, _)| loc)
             .collect();
-        if !gone.is_empty() {
+        let back: Vec<&String> = ours()
+            .filter(|(loc, k)| k.missing && file(loc) != *loc && self.seen.contains(file(loc)))
+            .map(|(loc, _)| loc)
+            .collect();
+        if !gone.is_empty() || !back.is_empty() {
             self.report.missing = self.library.in_tx(|c| {
                 let mut stmt = c.prepare_cached(
                     "UPDATE media SET missing = 1 WHERE location = ?1
                          AND NOT EXISTS (SELECT 1 FROM downloads d
-                                         WHERE d.media_id = media.id AND d.state = 'done')",
+                                         JOIN media m ON m.id = d.media_id
+                                         WHERE m.location = ?2 AND d.state = 'done')",
                 )?;
                 let mut n = 0;
                 for loc in &gone {
-                    n += stmt.execute(params![loc])?;
+                    let marked = stmt.execute(params![loc, file(loc)])?;
+                    // A title is no file of its own.
+                    n += if file(loc) == *loc { marked } else { 0 };
+                }
+                for loc in &back {
+                    c.execute("UPDATE media SET missing = 0 WHERE location = ?1", [loc])?;
                 }
                 Ok(n)
             })?;
@@ -901,6 +913,47 @@ mod tests {
             .unwrap();
         assert!(trip.scripts.is_empty());
         assert_eq!(trip.detected.format.projection, Projection::EQUIRECT_360);
+    }
+
+    #[test]
+    fn a_discs_titles_go_and_come_back_with_it_and_are_not_the_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("media");
+        let (film, other) = (root.join("Film.iso"), root.join("Other.mp4"));
+        touch(&film, b"film");
+        touch(&other, b"other");
+        let lib = Library::open_in_memory().unwrap();
+        let scan = || {
+            let r = lib.scan_folder(&root, "local", &opts(None), |_| {});
+            let r = r.unwrap();
+            (r.added, r.restored, r.missing)
+        };
+        assert_eq!(scan(), (2, 0, 0));
+        let disc = lib.get_by_location(&location(&film).unwrap()).unwrap();
+        let title = lib.upsert_disc_title(&disc.unwrap(), "00801").unwrap().id;
+        lib.start_playback(title).unwrap();
+        let missing = || lib.get(title).unwrap().unwrap().missing;
+
+        assert_eq!(scan(), (0, 0, 0));
+        assert!(!missing(), "its image is there");
+        fs::remove_file(&film).unwrap();
+        assert_eq!(scan(), (0, 0, 1));
+        assert!(missing());
+        touch(&film, b"film");
+        assert_eq!(scan(), (0, 1, 0));
+        assert!(!missing());
+
+        let shown = |q: crate::Query| lib.count(&q).unwrap();
+        let folder = crate::Query {
+            sources: vec!["local".into()],
+            ..Default::default()
+        };
+        assert_eq!(shown(folder), 2, "a folder has its files");
+        let history = crate::Query {
+            watched_only: true,
+            ..Default::default()
+        };
+        assert_eq!(shown(history), 1);
     }
 
     #[test]

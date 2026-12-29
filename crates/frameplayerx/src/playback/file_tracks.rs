@@ -57,6 +57,8 @@ impl FileTracks {
                 video: None,
                 audio: own.map(|s| s.index),
                 title: None,
+                disc_titles: Vec::new(),
+                disc_title: None,
                 chapters: Vec::new(),
                 hints: Default::default(),
                 streams,

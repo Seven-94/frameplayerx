@@ -187,6 +187,29 @@ pub struct Chapter {
     pub title: String,
 }
 
+/// One of the titles on a disc image.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiscTitle {
+    /// Its playlist's name on the disc: `00800` for `PLAYLIST/00800.mpls`.
+    pub id: String,
+    /// Seconds.
+    pub duration: f64,
+    /// The disc has both eyes of it.
+    pub stereo: bool,
+    /// The one the image opens with.
+    pub main: bool,
+}
+
+/// Which title of a disc image to open, by [`DiscTitle::id`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscPick {
+    /// `None` is the main one.
+    pub title: Option<String>,
+    /// The one the viewer made the main one. `None`, or one the disc can't
+    /// play, leaves that to the player.
+    pub main: Option<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct MediaInfo {
     pub name: String,
@@ -198,6 +221,11 @@ pub struct MediaInfo {
     pub video: Option<usize>,
     pub audio: Option<usize>,
     pub title: Option<String>,
+    /// The titles a disc image has to pick from, longest first; none for
+    /// anything else.
+    pub disc_titles: Vec<DiscTitle>,
+    /// The [`DiscTitle::id`] of the one these streams are of.
+    pub disc_title: Option<String>,
 }
 
 impl MediaInfo {
@@ -547,8 +575,10 @@ pub fn read_info(input: &Input) -> MediaInfo {
         container,
         duration,
         video: None,
-        audio: input.best_stream(ff::AVMEDIA_TYPE_AUDIO),
+        audio: input.starting_audio(),
         title: dict_get(fmt.metadata, "title"),
+        disc_titles: input.title().map_or(Vec::new(), |t| t.offered.clone()),
+        disc_title: input.title().map(|t| t.id.clone()),
         streams,
         chapters,
         hints: ContainerHints::default(),

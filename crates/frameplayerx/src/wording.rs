@@ -1,6 +1,7 @@
 //! What the app calls things, in the interface's language: times, sizes,
 //! dates, video formats, languages and titles.
 
+use fp_core::disc;
 use fp_core::format::{Evidence, Projection, StereoLayout, VideoFormat};
 
 /// `h:mm:ss` or `m:ss`.
@@ -159,6 +160,9 @@ const FORMAT_WORDS: &[&str] = &[
 /// A file-derived title as shown in the UI: separators as spaces, trailing
 /// format tags dropped. Keeps the original when nothing else would remain.
 pub fn display_title(raw: &str) -> String {
+    if let Some((film, title)) = disc::split_name(raw) {
+        return disc::name(&display_title(film), title);
+    }
     let spaced: String = raw
         .chars()
         .map(|c| if c == '_' || c == '.' { ' ' } else { c })
@@ -293,5 +297,7 @@ mod tests {
         assert_eq!(display_title("180_SBS"), "180_SBS");
         // Tags mid-title stay: only trailing ones are format.
         assert_eq!(display_title("Top 360 Moments_LR"), "Top 360 Moments");
+        // A disc title's number comes after them.
+        assert_eq!(display_title("My_Film_3D · 00801"), "My Film · 00801");
     }
 }

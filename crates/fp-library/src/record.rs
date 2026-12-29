@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use fp_core::format::{DetectedFormat, Evidence};
-use fp_core::{Projection, StereoLayout, VideoFormat, ViewSettings, unread};
+use fp_core::{Projection, StereoLayout, VideoFormat, ViewSettings, disc, unread};
 use rusqlite::Row;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -135,8 +135,15 @@ pub(crate) fn effective_columns(
 #[derive(Clone, Debug, PartialEq)]
 pub struct MediaRecord {
     pub id: MediaId,
-    /// Stable media location (a path, source-owned URI or legacy URL). Unique.
+    /// Its file's stable location (a path, source-owned URI or legacy URL).
+    /// Unique, but for a disc's titles, which share their image's.
     pub location: String,
+    /// The title of the disc image it is, by its playlist's name (`00801`).
+    /// `None` for the main one, and for any other video.
+    pub disc_title: Option<String>,
+    /// The title the viewer made the disc image's main one, and so the one
+    /// this is. `None` while the player chooses it, and on any other title.
+    pub main_title: Option<String>,
     /// Which configured source produced this row (`"local"`, a share id...).
     pub source_id: String,
     /// Display title (file stem unless the source gave one).
@@ -277,6 +284,19 @@ impl MediaRecord {
         file_name_of(&self.location)
     }
 
+    /// What the library finds it by: its file's location, with the title of
+    /// a disc.
+    pub fn library_location(&self) -> Cow<'_, str> {
+        disc::location(&self.location, self.disc_title.as_deref())
+    }
+
+    /// What its pictures are of: its file, with the title of a disc it plays,
+    /// that being the main one by the viewer's choice too.
+    pub fn pictured(&self) -> Cow<'_, str> {
+        let title = self.disc_title.as_ref().or(self.main_title.as_ref());
+        disc::location(&self.location, title.map(String::as_str))
+    }
+
     /// Fraction watched (0..=1) from the resume position, when the duration
     /// is known.
     pub fn progress(&self) -> Option<f64> {
@@ -389,6 +409,7 @@ pub(crate) const MEDIA_COLUMNS: &str = "m.id, m.location, m.source_id, m.title, 
     m.user_format, m.view_settings, m.rating, m.favorite, m.play_count,
     m.last_played, m.resume_position, m.added_at, m.missing, m.thumbnail, m.resume_thumbnail,
     m.thumbnail_url, m.probed, m.probe_error, m.scripts, m.subtitles, m.description, m.tracks,
+    m.main_title,
     (SELECT json_group_array(t.name ORDER BY t.name COLLATE NOCASE)
        FROM media_tags mt JOIN tags t ON t.id = mt.tag_id WHERE mt.media_id = m.id)";
 
@@ -445,10 +466,12 @@ fn u32_opt(row: &Row<'_>, idx: usize) -> rusqlite::Result<Option<u32>> {
 pub(crate) fn media_from_row(row: &Row<'_>) -> rusqlite::Result<MediaRecord> {
     let evidence: String = row.get(11)?;
     let location: String = row.get(1)?;
+    let (file, disc_title) = disc::split(&location);
     Ok(MediaRecord {
         id: MediaId(row.get(0)?),
         user_format: user_format_col(row, 12, &location)?,
-        location,
+        location: file.to_string(),
+        disc_title: disc_title.map(str::to_string),
         source_id: row.get(2)?,
         title: row.get(3)?,
         size: row.get::<_, Option<i64>>(4)?.map(|v| v.max(0) as u64),
@@ -478,7 +501,8 @@ pub(crate) fn media_from_row(row: &Row<'_>) -> rusqlite::Result<MediaRecord> {
         subtitles: json_col(row, 27)?,
         description: row.get(28)?,
         tracks: json_opt(row, 29)?.unwrap_or_default(),
-        tags: json_col(row, 30)?,
+        main_title: row.get(30)?,
+        tags: json_col(row, 31)?,
     })
 }
 
