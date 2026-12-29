@@ -23,6 +23,7 @@ mod crop;
 pub mod depth3d;
 mod depth_map;
 mod dovi;
+mod film;
 mod focus;
 mod foveation;
 mod glow;
@@ -44,7 +45,7 @@ mod video;
 pub use foveation::Foveation;
 pub use glow::ScreenGlow;
 pub use gpu::{Creator, DirectCreator, Gpu};
-pub use params::{Aurora, CinemaParams, CinemaRoom, VideoParams, Walls};
+pub use params::{Aurora, CinemaParams, CinemaRoom, MOST_FILM_LIGHT, VideoParams, Walls};
 pub use renderer::{
     EyeFrames, EyeTarget, EyeView, PanelId, QuadDraw, QuadTexture, Redraw, Renderer,
     SubtitleOverlay,

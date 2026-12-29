@@ -183,6 +183,16 @@ impl Renderer {
             cinema.room.fail();
             video.cinema = None;
         }
+        let now = std::time::Instant::now();
+        // The film's light on a cinema, eased from frame to frame.
+        let film = video
+            .cinema
+            .filter(|c| c.film_light > 0.0 && self.cinemas[c.room.slot()].is_some())
+            .filter(|c| c.room.film_light())
+            .map(|c| {
+                let strength = c.film_light * c.room.screen_light(c.size);
+                self.film.step(now).map(|part| part * strength)
+            });
         let in_depth = self.step_depth(&video);
         self.update_scene_set();
         let vp = eyes.map(|e| e.proj * e.view);
@@ -199,6 +209,7 @@ impl Renderer {
                 between,
                 cinema.seat - cinema.room.seat(1),
                 cinema.size,
+                film,
             );
         }
         let slot_idx = self.current;
@@ -217,7 +228,6 @@ impl Renderer {
             cinema.room.fail();
             video.cinema = None;
         }
-        let now = std::time::Instant::now();
         let flat = video.format.projection == fp_core::format::Projection::Flat
             && self.slots[slot_idx].has_video
             && frame_desc.is_some();
@@ -280,7 +290,8 @@ impl Renderer {
             && self.slots[slot_idx].has_video
             && frame_desc.is_some();
         let crop_measures = flat && self.crop.wanted();
-        let (glow, measure_glow) = if (glow_shows || crop_measures)
+        let film_measures = flat && film.is_some();
+        let (glow, measure_glow) = if (glow_shows || crop_measures || film_measures)
             && self.glow.prepare(
                 &self.gpu,
                 self.color_format,
@@ -467,7 +478,10 @@ impl Renderer {
                 Some((then, at)) => then
                     .differs(&shows)
                     .or_else(|| moved(at, &still, reach, self.foveation != Foveation::Off))
-                    .or_else(|| aurora.then_some(Redraw::Aurora)),
+                    .or_else(|| aurora.then_some(Redraw::Aurora))
+                    .or_else(|| {
+                        (film.is_some() && self.film.moved_on(now)).then_some(Redraw::FilmLight)
+                    }),
             }
         };
         self.planned = Some(Planned {
@@ -516,6 +530,7 @@ impl Renderer {
         let r = self.record_planned(targets, &plan);
         self.record_depth(&plan);
         self.stamp(Mark::EyesDone);
+        self.film.drew(plan.now);
         self.last_drawn = Some((plan.shows, plan.still));
         // Reusable here, but the runtime had none to show again.
         self.eye_frames.drawn[plan.redraw.unwrap_or(Redraw::First) as usize] += 1;

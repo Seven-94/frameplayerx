@@ -61,5 +61,6 @@
   ],
   "side_wall_x": 7.5,
   "back_wall_z": 9.15,
-  "ceiling_y": 4.98
+  "ceiling_y": 4.98,
+  "film_gain": 6.0
 }

@@ -1,5 +1,6 @@
 //! The control bar: what plays, the transport and the keys beside it.
 
+use super::adjust::FORMAT_TAB;
 use super::seek::{SeekHover, seek_row};
 use super::tracks::tracks_label;
 use super::{AdjustAction, PlayerAction};
@@ -86,9 +87,9 @@ pub const BAR_MARGIN: i8 = 28;
 
 /// The format pill opens the adjust panel's Format tab (again closes it).
 fn toggle_format_tab(state: &mut UiState) {
-    let showing = state.adjust.open && state.adjust.tab == 0;
+    let showing = state.adjust.open && state.adjust.tab == FORMAT_TAB;
     state.adjust.open = !showing;
-    state.adjust.tab = 0;
+    state.adjust.tab = FORMAT_TAB;
 }
 
 /// Title, status, format, and the audio and subtitles in use.

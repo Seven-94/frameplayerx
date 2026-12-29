@@ -78,6 +78,7 @@ pub const MAGNIFYING_GLASS: &str = "\u{E30C}";
 pub const MINUS: &str = "\u{E32A}";
 pub const MONITOR: &str = "\u{E32E}";
 pub const MONITOR_PLAY: &str = "\u{E58C}";
+pub const MOUNTAINS: &str = "\u{E7AE}";
 pub const PALETTE: &str = "\u{E6C8}";
 pub const PAUSE: &str = "\u{E39E}";
 pub const PENCIL_SIMPLE: &str = "\u{E3B4}";

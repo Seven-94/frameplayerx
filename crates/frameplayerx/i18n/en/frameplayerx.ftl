@@ -37,6 +37,8 @@ settings-general = General
 settings-playback = Playback
 # Short: a tab.
 settings-video-position = Video position
+# Also a tab of the adjust panel, so short: what surrounds the video, such as a cinema.
+settings-environment = Environment
 settings-picture = Picture
 # Short: a tab.
 settings-sound = Sound and subtitles
@@ -169,6 +171,7 @@ settings-vr-videos = 180° and 360° videos
 settings-all-videos = All videos
 settings-height = Height
 settings-height-desc = Raise or lower yourself in videos without their own.
+settings-environment-desc = What surrounds your videos. A video you adjust in the player keeps its own.
 settings-background = Background
 settings-background-desc = Around flat videos and the menus. Your room replaces it while it shows.
 settings-background-menus-desc = Around the menus and videos that aren't flat. Your room replaces it while it shows.
@@ -176,7 +179,7 @@ settings-screen-glow = Screen glow
 settings-screen-glow-desc = Lights the background round a flat video with the colours at the picture's edges, as they change.
 settings-glow-brightness = Brightness
 settings-glow-spread = Spread
-# Short: a chip. The video follows Settings › Video position.
+# Short: a chip. The video follows Settings › Environment.
 background-use-global = Use global
 # Short: a chip.
 background-colour = Colour
@@ -184,6 +187,8 @@ background-colour = Colour
 background-classic = Classic
 # Short: a chip. A modern cinema room with neon lights and leather recliners.
 background-luxe = Luxe
+# Short: a chip. A huge cinema room with a giant screen.
+background-grand = Grand
 background-den = Den
 background-park = Park
 # Short: a chip. A night sky with northern lights over a dark floor.
@@ -192,11 +197,14 @@ background-aurora-desc = A tiled platform at your real floor's height, floating 
 settings-background-others-desc = The colour round 180° and 360° videos.
 background-room-desc = Around flat videos as they play. Your room replaces it while it shows.
 settings-dimming = Dimming
-settings-dimming-both-desc = For every video that plays with the aurora or in a cinema. If you dim your room, that takes the same time.
+settings-dimming-both-desc = With the aurora or in a cinema. If you dim your room, that takes the same time.
 settings-lights-playing = Lights while playing
-settings-lights-playing-desc = How much of the aurora's or the cinema's light stays on while a video plays. At 0% even the stars and the exit signs go out, and only the screen shows.
+settings-lights-playing-desc = How much of the aurora's or the cinema's light stays on while a video plays. At 0% even the stars and the exit signs go out.
 settings-dimming-time = Dimming time
 settings-dimming-time-desc = How long the lights take to go down when a video starts. They still come up quickly when you pause.
+settings-film-light = Film light
+settings-film-light-desc = The picture on the screen softly lights the walls, the ceiling and the seats in its own colours, in the Classic, the Luxe, the Grand and the Den.
+settings-film-light-strength = Film light strength
 # Short: a chip.
 background-black = Black
 # Short: a chip.

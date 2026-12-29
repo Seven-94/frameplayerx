@@ -50,6 +50,8 @@ pub enum SettingsTab {
     Profiles,
     Playback,
     VideoPosition,
+    /// What surrounds videos: the background, a cinema and its lights.
+    Environment,
     /// How videos look until adjusted: picture, and 3D depth and alignment.
     Picture,
     /// Sound and subtitles.
@@ -112,7 +114,7 @@ pub enum UpdateStatus {
 
 /// Each page's icon and name. The Frame controller, which the icon font
 /// lacks, is `None`.
-fn tabs() -> [(SettingsTab, Option<&'static str>, &'static str); 13] {
+fn tabs() -> [(SettingsTab, Option<&'static str>, &'static str); 14] {
     [
         (
             SettingsTab::General,
@@ -133,6 +135,11 @@ fn tabs() -> [(SettingsTab, Option<&'static str>, &'static str); 13] {
             SettingsTab::VideoPosition,
             Some(icons::FRAME_CORNERS),
             tr!("settings-video-position"),
+        ),
+        (
+            SettingsTab::Environment,
+            Some(icons::MOUNTAINS),
+            tr!("settings-environment"),
         ),
         (
             SettingsTab::Picture,
@@ -193,21 +200,27 @@ pub fn settings(ui: &mut egui::Ui, v: &mut View) {
         ui.spacing_mut().item_spacing.x = 28.0;
         ui.vertical(|ui| {
             ui.set_width(240.0);
+            let listed: Vec<_> = tabs()
+                .into_iter()
+                .filter(|t| match t.0 {
+                    SettingsTab::Haptics => haptics_on,
+                    SettingsTab::FrameController => frame_controllers,
+                    _ => true,
+                })
+                .collect();
+            // With Haptics they are all just too tall to fit, so each is a
+            // little lower.
+            let gap = 4.0;
+            let fit = (ui.available_height() + gap) / listed.len() as f32 - gap;
+            let height = if fit < 45.0 { 50.0 } else { fit.min(50.0) };
             // At a large interface size the tabs outgrow the panel.
             egui::ScrollArea::vertical()
                 .id_salt("settings-tabs")
                 .show_list(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    for (t, icon, label) in tabs() {
-                        let listed = match t {
-                            SettingsTab::Haptics => haptics_on,
-                            SettingsTab::FrameController => frame_controllers,
-                            _ => true,
-                        };
-                        if !listed {
-                            continue;
-                        }
-                        if side_tab(ui, icon, label, v.state.settings_page.tab == t).clicked() {
+                    ui.spacing_mut().item_spacing.y = gap;
+                    for (t, icon, label) in listed {
+                        let selected = v.state.settings_page.tab == t;
+                        if side_tab(ui, icon, label, selected, height).clicked() {
                             v.state.settings_page.tab = t;
                             v.state.controller.open = None;
                             v.state.km.listening = None;
@@ -237,6 +250,7 @@ pub fn settings(ui: &mut egui::Ui, v: &mut View) {
                         SettingsTab::Profiles => super::profiles::settings_page(ui, v),
                         SettingsTab::Playback => playback(ui, v),
                         SettingsTab::VideoPosition => video_position(ui, v),
+                        SettingsTab::Environment => environment(ui, v),
                         SettingsTab::Picture => picture(ui, v),
                         SettingsTab::Sound => sound(ui, v),
                         SettingsTab::Passthrough => passthrough(ui, v),
@@ -260,9 +274,15 @@ pub fn settings(ui: &mut egui::Ui, v: &mut View) {
 }
 
 /// A category in the sidebar: icon and label, filled when selected.
-fn side_tab(ui: &mut egui::Ui, icon: Option<&str>, label: &str, selected: bool) -> egui::Response {
+fn side_tab(
+    ui: &mut egui::Ui,
+    icon: Option<&str>,
+    label: &str,
+    selected: bool,
+    height: f32,
+) -> egui::Response {
     let (rect, resp) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 50.0), Sense::click());
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
     if ui.is_rect_visible(rect) {
         let t = ui
             .ctx()
@@ -983,6 +1003,11 @@ fn video_position(ui: &mut egui::Ui, v: &mut View) {
             2,
         );
     });
+}
+
+/// What surrounds videos, until one is given its own.
+fn environment(ui: &mut egui::Ui, v: &mut View) {
+    note(ui, tr!("settings-environment-desc"));
     heading(ui, tr!("settings-background"));
     super::player::global_background(ui, v.settings);
     // Whatever the background here: a video can pick the aurora or a cinema

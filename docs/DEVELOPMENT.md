@@ -314,8 +314,10 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
 
 - `tools/ui-preview.sh` renders every screen this way, and so does CI. Its
   videos are AI-generated test clips from `crates/fp-media/tests/data`.
-- `environment classic` (or `luxe`, `den`, `park`) and `view cinema_row 4` show
-  a [cinema room](#cinema-rooms) from that row.
+- `environment classic` (or `luxe`, `grand`, `den`, `park`) and
+  `view cinema_row 4` show a [cinema room](#cinema-rooms) from that row; the
+  Grand has its own, `grand_row`. `film-light off` turns
+  [film light](#film-light) off, and `film-light 200` makes it twice as strong.
 - `tools/marketing-preview.sh OUT_DIR` renders the README's and the website's
   pictures, from films and panoramas that may be shown freely. Its header lists
   the credits they need, which go in the README. The pictures with the Alps
@@ -1262,7 +1264,7 @@ two pages.
 
 ### Cinema rooms
 
-The rooms (Classic, Luxe, Den and Park) are in `crates/fp-render/rooms/`, and
+The rooms (Classic, Luxe, Grand, Den and Park) are in `crates/fp-render/rooms/`, and
 `crates/fp-render/build.rs` embeds them in the binary. Scripts in
 `tools/cinema/` model them in Blender and bake their lighting into textures:
 
@@ -1270,6 +1272,7 @@ The rooms (Classic, Luxe, Den and Park) are in `crates/fp-render/rooms/`, and
 |---|---|---|
 | Classic | `make_cinema.py --room classic` | |
 | Luxe | `make_cinema.py --room luxe` | `--seat-model`, the recliner's `scene.gltf` |
+| Grand | `make_grand.py` | |
 | Den | `make_den.py` | `--models`, the folder of downloaded parts |
 | Park | `make_park.py` | `--models`, the same |
 
@@ -1279,6 +1282,8 @@ blender -b --factory-startup --python tools/cinema/make_cinema.py -- \
 blender -b --factory-startup --python tools/cinema/make_cinema.py -- \
   --room luxe --seat-model "$PWD/target/cinema-models/recliner/scene.gltf" \
   --out "$PWD/crates/fp-render/rooms/luxe" --export
+blender -b --factory-startup --python tools/cinema/make_grand.py -- \
+  --out "$PWD/crates/fp-render/rooms/grand" --export
 blender -b --factory-startup --python tools/cinema/make_den.py -- \
   --models "$PWD/target/cinema-models" \
   --out "$PWD/crates/fp-render/rooms/den" --export
@@ -1292,6 +1297,34 @@ blender -b --factory-startup --python tools/cinema/make_park.py -- \
   textures alone, as the player draws the room.
 - `--seats-only` with `--export` makes only the Luxe's recliners again, in a few
   minutes.
+- Exporting the Classic, the Luxe or the Den leaves out its film light: add it
+  afterwards.
+
+### Film light
+
+The picture on the screen lights every room but the Park in its own colours
+(`fp-render/src/film.rs`). The screen is split into six parts, and each part's
+mean colour is measured along with screen glow's. How much of its light reaches
+each corner of the room is baked beforehand, so the vertex shader only adds up a
+few colours. It is matte light: nothing in it moves with the head.
+
+`make_grand.py` bakes it with the room. For the others, `film_light.py` adds it
+to the files already exported, and leaves their baked textures as they are:
+
+```bash
+blender -b --factory-startup --python tools/cinema/film_light.py -- \
+  --room classic --out "$PWD/crates/fp-render/rooms/classic"
+blender -b --factory-startup --python tools/cinema/film_light.py -- \
+  --room luxe --seat-model "$PWD/target/cinema-models/recliner/scene.gltf" \
+  --out "$PWD/crates/fp-render/rooms/luxe"
+blender -b --factory-startup --python tools/cinema/film_light.py -- \
+  --room den --models "$PWD/target/cinema-models" \
+  --out "$PWD/crates/fp-render/rooms/den"
+```
+
+`film_gain` in `params.json` sets how strong it is in a room, without baking
+again. After changing a room's colours or shapes, compare it with film light on
+and off: a dark surface that reflects little shows none of it.
 
 ### Downloaded models
 
@@ -1320,6 +1353,8 @@ the Sketchfab models are CC-BY 4.0.
 | `cinema-hall.jpg` | The room's baked texture |
 | `props.jpg` | The seats' or the furniture's |
 | `near.jpg` | What is nearest the eyes: the Den's sofa, and what goes with you in the Park |
+| `film.bin` | Film light: how much of each part of the screen's light reaches each vertex of `cinema.bin`, in the same order |
+| `cinema-hall-own.jpg`, `props-own.jpg`, `near-own.jpg` | Film light: how bright the surfaces on those textures are themselves, in grey |
 | `detail.png` | Tiling patterns (fabric, carpet, leather) laid over the others, finer than they can hold |
 | `sky.png` | The Park's sky: where trees hide it (red) and where a light shines among them (green) |
 | `params.json` | Where things are, in metres, with the origin at one seat's eyes looking along -Z |
@@ -1336,6 +1371,7 @@ The fields of `params.json`; those marked "optional" are in some rooms only:
 | `yours` | Optional: the meshes that go with you, such as the Park's blanket |
 | `sky` | Optional: the mesh of the sky, which the player draws last (`shaders/stars.wgsl`) |
 | `dimmed` | Optional: how much of the room's light stays with the house lights down, 0.042 unless given |
+| `film_gain` | Optional: how much brighter than a real screen's its light on the room is, 1 unless given |
 | `near` | Optional: how near your eyes the room is cut off, 0.05 m unless given |
 
 - A vertex's last byte is how much of its light goes out altogether with the

@@ -1032,15 +1032,48 @@ fn glow_bar(side: u32) -> f32 {
     return GLOW_BAR_MAX;
 }
 
+// Film light's parts of a cinema's screen (src/film.rs).
+const FILM_ACROSS: u32 = 3u;
+const FILM_DOWN: u32 = 2u;
+
+// The square root of the mean colour of `part` of the screen, black where the
+// picture doesn't reach: 16 x 12 samples of each eye of a 3D video.
+fn film_part(part: u32) -> vec3<f32> {
+    let corner = vec2<f32>(f32(part % FILM_ACROSS), f32(part / FILM_ACROSS));
+    let parts = vec2<f32>(f32(FILM_ACROSS), f32(FILM_DOWN));
+    let eyes = select(1u, 2u, params.mode.y != 0u);
+    var sum = vec3<f32>(0.0);
+    for (var j = 0u; j < 12u; j++) {
+        for (var i = 0u; i < 16u; i++) {
+            let at = (corner + (vec2<f32>(f32(i), f32(j)) + 0.5) / vec2<f32>(16.0, 12.0)) / parts;
+            let picture = (at - 0.5) / params.fill.xy + 0.5;
+            if (any(picture < vec2<f32>(0.0)) || any(picture > vec2<f32>(1.0))) {
+                continue;
+            }
+            let uv = params.crop.xy + picture * (1.0 - 2.0 * params.crop.xy);
+            for (var e = 0u; e < eyes; e++) {
+                sum += shown(sample_yuv(stored_uv(to_eye_rect(uv, e))));
+            }
+        }
+    }
+    return sqrt(sum / f32(192u * eyes));
+}
+
 // Screen glow's measurements, drawn with the eye passes' bindings into a
-// (GLOW_ZONES + 4) x 1 target. First each zone's colour as the eye passes
+// (GLOW_ZONES + 4 + 6) x 1 target. First each zone's colour as the eye passes
 // show it, linear: the mean of 6 x 4 samples over its strip from 1% to 10%
 // in from the edge, inside the black bars found before (params.glow.zw), of
 // both eyes of a 3D video. Then the bars now, top, bottom, left and right,
-// in red as shares of GLOW_BAR_MAX.
+// in red as shares of GLOW_BAR_MAX, and in a cinema film light's parts.
 @fragment
 fn fs_glow_colours(in: VsOut) -> @location(0) vec4<f32> {
     let texel = u32(in.pos.x);
+    if (texel >= GLOW_ZONES + 4u) {
+        if (params.display.y == 0u) {
+            return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        }
+        return vec4<f32>(film_part(texel - GLOW_ZONES - 4u), 1.0);
+    }
     if (texel >= GLOW_ZONES) {
         return vec4<f32>(glow_bar(texel - GLOW_ZONES) / GLOW_BAR_MAX, 0.0, 0.0, 1.0);
     }

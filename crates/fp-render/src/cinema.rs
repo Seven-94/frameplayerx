@@ -1,6 +1,7 @@
 //! GPU resources for the textured cinema rooms.
 
 use crate::cinema_mesh::{Placement, RoomData, Texture, Vertex};
+use crate::film;
 use crate::gpu::Gpu;
 use crate::mem::{self, Buffer, Image};
 use crate::pipeline::{self, Depth, PipelineDesc, ShadingRate};
@@ -45,10 +46,32 @@ struct PushConstants {
     screen: [f32; 4],
     /// How much of the room's light stays with the lights down.
     dimmed: f32,
-    unused: [f32; 3],
+    /// How much more does by the screen, without film light.
+    spill: f32,
+    /// The light each part of the screen gives ([`film::pack`]).
+    film: [u32; film::PARTS],
 }
 
 pub(crate) const PUSH_BYTES: u32 = size_of::<PushConstants>() as u32;
+/// All Vulkan promises.
+const _: () = assert!(PUSH_BYTES <= 128);
+
+/// The light the screen is taken to cast low down by it, a share of lit, where
+/// film light doesn't work it out.
+const SPILL: f32 = 0.041;
+
+/// A copy of a mesh as the shader draws it.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Instance {
+    place: Placement,
+    /// The film's light on a seat ([`film::pack`]), or [`BY_PARTS`].
+    film: u32,
+}
+
+/// What each part of the screen lights corner by corner, rather than a copy as
+/// a whole.
+const BY_PARTS: u32 = u32::MAX;
 
 /// A mesh's part of the geometry buffer and where its copies stand.
 struct Mesh {
@@ -66,7 +89,9 @@ struct Mesh {
     /// A sphere round the mesh, for telling whether a copy is in view.
     centre: Vec3,
     radius: f32,
-    placements: Vec<Placement>,
+    /// Where each copy stands and, of a seat, how much light each part of
+    /// the screen gives it.
+    placements: Vec<(Placement, [f32; film::PARTS])>,
 }
 
 #[derive(Default)]
@@ -96,6 +121,9 @@ pub(crate) struct Cinema {
     /// and number of copies there.
     placed: usize,
     runs: Vec<(u32, u32)>,
+    /// The film's light it was filled with, as strong as the room has it.
+    film: Option<film::Colours>,
+    film_gain: f32,
     // Both eyes and all frame slots share this transient depth attachment.
     // The eye passes run in order on one queue and clear it on each use.
     depth: Option<Image>,
@@ -118,8 +146,11 @@ impl Cinema {
             mut meshes,
             mut textures,
             detail,
+            screen: (screen, screen_size),
+            film_gain,
             one_seat: _,
         } = data;
+        self.film_gain = film_gain;
         // Without a detail texture, a flat mid-grey one changes nothing.
         let detail = detail.unwrap_or_else(|| {
             textures.push(Texture {
@@ -139,6 +170,15 @@ impl Cinema {
             ));
         }
         meshes.sort_by_key(|mesh| (mesh.sky, !mesh.culled));
+        // The seat the film's light was worked out for is the origin's: the
+        // eyes over it are there.
+        let known = meshes
+            .iter()
+            .filter(|mesh| mesh.culled)
+            .flat_map(|mesh| &mesh.placements)
+            .map(|p| Vec3::from_array(p.at))
+            .min_by(|a, b| a.length().total_cmp(&b.length()))
+            .unwrap_or_default();
         let (mut vertices, mut indices, mut copies) = (Vec::new(), Vec::new(), 0);
         for mesh in meshes {
             let positions = || mesh.vertices.iter().map(|v| Vec3::from_array(v.position));
@@ -161,7 +201,14 @@ impl Cinema {
                 vertex_offset: vertices.len() as i32,
                 centre,
                 radius,
-                placements: mesh.placements,
+                placements: mesh
+                    .placements
+                    .into_iter()
+                    .map(|p| {
+                        let eyes = Vec3::from_array(p.at) - known;
+                        (p, film::reaching(screen, screen_size, eyes, Vec3::ZERO))
+                    })
+                    .collect(),
             });
             vertices.extend(mesh.vertices);
             indices.extend(mesh.indices);
@@ -270,7 +317,7 @@ impl Cinema {
         for _ in 0..slots {
             let buffer = Buffer::new(
                 gpu,
-                (copies * size_of::<Placement>()) as u64,
+                (copies * size_of::<Instance>()) as u64,
                 vk::BufferUsageFlags::VERTEX_BUFFER,
                 MemoryLocation::CpuToGpu,
                 "cinema copies",
@@ -285,7 +332,8 @@ impl Cinema {
     /// of a culled mesh only those in view, nearest first; of the screen's
     /// panels only the one at `size`. What is yours stands `moved` from
     /// where the room has it. `room_to_clip` takes room metres to each eye's
-    /// clip space.
+    /// clip space. `film` is the light of the picture on the screen, for
+    /// [`Self::draw`] too.
     pub fn place(
         &mut self,
         slot: usize,
@@ -293,7 +341,9 @@ impl Cinema {
         eyes: Vec3,
         moved: Vec3,
         size: u8,
+        film: Option<film::Colours>,
     ) {
+        self.film = film.map(|film| film.map(|c| c * self.film_gain));
         let planes = room_to_clip.map(|m| {
             let (x, y, w) = (m.row(0), m.row(1), m.row(3));
             [w + x, w - x, w + y, w - y].map(|p: Vec4| p / p.truncate().length().max(1e-6))
@@ -313,24 +363,31 @@ impl Cinema {
                 continue;
             }
             let moved = if mesh.yours { moved } else { Vec3::ZERO };
-            drawn.extend(mesh.placements.iter().filter_map(|&p| {
+            drawn.extend(mesh.placements.iter().filter_map(|&(p, reaching)| {
                 let at = Vec3::from_array(p.at) + moved;
                 let distance = at.distance(eyes);
                 let shown = (mesh.near..mesh.far).contains(&distance)
                     && (!mesh.culled
                         || in_view(at + Quat::from_rotation_y(p.yaw) * mesh.centre, mesh.radius));
-                let p = Placement {
+                let place = Placement {
                     at: at.to_array(),
                     ..p
                 };
-                shown.then_some((distance, p))
+                let film = match self.film {
+                    Some(film) if mesh.culled => {
+                        let light = film.iter().zip(reaching).map(|(&c, share)| c * share);
+                        film::pack(light.sum())
+                    }
+                    _ => BY_PARTS,
+                };
+                shown.then_some((distance, Instance { place, film }))
             }));
             if mesh.culled {
                 drawn[first..].sort_by(|a, b| a.0.total_cmp(&b.0));
             }
             self.runs.push((first as u32, (drawn.len() - first) as u32));
         }
-        let drawn: Vec<Placement> = drawn.into_iter().map(|(_, p)| p).collect();
+        let drawn: Vec<Instance> = drawn.into_iter().map(|(_, p)| p).collect();
         let bytes: &[u8] = bytemuck::cast_slice(&drawn);
         self.instances[slot].bytes()[..bytes.len()].copy_from_slice(bytes);
         self.placed = slot;
@@ -412,7 +469,8 @@ impl Cinema {
             lights_down: cinema.lights_down.clamp(0.0, 1.0),
             screen: [centre.y, centre.z, size.x, size.y],
             dimmed: cinema.room.dimmed(),
-            unused: [0.0; 3],
+            spill: if self.film.is_some() { 0.0 } else { SPILL },
+            film: self.film.unwrap_or_default().map(film::pack),
         };
         let d = &gpu.device;
         // SAFETY: an eye pass with a compatible depth attachment is active,
@@ -528,8 +586,23 @@ pub(crate) fn pipeline(
             std::mem::offset_of!(Vertex, flags),
         ),
         (1, vk::Format::R32G32B32A32_SFLOAT, 0),
+        (
+            0,
+            vk::Format::R8G8B8A8_UINT,
+            std::mem::offset_of!(Vertex, film),
+        ),
+        (
+            0,
+            vk::Format::R8G8B8A8_UINT,
+            std::mem::offset_of!(Vertex, film) + 4,
+        ),
+        (
+            1,
+            vk::Format::R32_UINT,
+            std::mem::offset_of!(Instance, film),
+        ),
     ];
-    let attributes: [_; 4] = std::array::from_fn(|i| {
+    let attributes: [_; 7] = std::array::from_fn(|i| {
         let (binding, format, offset) = attributes[i];
         vk::VertexInputAttributeDescription {
             location: i as u32,
@@ -547,7 +620,7 @@ pub(crate) fn pipeline(
             color_format,
             depth,
             vertex_stride: size_of::<Vertex>() as u32,
-            instance_stride: size_of::<Placement>() as u32,
+            instance_stride: size_of::<Instance>() as u32,
             attributes: &attributes,
             blend: false,
             descriptor_buffer: false,

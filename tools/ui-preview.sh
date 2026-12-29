@@ -373,6 +373,8 @@ screen settings playback
 panel main settings-playback
 screen settings position
 panel main settings-position
+screen settings environment
+panel main settings-environment
 screen settings sound
 panel main settings-sound
 screen settings passthrough
@@ -470,7 +472,7 @@ frames 4
 shot player
 look 0 0
 # The Passthrough tab, with chroma key on (unlocked above).
-adjust 5
+adjust 6
 chroma
 mask
 frames 8
@@ -524,10 +526,10 @@ panel tracks tracks-subtitle-style
 point tracks 0.5 0.02
 click
 frames 4
-adjust 4
+adjust 5
 frames 8
 panel adjust adjust-sound
-adjust 6
+adjust 7
 frames 8
 panel adjust adjust-chapters
 # The library queued behind it: Next on the bar, and Up next from it.
@@ -636,9 +638,9 @@ environment classic
 wait 6
 shot cinema-classic
 click
-adjust 1
+adjust 2
 frames 6
-panel adjust cinema-position
+panel adjust cinema-environment
 EOF
 fi
 

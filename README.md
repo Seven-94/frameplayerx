@@ -28,7 +28,7 @@ A VR video player for the Valve Steam Frame and SteamVR. It plays flat, 180°, 3
 - **Hardware decoding**: HEVC, H.264 and AV1 up to 8K on the Frame's own video decoder, or on your PC's graphics card with the PC version
 - **Performance**: 8K 60 fps video, including 10-bit, at full frame rate with the display at 120 Hz, eye-tracked foveated rendering and the CPU almost idle
 - **HDR**: HDR10, HLG and Dolby Vision, tone mapped for the Frame's display
-- **Virtual cinemas**: a classic cinema, a luxury one with recliners, a den high over Manhattan and an open-air cinema under the stars, with lights that dim when the film starts
+- **Virtual cinemas**: a classic cinema, a luxury one with recliners, a grand hall with a giant screen, a den high over Manhattan and an open-air cinema under the stars, with lights that dim when the film starts and, indoors, the picture softly lighting the walls and seats
 - **Your videos**: in a profile of your own, play from the headset, a microSD card, a USB drive, a network share, Jellyfin, Emby, Plex, or any server with a DeoVR feed or HereSphere API, cast from phone and PC apps that support DLNA, or download videos to watch offline
 - **Watch history, Up next and playlists**: resume where you left off, skip intros and credits, continue to a series' next episode, and queue videos from any source
 - **Sound**: virtual surround sound for 5.1 and 7.1 videos, clearer dialogue and quieter loud scenes
