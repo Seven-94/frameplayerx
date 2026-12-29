@@ -103,7 +103,7 @@ adds it to your Steam library and lists it under its **Sideloaded titles**.
    install:
 
    ```
-   frameplayerx-install pair 192.168.0.68
+   frameplayerx-install pair 192.168.x.x
    frameplayerx-install
    ```
 
