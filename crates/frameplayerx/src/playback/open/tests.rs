@@ -1384,7 +1384,7 @@ fn files_beside_a_disc_image_start_only_with_its_main_title() {
     )
     .unwrap();
     let library = Library::open_in_memory().unwrap();
-    let disc = disc.to_string_lossy().into_owned();
+    let disc = fp_core::local::location(&disc).unwrap();
     (library.upsert(&fp_library::MediaUpsert::new(&disc, "local"))).unwrap();
     let open = |title: Option<&str>| {
         let settings = Settings {
@@ -1413,7 +1413,7 @@ fn files_beside_a_disc_image_start_only_with_its_main_title() {
     // Another title lists the subtitles, for the viewer to turn on.
     let (extra, listed, on, scripts) = open(Some("00801"));
     assert_eq!((listed, on, scripts), (1, false, 0));
-    let subtitles = dir.join("Film.srt").to_string_lossy().into_owned();
+    let subtitles = fp_core::local::location(&dir.join("Film.srt")).unwrap();
     let picked = fp_library::PickedTracks {
         subtitles: Some(fp_library::PickedSubtitles::File(subtitles)),
         ..Default::default()
