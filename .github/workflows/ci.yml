@@ -24,9 +24,10 @@ env:
   # Nothing to reuse between runs, and it keeps the cache small.
   CARGO_INCREMENTAL: 0
 
-# Only GitHub's own Actions: Rust comes from rust-toolchain.toml and the
-# build and release tools from tools/requirements.txt, which Dependabot
-# keeps current (.github/dependabot.yml).
+# Only GitHub's own Actions, and SignPath's to sign with: Rust comes from
+# rust-toolchain.toml and the build and release tools from
+# tools/requirements.txt, which Dependabot keeps current
+# (.github/dependabot.yml).
 
 jobs:
   # main: the next stable version, which git-cliff calculates from the
@@ -54,6 +55,7 @@ jobs:
       checks: ${{ steps.calc.outputs.checks }}
       is_release: ${{ steps.calc.outputs.is_release }}
       draft: ${{ steps.calc.outputs.draft }}
+      signing: ${{ steps.calc.outputs.signing }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,6 +69,8 @@ jobs:
         id: calc
         env:
           ALPHA: ${{ github.event_name == 'workflow_dispatch' && inputs.alpha }}
+          SIGNPATH: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGN_RELEASES: ${{ vars.SIGNPATH_SIGN_RELEASES }}
         run: |
           is_release=false
           draft=false
@@ -128,7 +132,18 @@ jobs:
             *-*) prerelease=true ;;
             *) prerelease=false ;;
           esac
-          echo "Version $ver, pre-release: $prerelease, checks: $checks, release: $is_release, draft: $draft"
+          # Which of SignPath's policies signs the Windows programs, none when
+          # empty. Windows doesn't trust the test one's certificate, so only an
+          # alpha gets it.
+          signing=
+          if [ "$is_release" = true ] && [ -n "$SIGNPATH" ]; then
+            if [ "$draft" = true ]; then
+              signing=test-signing
+            elif [ "$SIGN_RELEASES" = true ]; then
+              signing=release-signing
+            fi
+          fi
+          echo "Version $ver, pre-release: $prerelease, checks: $checks, release: $is_release, draft: $draft, signing: ${signing:-none}"
           {
             echo "version=$ver"
             echo "tag=v$ver"
@@ -136,6 +151,7 @@ jobs:
             echo "checks=$checks"
             echo "is_release=$is_release"
             echo "draft=$draft"
+            echo "signing=$signing"
           } >> "$GITHUB_OUTPUT"
 
   # FFmpeg, the depth model and cargo-xwin: those of the `libraries` release, or
@@ -488,6 +504,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - name: Stamp version
+        shell: bash
+        run: |
+          sed -i 's/^version = .*/version = "${{ needs.version.outputs.version }}"/' crates/frameplayerx-install/Cargo.toml
       - name: Install Rust
         run: rustup toolchain install
       - name: Test and build
@@ -512,13 +532,164 @@ jobs:
           name: ${{ matrix.name }}
           path: out/
 
+  # Our own library in the Windows package, signed once for each change to it:
+  # the release job keeps the signed one in the `libraries` release. Until it is
+  # there, this builds it, as only what its own run built may be signed.
+  depth-windows:
+    if: needs.version.outputs.signing != ''
+    needs: [version, libraries]
+    runs-on: ubuntu-24.04
+    outputs:
+      signed: ${{ steps.find.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Look for a signed fpdepth.dll
+        id: find
+        env:
+          SIGNED: ${{ github.server_url }}/${{ github.repository }}/releases/download/libraries/fpdepth-signed-${{ needs.libraries.outputs.depth }}.dll
+        run: |
+          if curl -fsSL --retry 3 --create-dirs -o third_party/depth/x86_64-windows/fpdepth.dll "$SIGNED"; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build fpdepth.dll
+        if: steps.find.outputs.signed != 'true'
+        env:
+          FP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
+          PATH="$RUNNER_TEMP/tools/bin:$PATH" tools/build-depth.sh --library x86_64-windows
+      - uses: actions/upload-artifact@v7
+        with:
+          name: depth-windows
+          path: third_party/depth/x86_64-windows/fpdepth.dll
+          if-no-files-found: error
+
+  # Has SignPath sign our programs for Windows, and then the setup program made
+  # from them (docs/DEVELOPMENT.md, Signing for Windows). It comes after the
+  # checks, as each of a stable or beta release's two requests waits to be
+  # approved by hand, for up to 2.5 hours; run this job again after that.
+  sign-windows:
+    if: >-
+      !cancelled()
+      && needs.version.outputs.signing != ''
+      && needs.check.result == 'success'
+      && needs.installer.result == 'success'
+      && needs.depth-windows.result == 'success'
+    needs: [version, check, installer, depth-windows]
+    runs-on: windows-latest
+    # SignPath's action reads this run and takes the files from its artifacts.
+    permissions:
+      actions: read
+      contents: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      POLICY: ${{ needs.version.outputs.signing }}
+      DEPTH_SIGNED: ${{ needs.depth-windows.outputs.signed }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: frameplayerx-windows
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: frameplayerx-install-windows-x86_64
+          path: programs
+      - uses: actions/download-artifact@v8
+        with:
+          name: depth-windows
+          path: depth
+      - name: Gather the programs to sign
+        run: |
+          python tools/windows-programs.py take "dist/frameplayerx-pc-$VERSION-windows.zip" programs
+          if [ "$DEPTH_SIGNED" != true ]; then
+            cp depth/fpdepth.dll programs/
+          fi
+      - uses: actions/upload-artifact@v7
+        id: programs
+        with:
+          name: unsigned-programs
+          path: programs/
+          overwrite: true
+      - name: Sign the programs
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: frameplayerx
+          signing-policy-slug: ${{ needs.version.outputs.signing }}
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.programs.outputs.artifact-id }}
+          parameters: |
+            version: "${{ needs.version.outputs.version }}"
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: signed
+      - name: Setup program with the signed programs
+        run: |
+          if [ "$DEPTH_SIGNED" = true ]; then
+            cp depth/fpdepth.dll signed/
+          fi
+          zip="dist/frameplayerx-pc-$VERSION-windows.zip"
+          python tools/windows-programs.py put "$zip" signed
+          tools/windows-setup.sh "$zip"
+      - uses: actions/upload-artifact@v7
+        id: setup
+        with:
+          name: unsigned-setup
+          path: dist/FramePlayerX-PC-Setup-*.exe
+          overwrite: true
+      - name: Sign the setup program
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: frameplayerx
+          signing-policy-slug: ${{ needs.version.outputs.signing }}
+          artifact-configuration-slug: setup
+          github-artifact-id: ${{ steps.setup.outputs.artifact-id }}
+          parameters: |
+            version: "${{ needs.version.outputs.version }}"
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: signed
+      - name: Check the signatures
+        shell: pwsh
+        run: |
+          $files = 'frameplayerx.exe', 'fpdepth.dll', 'frameplayerx-install-windows-x86_64.exe', "FramePlayerX-PC-Setup-$env:VERSION.exe"
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature "signed/$file"
+            "${file}: $($signature.Status), $($signature.SignerCertificate.Subject)"
+            # An unsigned file has no certificate. Windows calls only the real
+            # one's signature valid, not the test one's, and only a timestamp
+            # keeps it valid once the certificate has expired.
+            if (-not $signature.SignerCertificate -or $signature.Status -eq 'HashMismatch' -or
+                ($env:POLICY -eq 'release-signing' -and
+                ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate))) {
+              throw "$file isn't signed as it should be"
+            }
+          }
+      - name: Stage
+        run: |
+          mkdir release
+          mv "dist/frameplayerx-pc-$VERSION-windows.zip" "signed/FramePlayerX-PC-Setup-$VERSION.exe" \
+            signed/frameplayerx-install-windows-x86_64.exe signed/fpdepth.dll release/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-windows
+          path: release/
+          overwrite: true
+
   release:
     if: >-
       !cancelled()
       && needs.version.outputs.is_release == 'true'
       && needs.check.result == 'success'
       && needs.installer.result == 'success'
-    needs: [version, check, installer]
+      && (needs.version.outputs.signing == '' || needs.sign-windows.result == 'success')
+    needs: [version, libraries, check, installer, depth-windows, sign-windows]
     runs-on: ubuntu-24.04
     # One at a time, so two runs can't publish the same version.
     concurrency: release
@@ -554,6 +725,16 @@ jobs:
           pattern: frameplayerx-install-*
           path: installers
           merge-multiple: true
+      - uses: actions/download-artifact@v8
+        if: needs.version.outputs.signing != ''
+        with:
+          name: signed-windows
+          path: signed
+      - name: Put the signed files in the unsigned ones' place
+        if: needs.version.outputs.signing != ''
+        run: |
+          mv "signed/frameplayerx-pc-${TAG#v}-windows.zip" "signed/FramePlayerX-PC-Setup-${TAG#v}.exe" dist/
+          mv signed/frameplayerx-install-windows-x86_64.exe installers/
       - uses: actions/checkout@v7
         with:
           path: src
@@ -676,6 +857,15 @@ jobs:
           fi
           gh release edit "$TAG" --draft=false --latest="$latest"
           echo "published=true" >> "$GITHUB_OUTPUT"
+      # The next release builds and signs it again if this fails.
+      - name: Keep the signed fpdepth.dll for later releases
+        if: needs.version.outputs.signing == 'release-signing' && needs.depth-windows.outputs.signed != 'true'
+        continue-on-error: true
+        env:
+          FILE: fpdepth-signed-${{ needs.libraries.outputs.depth }}.dll
+        run: |
+          mv signed/fpdepth.dll "$FILE"
+          gh release upload libraries "$FILE" --clobber
       # Only when this run published it: an alpha stays a draft, and a re-run
       # finds the release already out.
       - name: Announce on Discord
