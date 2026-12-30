@@ -1,10 +1,16 @@
 import { cp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildChangelog } from "./changelog.mjs";
+import { parseArgs } from "node:util";
+import { changelogPage, readReleases } from "./changelog.mjs";
 import { buildGuides } from "./guide.mjs";
+import { localize, problems, readLanguages, readOffers, translateHtml, updateTranslations } from "./languages.mjs";
 import { fillPage, readLayout } from "./layout.mjs";
 
+// --update also rewrites site/i18n/ with the texts to translate. --check fails
+// when a translation is missing, names something by another name than the app or
+// has other links than the English.
+const { values: options } = parseArgs({ options: { update: { type: "boolean" }, check: { type: "boolean" } } });
 const root = await realpath(fileURLToPath(new URL("../../", import.meta.url)));
 const dist = join(root, "dist");
 const output = join(dist, "website");
@@ -19,14 +25,7 @@ if (existingOutput && existingOutput !== output) throw new Error("dist/website/ 
 await rm(output, { recursive: true, force: true });
 await cp(join(root, "site"), output, { recursive: true });
 await rm(join(output, "parts"), { recursive: true });
-const layout = await readLayout(root);
-for (const file of await readdir(output)) {
-  // The page that only opens Frame Control has neither header nor footer.
-  if (!file.endsWith(".html") || file === "frame-control.html") continue;
-  const path = file.replace(/\.html$/, "").replace(/^index$/, "");
-  const page = join(output, file);
-  await writeFile(page, fillPage(await readFile(page, "utf8"), path, layout));
-}
+await rm(join(output, "i18n"), { recursive: true });
 await mkdir(join(output, "assets"), { recursive: true });
 await cp(join(root, "assets", "logo.svg"), join(output, "assets", "logo.svg"));
 // What `curl -fsSL https://frameplayerx.org.uk/install.sh | bash` runs.
@@ -37,15 +36,49 @@ await mkdir(join(output, "fonts"), { recursive: true });
 for (const file of ["Inter-Regular.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf", "Inter-LICENSE.txt"]) {
   await cp(join(fonts, file), join(output, "fonts", file));
 }
-await buildGuides(root, output, layout);
-await buildChangelog(root, output, layout);
+
+// The page that only opens Frame Control has neither header nor footer.
+const files = (await readdir(join(root, "site"))).filter((file) => file.endsWith(".html") && file !== "frame-control.html");
+const releases = await readReleases(root);
+const languages = await readLanguages(root);
+const offers = readOffers(languages);
+for (const language of languages) {
+  const layout = await readLayout(root, language);
+  // Writes a finished page. A language's home page is /de, not /de/.
+  const write = async (path, html) => {
+    const file = join(output, language.dir, `${path || (language.dir ? `../${language.dir}` : "index")}.html`);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, localize(html, language, path, offers));
+  };
+  for (const file of files) {
+    const path = file.replace(/\.html$/, "").replace(/^index$/, "");
+    let html = (await readFile(join(root, "site", file), "utf8")).replaceAll("\r\n", "\n");
+    if (language.code !== "en") html = translateHtml(html, language.t, `site/${file}`);
+    await write(path, fillPage(html, path, layout).replace("<!-- latest version -->", releases[0].name));
+  }
+  await buildGuides({ root, output, layout, language, write });
+  await write("changelog", changelogPage(releases, layout, language));
+}
+
+let incomplete = false;
+for (const language of languages.filter((one) => one.used)) {
+  if (options.update) await updateTranslations(language);
+  const { missing, misnamed, altered } = problems(language);
+  console.log(`${language.code}: ${language.used.size - missing.length} of ${language.used.size} texts translated`);
+  if (!options.check) continue;
+  for (const id of missing) console.log(`  not translated: ${id}`);
+  for (const { id, label, names } of misnamed) console.log(`  “${label}” is “${names.join("” or “")}” in the app: ${id}`);
+  for (const id of altered) console.log(`  links, code or placeholders differ: ${id}`);
+  incomplete ||= missing.length + misnamed.length + altered.length > 0;
+}
+if (incomplete) process.exitCode = 1;
 
 // Every page for search engines, except the 404 page and the page that only
 // opens Frame Control.
-const unlisted = new Set(["404.html", "frame-control.html"]);
+const unlisted = /(^|\/)404\.html$|^frame-control\.html$/;
 const pages = (await readdir(output, { recursive: true }))
   .map((file) => file.replaceAll("\\", "/"))
-  .filter((file) => file.endsWith(".html") && !unlisted.has(file))
+  .filter((file) => file.endsWith(".html") && !unlisted.test(file))
   .map((file) => file.replace(/\.html$/, "").replace(/^index$/, ""))
   .sort();
 const urls = pages.map((page) => `  <url><loc>https://frameplayerx.org.uk/${page}</loc></url>`);

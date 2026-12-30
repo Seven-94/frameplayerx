@@ -2,35 +2,42 @@
 // guide's sections, and each "## " section becomes /guide/<its anchor>; the
 // same for the developer guide under /developers. Anchors are the ones GitHub
 // makes, so links written for GitHub still land; links to other files in the
-// repository go to GitHub. The README's credits become /credits.
+// repository go to GitHub. The README's credits become /credits. All but the
+// developer guide are there in every language, with the English anchors, so
+// that a link works in all of them.
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { Lexer, Marked } from "marked";
+import { SITE, address, translateTokens } from "./languages.mjs";
 
 export const REPO = "https://github.com/remotesojourner/frameplayerx";
-const SITE = "https://frameplayerx.org.uk";
 const FRAME_CONTROL = "frame-control://install?manifest=" + encodeURIComponent(`${REPO}/releases/latest/download/frameplayerx.json`);
 
 const GUIDES = [
-  { file: "docs/USER-GUIDE.md", path: "guide", title: "User guide" },
-  { file: "docs/DEVELOPMENT.md", path: "developers", title: "Developer guide" },
+  { file: "docs/USER-GUIDE.md", path: "guide", title: "User guide", suffix: "FramePlayerX user guide" },
+  { file: "docs/DEVELOPMENT.md", path: "developers", title: "Developer guide", suffix: "FramePlayerX developer guide" },
 ];
 
-export async function buildGuides(root, output, { header, footer }) {
+export async function buildGuides({ root, output, layout: { header, footer }, language, write }) {
+  const english = language.code === "en";
   // All are read first, as they link to each other's sections.
   const guides = [];
   for (const guide of GUIDES) {
     const source = (await readFile(join(root, guide.file), "utf8")).replaceAll("\r\n", "\n");
-    guides.push({ ...guide, ...outline(source) });
+    const translate = (tokens) => {
+      if (!english && guide.path === "guide") translateTokens(tokens, language.t, guide.file);
+    };
+    guides.push({ ...guide, ...outline(source, translate) });
   }
-  for (const guide of guides) {
-    await writeGuide(guide, guides, { root, output, nav: header(guide.path), footer });
+  const t = (text) => language.t(text, "tools/crash-relay/guide.mjs");
+  for (const guide of english ? guides : guides.filter((one) => one.path === "guide")) {
+    await writeGuide(guide, guides, { root, output, nav: header(guide.path), footer, language, write, t });
   }
-  await writeCredits({ root, output, nav: header("credits"), footer });
+  await writeCredits({ root, nav: header("credits"), footer, language, write, t });
 }
 
 // The README's "## Credits" section as a page of its own.
-async function writeCredits({ root, output, nav, footer }) {
+async function writeCredits({ root, nav, footer, language, write, t }) {
   const source = (await readFile(join(root, "README.md"), "utf8")).replaceAll("\r\n", "\n");
   const { tokens, sections } = outline(source);
   const section = sections.find((one) => one.slug === "credits");
@@ -48,6 +55,7 @@ async function writeCredits({ root, output, nav, footer }) {
       },
     },
   });
+  if (language.code !== "en") translateTokens(section.tokens, language.t, "README.md");
   const shown = section.tokens.filter((token) => token.type !== "hr");
   const html = marked.Parser.parse(Object.assign(shown, { links: tokens.links }), marked.defaults);
   const main = `    <div class="wrap credits">
@@ -56,17 +64,19 @@ ${html}      </article>
     </div>
 `;
   const description = summary(section.tokens);
-  await writeFile(join(output, "credits.html"), page({ title: "Credits · FramePlayerX", description, path: "credits", nav, footer, main }));
+  await write("credits", page({ title: `${t("Credits")} · FramePlayerX`, description, path: "credits", nav, footer, main, t }));
 }
 
-// A guide's sections, and which section's page each heading is on.
-function outline(source) {
+// A guide's sections, and which section's page each heading is on. The anchors
+// are made before `translate` gets the blocks.
+function outline(source, translate = () => {}) {
   const tokens = Lexer.lex(source);
   const seen = new Map();
   const intro = [];
   const sections = [];
+  for (const token of tokens) if (token.type === "heading") token.slug = slug(plain(token.tokens), seen);
+  translate(tokens);
   for (const token of tokens) {
-    if (token.type === "heading") token.slug = slug(plain(token.tokens), seen);
     if (token.type === "heading" && token.depth === 2) {
       sections.push({ title: plain(token.tokens), slug: token.slug, tokens: [token], subs: [] });
     } else if (sections.length) {
@@ -86,7 +96,7 @@ function outline(source) {
   return { tokens, intro, sections, pageOf };
 }
 
-async function writeGuide(guide, guides, { root, output, nav, footer }) {
+async function writeGuide(guide, guides, { root, output, nav, footer, language, write, t }) {
   const { tokens, intro, sections } = guide;
   const assets = new Set();
   let current = null;
@@ -129,7 +139,7 @@ async function writeGuide(guide, guides, { root, output, nav, footer }) {
         const level = Math.max(1, depth - 1);
         const text = this.parser.parseInline(inline);
         if (level === 1) return `<h1 id="${id}">${text}</h1>\n`;
-        return `<h${level} id="${id}">${text} <a class="anchor" href="#${id}" aria-label="Link to this part">#</a></h${level}>\n`;
+        return `<h${level} id="${id}">${text} <a class="anchor" href="#${id}" aria-label="${escape(t("Link to this part"))}">#</a></h${level}>\n`;
       },
       link({ href, title, tokens: inline }) {
         const text = this.parser.parseInline(inline);
@@ -147,27 +157,27 @@ async function writeGuide(guide, guides, { root, output, nav, footer }) {
     return html.replace(/<table>/g, '<div class="table-wrap"><table>').replace(/<\/table>/g, "</table></div>");
   };
 
-  await mkdir(join(output, guide.path), { recursive: true });
   for (const [index, section] of sections.entries()) {
     current = section.slug;
     const main = `    <div class="wrap guide">
-${sidebar(guide, section)}
+${sidebar(guide, section, language, t)}
       <article class="prose">
 ${render(section.tokens)}
-${pager(guide, sections[index - 1], sections[index + 1])}
+${pager(guide, sections[index - 1], sections[index + 1], t)}
       </article>
     </div>
 `;
     const html = page({
-      title: `${section.title} · FramePlayerX ${guide.title.toLowerCase()}`,
+      title: `${section.title} · ${t(guide.suffix)}`,
       description: summary(section.tokens),
       path: `${guide.path}/${section.slug}`,
       nav,
       footer,
       main,
       script: "/search.js",
+      t,
     });
-    await writeFile(join(output, guide.path, `${section.slug}.html`), html);
+    await write(`${guide.path}/${section.slug}`, html);
   }
 
   current = null;
@@ -178,9 +188,9 @@ ${pager(guide, sections[index - 1], sections[index + 1])}
     return `          <li><a class="toc-title" href="/${guide.path}/${section.slug}">${escape(section.title)}</a>${subs}</li>`;
   });
   const main = `    <div class="wrap guide">
-${sidebar(guide, null)}
+${sidebar(guide, null, language, t)}
       <article class="prose">
-        <h1>${escape(guide.title)}</h1>
+        <h1>${escape(t(guide.title))}</h1>
 ${render(intro.filter((token) => token.type === "paragraph"))}
         <ol class="guide-contents">
 ${contents.join("\n")}
@@ -189,9 +199,9 @@ ${contents.join("\n")}
     </div>
 `;
   const description = summary(intro);
-  const title = `${guide.title} · FramePlayerX`;
-  await writeFile(join(output, `${guide.path}.html`), page({ title, description, path: guide.path, nav, footer, main, script: "/search.js" }));
-  await writeFile(join(output, guide.path, "search.json"), JSON.stringify(searchList(guide)));
+  const title = `${t(guide.title)} · FramePlayerX`;
+  await write(guide.path, page({ title, description, path: guide.path, nav, footer, main, script: "/search.js", t }));
+  await writeFile(join(output, address(language, `${guide.path}/search.json`)), JSON.stringify(searchList(guide, language)));
 
   for (const file of assets) {
     await mkdir(join(output, posix.dirname(file)), { recursive: true });
@@ -200,13 +210,13 @@ ${contents.join("\n")}
 }
 
 // What site/search.js looks through: each heading, with the text under it.
-function searchList({ path, sections }) {
+function searchList({ path, sections }, language) {
   const list = [];
   for (const section of sections) {
     for (const token of section.tokens) {
       if (token.type === "heading") {
         const top = token.depth === 2;
-        const url = `/${path}/${section.slug}${top ? "" : `#${token.slug}`}`;
+        const url = `${address(language, `${path}/${section.slug}`)}${top ? "" : `#${token.slug}`}`;
         list.push({ title: plain(token.tokens), chapter: top ? "" : section.title, url, text: [] });
       } else {
         list.at(-1).text.push(words(token));
@@ -227,7 +237,8 @@ function words(token) {
   return token.tokens ? plain(token.tokens.filter((one) => one.type !== "html")) : token.text ?? "";
 }
 
-function sidebar(guide, current) {
+function sidebar(guide, current, language, t) {
+  const say = (text) => escape(t(text));
   const items = guide.sections.map((section) => {
     const here = section === current;
     const subs = here && section.subs.length
@@ -236,16 +247,22 @@ function sidebar(guide, current) {
     return `            <li><a href="/${guide.path}/${section.slug}"${here ? ' aria-current="page"' : ""}>${escape(section.title)}</a>${subs}</li>`;
   });
   return `      <div class="guide-side">
-        <div class="guide-search" role="search" data-index="/${guide.path}/search.json">
+        <div class="guide-search" role="search" data-index="${address(language, `${guide.path}/search.json`)}"
+          data-say-nothing="${say("Nothing found for “{query}”")}"
+          data-say-partly="${say("No section has all of that. The closest:")}"
+          data-say-best="${say("The best {shown} of {count} sections")}"
+          data-say-one="${say("1 section")}"
+          data-say-several="${say("{count} sections")}"
+          data-say-failed="${say("The search didn't load. Check your connection and try again.")}">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/></svg>
-          <input type="search" placeholder="Search the guide" aria-label="Search the ${escape(guide.title.toLowerCase())}" autocomplete="off" spellcheck="false">
+          <input type="search" placeholder="${say("Search the guide")}" aria-label="${say(`Search the ${guide.title.toLowerCase()}`)}" autocomplete="off" spellcheck="false">
           <div class="search-results" tabindex="-1" hidden>
             <p role="status"></p>
             <ol></ol>
           </div>
         </div>
-        <nav class="guide-nav" aria-label="${escape(guide.title)}">
-          <a class="guide-home" href="/${guide.path}"${current ? "" : ' aria-current="page"'}>${escape(guide.title)}</a>
+        <nav class="guide-nav" aria-label="${say(guide.title)}">
+          <a class="guide-home" href="/${guide.path}"${current ? "" : ' aria-current="page"'}>${say(guide.title)}</a>
           <ol>
 ${items.join("\n")}
           </ol>
@@ -253,17 +270,17 @@ ${items.join("\n")}
       </div>`;
 }
 
-function pager(guide, previous, next) {
+function pager(guide, previous, next, t) {
   const link = (section, rel) => section
-    ? `<a class="${rel}" href="/${guide.path}/${section.slug}" rel="${rel}"><small>${rel === "prev" ? "Previous" : "Next"}</small>${escape(section.title)}</a>`
+    ? `<a class="${rel}" href="/${guide.path}/${section.slug}" rel="${rel}"><small>${escape(rel === "prev" ? t("Previous") : t("Next"))}</small>${escape(section.title)}</a>`
     : "<span></span>";
-  return `        <nav class="pager" aria-label="Previous and next">
+  return `        <nav class="pager" aria-label="${escape(t("Previous and next"))}">
           ${link(previous, "prev")}
           ${link(next, "next")}
         </nav>`;
 }
 
-export function page({ title, description, path, nav, footer, main, script }) {
+export function page({ title, description, path, nav, footer, main, script, t }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -286,7 +303,7 @@ export function page({ title, description, path, nav, footer, main, script }) {
   <link rel="stylesheet" href="/site.css">${script ? `\n  <script src="${script}" defer></script>` : ""}
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main">${escape(t("Skip to content"))}</a>
 
 ${nav}
   <main id="main">
@@ -318,9 +335,11 @@ function slug(text, seen) {
 function summary(tokens, limit = 155) {
   const first = tokens.find((token) => token.type === "paragraph" || token.type === "list");
   const inline = first?.type === "list" ? first.items[0].tokens : first?.tokens ?? [];
-  const text = plain(inline).replace(/\s+/g, " ").trim().replace(/:$/, ".");
+  const text = plain(inline).replace(/\s+/g, " ").trim().replace(/:$/, ".").replace(/：$/, "。");
   if (text.length <= limit) return text;
-  return text.slice(0, text.lastIndexOf(" ", limit - 1)).replace(/[,;:]$/, "") + "…";
+  // Japanese and Chinese have no spaces between words.
+  const space = text.lastIndexOf(" ", limit - 1);
+  return text.slice(0, space > limit / 2 ? space : limit - 1).replace(/[,;:、，；：]$/, "") + "…";
 }
 
 export function escape(text) {

@@ -233,6 +233,7 @@ which sends their changes as pull requests.
   `{{remote-send:Send}}` in the HTML and `t('remote-sent', 'Sent to headset')`
   in `app.js`, each with the English as a fallback.
 - [What's New](#whats-new) lines aren't on Codeberg Translate.
+- The [website](#the-website) and the user guide have translations of their own.
 
 ### Adding a language
 
@@ -1216,9 +1217,9 @@ The `workers.dev` address stays active for copies of the app that use it.
 when the site is built, with a page for each `## ` section, so edit the
 Markdown. Links to other files in the repository go to GitHub. The credits page
 (`/credits`) is the README's Credits section. The What's new page
-(`/changelog`) lists every stable release's [What's New](#whats-new) lines, in
-English, and the home page links to it with the newest one's number. Both read
-the release tags, so building the site needs the whole history and its tags.
+(`/changelog`) lists every stable release's [What's New](#whats-new) lines, and
+the home page links to it with the newest one's number. Both read the release
+tags, so building the site needs the whole history and its tags.
 
 To see it on your computer, with Node.js 24, run this from the repository's
 root:
@@ -1238,6 +1239,24 @@ npx --yes wrangler@4.161.0 dev --config tools/crash-relay/wrangler.toml
 - The guides' search box (`site/search.js`) runs in the reader's browser. The
   build script lists each guide's text for it, in `search.json`.
 - `site/_redirects` sends old addresses to where their content went.
+
+Every page but this guide is in the app's eight languages, each under its own
+address (`/de/guide`). That includes the user guide and the README's Credits.
+
+- `site/i18n/<language>.po` holds each translation, a paragraph or label at a
+  time, by its English text. A text that has changed shows in English until it
+  is translated again, so translate it in the same commit.
+- `node tools/crash-relay/build-site.mjs --update` puts new and changed texts
+  into those files, and takes out the ones no longer used.
+- `--check` lists what isn't translated, menu names that aren't the app's own
+  in that language, and links, code or placeholders that differ from the
+  English.
+- Links to a heading (`#the-control-bar`) are the English ones in every
+  language.
+- `translate="no"` on an element leaves it in English. Text that a script shows
+  goes in a `data-say-` attribute in the HTML, so that it is translated too.
+- The languages are in `LANGUAGES` in `tools/crash-relay/languages.mjs`. A new
+  one also needs its common words in `FILLERS` in `site/search.js`.
 
 `.github/workflows/cloudflare.yml` deploys changes on `main`, and CI runs it
 again after a stable release, whose tag the What's new page needs. It needs the
