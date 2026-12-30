@@ -5,6 +5,7 @@ use crate::error::{Error, Result};
 use fp_core::format::VideoFormat;
 use fp_core::language::Tag;
 use fp_core::source::{Entry, EntryKind};
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 /// What a library item is.
@@ -279,7 +280,8 @@ impl CatalogItem {
 }
 
 /// Order of a listing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CatalogSort {
     /// By title.
     #[default]

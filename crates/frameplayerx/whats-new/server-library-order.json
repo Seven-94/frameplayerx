@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "The app remembers how you sort each Jellyfin, Emby or Plex library. Before, they went back to sorting by title when you closed the app.",
+  "de": "Die App merkt sich, wie Sie jede Jellyfin-, Emby- oder Plex-Bibliothek sortieren. Bisher waren sie nach dem Schließen der App wieder nach Titel sortiert.",
+  "es": "La aplicación recuerda cómo ordenas cada biblioteca de Jellyfin, Emby o Plex. Antes volvían a ordenarse por título al cerrar la aplicación.",
+  "fr": "L’application retient le tri que vous choisissez pour chaque bibliothèque Jellyfin, Emby ou Plex. Avant, elles étaient de nouveau triées par titre une fois l’application fermée.",
+  "pl": "Aplikacja zapamiętuje sposób sortowania każdej biblioteki Jellyfin, Emby lub Plex. Wcześniej po zamknięciu aplikacji wracało sortowanie według tytułu.",
+  "ja": "Jellyfin、Emby、Plexの並べ替えが、ライブラリごとに記憶されるようになりました。これまでは、アプリを閉じるとタイトル順に戻っていました。",
+  "zh-CN": "应用现在会记住你为每个 Jellyfin、Emby 或 Plex 媒体库选择的排序方式。以前关闭应用后会恢复为按标题排序。",
+  "zh-TW": "應用程式現在會記住您為每個 Jellyfin、Emby 或 Plex 媒體庫選擇的排序方式。以前關閉應用程式後會恢復為依標題排序。"
+}

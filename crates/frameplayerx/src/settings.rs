@@ -49,6 +49,16 @@ pub enum SubtitleMode {
     Always,
 }
 
+/// How a media server's library is sorted: by title from A until another
+/// order is picked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServerSort {
+    pub by: fp_sources::CatalogSort,
+    /// Largest first.
+    pub descending: bool,
+}
+
 /// How videos sound, beyond their volume, until one is given its own on the
 /// adjust panel.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -403,6 +413,12 @@ pub struct Settings {
     /// isn't [`DEFAULT_PLAY_ALL_LIMIT`]; `null` turns it off.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) play_all_limits: std::collections::BTreeMap<String, Option<usize>>,
+    /// How media servers' libraries are sorted, by source id and then by the
+    /// library's id on the server, where it isn't the [`ServerSort`] they
+    /// start with.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) server_sorts:
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, ServerSort>>,
     /// Sources whose folders have Queue all turned off; it's on for the
     /// others.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
@@ -621,6 +637,7 @@ impl Default for Settings {
             show_letters: false,
             source_pins: Default::default(),
             play_all_limits: Default::default(),
+            server_sorts: Default::default(),
             queue_all_off: Default::default(),
             unread: Default::default(),
         }
@@ -699,6 +716,32 @@ impl Settings {
     /// Removes the override for a deleted source or a restored default.
     pub fn clear_play_all_limit(&mut self, source: &str) {
         self.play_all_limits.remove(source);
+    }
+
+    /// How `library` of media server `source` is sorted.
+    pub fn server_sort(&self, source: &str, library: &str) -> ServerSort {
+        self.server_sorts
+            .get(source)
+            .and_then(|libraries| libraries.get(library))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub fn set_server_sort(&mut self, source: &str, library: &str, sort: ServerSort) {
+        let libraries = self.server_sorts.entry(source.to_owned()).or_default();
+        if sort == ServerSort::default() {
+            libraries.remove(library);
+        } else {
+            libraries.insert(library.to_owned(), sort);
+        }
+        if libraries.is_empty() {
+            self.server_sorts.remove(source);
+        }
+    }
+
+    /// Forgets how a deleted source's libraries were sorted.
+    pub fn clear_server_sorts(&mut self, source: &str) {
+        self.server_sorts.remove(source);
     }
 
     /// Whether opening a video in one of `source`'s folders makes the
@@ -1305,6 +1348,38 @@ mod tests {
         restored.set_play_all_limit("webdav", Some(DEFAULT_PLAY_ALL_LIMIT));
         restored.clear_play_all_limit("smb");
         assert!(restored.play_all_limits.is_empty());
+    }
+
+    #[test]
+    fn a_server_librarys_order_is_kept_per_library() {
+        use fp_sources::CatalogSort;
+        let mut settings = Settings::default();
+        assert_eq!(settings.server_sort("plex", "1"), ServerSort::default());
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert!(saved.get("server_sorts").is_none());
+
+        let watched = ServerSort {
+            by: CatalogSort::LastWatched,
+            descending: true,
+        };
+        let from_z = ServerSort {
+            by: CatalogSort::Name,
+            descending: true,
+        };
+        settings.set_server_sort("plex", "1", watched);
+        settings.set_server_sort("plex", "2", from_z);
+        settings.set_server_sort("emby", "1", from_z);
+        let mut s: Settings =
+            serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(s.server_sort("plex", "1"), watched);
+        assert_eq!(s.server_sort("plex", "2"), from_z);
+        assert_eq!(s.server_sort("plex", "3"), ServerSort::default());
+
+        s.clear_server_sorts("plex");
+        assert_eq!(s.server_sort("plex", "1"), ServerSort::default());
+        assert_eq!(s.server_sort("emby", "1"), from_z);
+        s.set_server_sort("emby", "1", ServerSort::default());
+        assert!(s.server_sorts.is_empty());
     }
 
     #[test]

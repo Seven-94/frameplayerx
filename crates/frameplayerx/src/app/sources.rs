@@ -392,6 +392,7 @@ impl App {
         }
         self.settings.source_pins.remove(id);
         self.settings.clear_play_all_limit(id);
+        self.settings.clear_server_sorts(id);
         self.settings.set_queue_all(id, true);
         if self.settings.home_server.as_deref() == Some(id) {
             self.settings.home_server = None;
