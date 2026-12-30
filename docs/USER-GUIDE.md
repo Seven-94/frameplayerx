@@ -723,7 +723,8 @@ on to go to its top.
   video's row has the same.
 
 A library, feed or server library opens again as you left it, with its search,
-filters and place, until the app closes.
+filters and place, until the app closes. How you sort a Jellyfin, Emby or Plex
+library is remembered after that too, for each library on its own.
 
 ### Watch history
 

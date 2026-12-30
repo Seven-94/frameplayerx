@@ -10,6 +10,7 @@ use super::widgets::{self, Kind, Tip};
 use super::{Browse, DeleteAction, FolderAction, QueueAction, View, icons};
 use crate::playback::OpenRequest;
 use crate::services::catalog::{Load, Loaded, PAGE, Part};
+use crate::settings::ServerSort;
 use crate::wording::{fmt_time, format_short, language_name};
 use egui::{Align2, Color32, RichText, Sense, Vec2};
 use fp_sources::{
@@ -142,6 +143,9 @@ pub struct Grid {
     /// What the page is for, before any search, filter or sort: its tags
     /// ("Tagged ...") are not filters.
     pub base: CatalogQuery,
+    /// The id of the server's library it lists, whose order is kept in the
+    /// settings; `None` for a collection, a folder and the like.
+    pub library: Option<String>,
     /// Which of the listing's items `items` are.
     pub window: page::Window,
 }
@@ -174,6 +178,7 @@ impl Grid {
             title,
             base: query.clone(),
             query,
+            library: None,
             items: Vec::new(),
             total: 0,
             typed: None,
@@ -881,7 +886,7 @@ pub fn page(
     let controls = match &mut p.body {
         Body::Grid(g) => {
             let letters = catalog.is_some_and(|c| c.has_letters(&g.query));
-            grid_controls(ui, v, g, caps, letters)
+            grid_controls(ui, v, source, g, caps, letters)
         }
         _ => None,
     };
@@ -1071,7 +1076,8 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
             });
         }
         Go::Open(item) => {
-            let (load, body) = page_for(item);
+            let sort = v.settings.server_sort(source, &item.id);
+            let (load, body) = page_for(item, sort);
             if let Body::Grid(g) = &body
                 && let Some((seq, load)) = j.open_again(&g.base)
             {
@@ -1097,8 +1103,8 @@ fn follow(v: &mut View, source: &str, j: &mut CatalogView, go: Go) {
 }
 
 /// What opening a library, collection, folder, series or season loads,
-/// and the page that shows it.
-fn page_for(item: CatalogItem) -> (Load, Body) {
+/// and the page that shows it, a library sorted by `sort`.
+fn page_for(item: CatalogItem, sort: ServerSort) -> (Load, Body) {
     match item.kind {
         CatalogKind::Series | CatalogKind::Season => {
             let (id, season) = if item.kind == CatalogKind::Season {
@@ -1135,8 +1141,13 @@ fn page_for(item: CatalogItem) -> (Load, Body) {
                 limit: PAGE,
                 ..CatalogQuery::children(&item)
             };
-            let body = Body::Grid(Box::new(Grid::new(item.name.clone(), query.clone())));
-            (Load::Grid(query), body)
+            let mut g = Grid::new(item.name, query);
+            if item.kind == CatalogKind::Library {
+                g.library = Some(item.id);
+                g.query.sort = sort.by;
+                g.query.descending = sort.descending;
+            }
+            (Load::Grid(g.query.clone()), Body::Grid(Box::new(g)))
         }
     }
 }
@@ -1559,6 +1570,7 @@ fn search_results(
 fn grid_controls(
     ui: &mut egui::Ui,
     v: &mut View,
+    source: &str,
     g: &mut Grid,
     caps: CatalogCapabilities,
     letters: bool,
@@ -1601,6 +1613,7 @@ fn grid_controls(
         }
     });
     ui.add_space(6.0);
+    let mut sorted = false;
     let bar = ui.horizontal(|ui| {
         if page::sort_bar(
             ui,
@@ -1616,9 +1629,9 @@ fn grid_controls(
             &mut g.query.sort,
         ) {
             g.query.descending = g.query.sort.default_descending();
-            changed = true;
+            sorted = true;
         }
-        changed |= if g.query.sort == CatalogSort::Random {
+        sorted |= if g.query.sort == CatalogSort::Random {
             page::shuffle_again(ui)
         } else {
             page::direction(
@@ -1635,6 +1648,16 @@ fn grid_controls(
             &mut v.settings.list_view,
         )
     });
+    if sorted {
+        changed = true;
+        if let Some(library) = &g.library {
+            let sort = ServerSort {
+                by: g.query.sort,
+                descending: g.query.descending,
+            };
+            v.settings.set_server_sort(source, library, sort);
+        }
+    }
     let letter = bar.inner.then(|| page::letters(ui)).flatten();
     ui.add_space(8.0);
     if let Some(t) = g.typed {
@@ -2663,7 +2686,7 @@ mod tests {
             ..CatalogQuery::children(&films)
         };
         let mut j = CatalogView::new(1);
-        let (_, body) = page_for(films);
+        let (_, body) = page_for(films, ServerSort::default());
         j.open(2, body);
         let Body::Grid(g) = &mut j.pages[1].body else {
             panic!()
@@ -2701,6 +2724,27 @@ mod tests {
         // The server's front page is never closed.
         j.close_to(0);
         assert_eq!(j.pages.len(), 1);
+    }
+
+    #[test]
+    fn a_library_opens_in_the_order_kept_for_it() {
+        let kept = ServerSort {
+            by: CatalogSort::Added,
+            descending: true,
+        };
+        let open = |kind| {
+            let (Load::Grid(q), Body::Grid(g)) = page_for(item("films", kind), kept) else {
+                panic!()
+            };
+            assert_eq!(q, g.query, "asked for as the page shows it");
+            *g
+        };
+        let g = open(CatalogKind::Library);
+        assert_eq!((g.query.sort, g.query.descending), (kept.by, true));
+        assert_eq!(g.library.as_deref(), Some("films"));
+        assert_eq!(g.base.sort, CatalogSort::Name, "the order is no part of it");
+        let g = open(CatalogKind::BoxSet);
+        assert_eq!((g.library, g.query.sort), (None, CatalogSort::Name));
     }
 
     #[test]
