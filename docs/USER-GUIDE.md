@@ -1547,6 +1547,7 @@ In Settings › Sound and subtitles:
 |---|---|
 | **Automatic** (the default) | Subtitles in your language when the audio is in another, forced subtitles for the parts in another language, and a file named exactly like the video |
 | **Always** | Subtitles in your language whenever the video has them |
+| **Foreign parts only** | Only forced subtitles, the ones for the parts in another language: in your language, else in the audio's |
 | **Off** | None |
 
 ### Subtitle files
