@@ -2,6 +2,7 @@
 //! where its presses go.
 
 use super::{App, BAR, FrameInput, MAIN};
+use crate::input::bindings::LEFT;
 use crate::input::controls::pull_triggers;
 use crate::input::evdev::KmEvent;
 use crate::input::hands_free::{self, HeadPointer};
@@ -37,7 +38,8 @@ impl Aiming {
 }
 
 impl App {
-    /// Steadies the hands' rays, and pulls the triggers other buttons stand
+    /// Steadies the hands' rays, takes the buttons that type while the
+    /// on-screen keyboard shows, and pulls the triggers other buttons stand
     /// for.
     pub(super) fn steady_hands(&mut self, input: &mut FrameInput) {
         let reach = [0, 1].map(|i| self.pointer.reach(i));
@@ -47,11 +49,13 @@ impl App {
         for hand in input.hands.iter_mut().filter(|h| h.tracked) {
             hand.squeeze = 0.0;
         }
+        self.delete_with_button(&mut input.hands, input.dt);
         if self.ui.controllers == Controllers::Frame {
             pull_triggers(&mut input.hands, &self.settings.controls);
         } else {
             self.read_hand_buttons(&mut input.hands);
         }
+        self.hold_shift(&mut input.hands[LEFT]);
     }
 
     /// Whether the head or the mouse points, and what a click does there.

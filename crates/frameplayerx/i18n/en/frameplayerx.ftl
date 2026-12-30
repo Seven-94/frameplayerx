@@ -135,6 +135,12 @@ settings-pointing-menu = Pointing at a menu
 settings-pointing-menu-desc = Thumbstick left / right pages it, up / down scrolls it
 settings-pointing-slider = Pointing at a slider
 settings-pointing-slider-desc = Thumbstick left / right moves it one step
+# Under "can't be changed": the controllers' buttons while the on-screen keyboard shows.
+settings-typing-shift = Left trigger while typing
+settings-typing-shift-desc = Hold it, pointing away from the panels, for capitals
+# $button: the controller's button, like X.
+settings-typing-delete = { $button } while typing
+settings-typing-delete-desc = Delete a letter; hold it to delete more
 settings-reset-controls = Reset to defaults
 settings-resume = Resume where I left off
 settings-resume-desc = Videos start again from the last position.
@@ -2058,6 +2064,11 @@ remote-position = { $position } of { $duration }
 
 # Short: the space bar's label.
 keyboard-space = space
+# Short: a key that copies the text of the field.
+keyboard-copy = Copy
+# Short messages after pressing Copy.
+keyboard-copied = Copied
+keyboard-nothing-copied = Nothing copied: the field is empty, or its password is hidden
 # Short: a key that types the text copied last.
 keyboard-paste = Paste
 # A short message after pressing Paste with no text copied.

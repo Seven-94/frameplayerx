@@ -247,6 +247,19 @@ impl Button {
             Button::StickClick => h.stick_click,
         }
     }
+
+    /// As if it weren't pressed.
+    pub fn let_go(self, h: &mut fp_xr::Hand) {
+        *match self {
+            Button::South => &mut h.south,
+            Button::East => &mut h.east,
+            Button::West => &mut h.west,
+            Button::North => &mut h.north,
+            Button::Menu => &mut h.menu,
+            Button::Shoulder => &mut h.shoulder,
+            Button::StickClick => &mut h.stick_click,
+        } = false;
+    }
 }
 
 /// A remappable thumbstick axis.

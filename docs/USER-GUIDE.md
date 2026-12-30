@@ -1081,7 +1081,8 @@ follows you**, and **Add a star**, which rates the video one star higher with
 each press.
 
 A few can't be changed: the trigger, moving things with the grip, both grips to
-recenter, and the thumbstick on menus and sliders.
+recenter, the thumbstick on menus and sliders, and what X and the left trigger
+do [while you type](#typing).
 
 [Other headsets](#other-headsets)' controllers have theirs in Settings › Input
 devices.
@@ -1171,6 +1172,16 @@ have given them something to do.
 A text field brings up a keyboard below the panel. **#+=** switches it to
 symbols and **abc** back. Hold a letter for its accents. The eye in a password
 field shows what you typed.
+
+- **Shift**, the arrow key, makes the next letter a capital. Press it twice
+  quickly for caps lock, and once more to turn that off.
+- **The left trigger** is Shift for as long as you hold it, while that
+  controller points away from the panels. On a key, it types.
+- **X** deletes a letter, and goes on deleting while you hold it, unless you set
+  it to **Click**. On Index controllers it's the left A; Vive wands have none.
+
+**Copy** copies the text you selected by dragging over it, or all of it if you
+selected none. Show a password first to copy it.
 
 **Paste** types what you copied last, in FramePlayerX or in another app on the
 headset, such as Steam's browser. Keep the other app open until you have

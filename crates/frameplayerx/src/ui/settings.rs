@@ -356,8 +356,8 @@ fn note(ui: &mut egui::Ui, text: &str) {
     );
 }
 
-/// What VR controllers do that can't be changed.
-pub(super) fn fixed_controls(r: &mut widgets::Rows<'_>) {
+/// What the VR controllers do that can't be changed.
+pub(super) fn fixed_controls(r: &mut widgets::Rows<'_>, controllers: Controllers) {
     for (k, d) in [
         (tr!("settings-trigger"), tr!("settings-trigger-desc")),
         (tr!("settings-grip-panel"), tr!("settings-grip-panel-desc")),
@@ -382,8 +382,18 @@ pub(super) fn fixed_controls(r: &mut widgets::Rows<'_>) {
             tr!("settings-pointing-slider"),
             tr!("settings-pointing-slider-desc"),
         ),
+        (
+            tr!("settings-typing-shift"),
+            tr!("settings-typing-shift-desc"),
+        ),
     ] {
         r.info(k, d);
+    }
+    if let Some(button) = crate::input::typing_buttons::delete_label(controllers) {
+        r.info(
+            &tr!("settings-typing-delete", button = button),
+            tr!("settings-typing-delete-desc"),
+        );
     }
 }
 
@@ -391,7 +401,7 @@ fn controller(ui: &mut egui::Ui, v: &mut View) {
     use crate::input::bindings::Bindings;
     super::controller_map::controller_map(ui, v);
     heading(ui, tr!("settings-controls-fixed"));
-    widgets::rows(ui, fixed_controls);
+    widgets::rows(ui, |r| fixed_controls(r, Controllers::Frame));
     ui.add_space(6.0);
     let defaults = Bindings::default();
     ui.add_enabled_ui(v.settings.controls != defaults, |ui| {

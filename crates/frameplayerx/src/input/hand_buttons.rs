@@ -103,6 +103,14 @@ impl HandButton {
         self.place(controllers).is_some()
     }
 
+    /// The button it is on `controllers`, and its hand.
+    pub fn button(self, controllers: Controllers) -> Option<(usize, Button)> {
+        match self.place(controllers)? {
+            (hand, Place::Button(b)) => Some((hand, b)),
+            (_, Place::Push(_)) => None,
+        }
+    }
+
     /// Which way a thumbstick this is pushes.
     pub fn stick(self) -> Option<StickPush> {
         match self.place(Controllers::Touch)?.1 {
