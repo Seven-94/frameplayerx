@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "The laser is steadier while you move it too, so your hand looks less shaky as you point.",
+  "de": "Der Laser ist jetzt auch ruhiger, während Sie ihn bewegen, sodass Ihre Hand beim Zeigen weniger zittrig wirkt.",
+  "es": "El láser ahora también es más estable mientras lo mueves, así que la mano parece temblar menos al apuntar.",
+  "fr": "Le laser est désormais plus stable aussi quand vous le déplacez : votre main semble moins trembler lorsque vous pointez.",
+  "pl": "Laser jest teraz stabilniejszy także podczas poruszania nim, więc przy wskazywaniu dłoń wydaje się mniej drżeć.",
+  "ja": "レーザーを動かしている間もブレにくくなり、指し示すときの手の震えが目立たなくなりました。",
+  "zh-CN": "移动激光时也更稳定了，指向时手抖不再那么明显。",
+  "zh-TW": "移動雷射時也更穩定了，指向時手抖不再那麼明顯。"
+}
