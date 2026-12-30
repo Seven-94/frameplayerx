@@ -857,7 +857,8 @@ and turn off **Limit videos from subfolders**. **On this device** always takes
 
 An episode opened from Jellyfin, Emby or Plex is followed by the series' next
 episode, and a season's last one by the next season's first. ⏭ and Autoplay
-carry on through the series.
+carry on through the series. With no connection, a downloaded episode is
+followed by the next one you have [downloaded](#downloading-a-video).
 
 ### Playlists
 
@@ -998,7 +999,7 @@ of these:
 A flat screen and the browse panel come back straight in front of you. The
 control bar and adjust panel keep the place you gave them beside the screen,
 and a 180° or 360° picture keeps its turn. When you lie back, the picture comes
-up to where you look.
+up to where you look, also straight above you.
 
 ### What stays where you put it
 

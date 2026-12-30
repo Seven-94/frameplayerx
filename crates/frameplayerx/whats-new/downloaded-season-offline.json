@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "Downloaded episodes from Jellyfin, Emby and Plex now play one after another without a connection too. Before, playback stopped after each episode.",
+  "de": "Heruntergeladene Folgen von Jellyfin, Emby und Plex laufen jetzt auch ohne Verbindung nacheinander. Bisher hielt die Wiedergabe nach jeder Folge an.",
+  "es": "Los episodios descargados de Jellyfin, Emby y Plex ahora también se reproducen uno tras otro sin conexión. Antes, la reproducción se detenía después de cada episodio.",
+  "fr": "Les épisodes téléchargés depuis Jellyfin, Emby et Plex s’enchaînent désormais aussi sans connexion. Avant, la lecture s’arrêtait après chaque épisode.",
+  "pl": "Pobrane odcinki z serwerów Jellyfin, Emby i Plex są teraz odtwarzane jeden po drugim także bez połączenia. Wcześniej odtwarzanie zatrzymywało się po każdym odcinku.",
+  "ja": "Jellyfin、Emby、Plex からダウンロードしたエピソードが、接続がないときも続けて再生されるようになりました。これまでは1話ごとに再生が止まっていました。",
+  "zh-CN": "从 Jellyfin、Emby 和 Plex 下载的剧集现在在没有网络连接时也会一集接一集地播放。以前每播完一集就会停止。",
+  "zh-TW": "從 Jellyfin、Emby 和 Plex 下載的影集現在在沒有網路連線時也會一集接一集播放。以前每播完一集就會停止。"
+}

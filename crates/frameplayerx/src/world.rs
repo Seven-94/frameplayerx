@@ -511,10 +511,31 @@ pub fn ray_to_plane(pose: Mat4, origin: Vec3, dir: Vec3) -> Option<(f32, Vec3)> 
     (t > 0.0).then(|| (t, o + d * t))
 }
 
+/// Looking further up or down than this, the gaze says little about which way
+/// you face: a slight lean of the head swings it far round, and past straight
+/// up it points behind you.
+const STEEP_DEG: f32 = 70.0;
+
+fn looks_steeply(orientation: Quat) -> bool {
+    let up = (orientation * Vec3::NEG_Z).y.clamp(-1.0, 1.0).asin();
+    up.abs() > STEEP_DEG.to_radians()
+}
+
+/// The way someone faces, as a turn about the room's vertical (radians, left
+/// positive): where they look, or square to their ears when that is nearly
+/// straight up or down.
+pub fn heading(orientation: Quat) -> f32 {
+    let ahead = if looks_steeply(orientation) {
+        Vec3::Y.cross(orientation * Vec3::X)
+    } else {
+        orientation * Vec3::NEG_Z
+    };
+    (-ahead.x).atan2(-ahead.z)
+}
+
 /// Yaw-only anchor at the head position.
 pub fn anchor_from_head(position: Vec3, orientation: Quat) -> Mat4 {
-    let (yaw, _, _) = orientation.to_euler(glam::EulerRot::YXZ);
-    Mat4::from_rotation_translation(Quat::from_rotation_y(yaw), position)
+    Mat4::from_rotation_translation(Quat::from_rotation_y(heading(orientation)), position)
 }
 
 /// Looking less than this far up or down, a recenter levels out: what
@@ -525,11 +546,14 @@ const LEVEL_WITHIN_DEG: f32 = 20.0;
 
 /// The anchor a recenter sets: at the head position, facing where it looks,
 /// up or down too (level when nearly so, see [`LEVEL_WITHIN_DEG`]), but
-/// never rolled.
+/// never rolled. Nearly straight up or down there is no level to keep to, so
+/// it is square to the head there.
 pub fn anchor_facing(position: Vec3, orientation: Quat) -> Mat4 {
-    let d = orientation * Vec3::NEG_Z;
-    let yaw = (-d.x).atan2(-d.z);
-    let pitch = d.y.clamp(-1.0, 1.0).asin();
+    if looks_steeply(orientation) {
+        return Mat4::from_rotation_translation(orientation, position);
+    }
+    let yaw = heading(orientation);
+    let pitch = (orientation * Vec3::NEG_Z).y.clamp(-1.0, 1.0).asin();
     let pitch = if pitch.abs() < LEVEL_WITHIN_DEG.to_radians() {
         0.0
     } else {
@@ -2242,6 +2266,31 @@ mod tests {
         // Lying back looks further up: that is kept.
         let a = anchor_facing(head, Quat::from_rotation_x(60f32.to_radians()));
         assert!(a.transform_vector3(Vec3::NEG_Z).y > 0.8);
+    }
+
+    #[test]
+    fn a_recenter_lying_flat_is_the_right_way_up_and_keeps_your_front() {
+        let head = Vec3::new(0.0, 0.6, 0.0);
+        // Turned 30° left, looking nearly straight up and past it, the head
+        // leaning a little to either side.
+        for deg in [75.0_f32, 89.0, 90.0, 91.0, 105.0] {
+            for lean in [-5.0_f32, 0.0, 5.0] {
+                let rot = Quat::from_rotation_y(30f32.to_radians())
+                    * Quat::from_rotation_z(lean.to_radians())
+                    * Quat::from_rotation_x(deg.to_radians());
+                let a = anchor_facing(head, rot);
+                for axis in [Vec3::NEG_Z, Vec3::Y] {
+                    let off = a.transform_vector3(axis).angle_between(rot * axis);
+                    assert!(off < 1e-2, "{deg}°, {lean}°: {axis} is {off} off");
+                }
+                // The room stays where your feet point, not behind you.
+                let front = heading(rot).to_degrees();
+                assert!((front - 30.0).abs() < 1.0, "{deg}°, {lean}°: {front}°");
+                // Set again from itself, as each frame of a 180° video does.
+                let again = anchor_facing(head, a.to_scale_rotation_translation().1);
+                assert!(again.abs_diff_eq(a, 1e-4), "{deg}°, {lean}°: moved");
+            }
+        }
     }
 
     #[test]
