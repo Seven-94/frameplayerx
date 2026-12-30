@@ -509,25 +509,8 @@ fn download_row(ui: &mut egui::Ui, v: &mut View, row: &Row) {
                         10,
                         icons::FILM_STRIP,
                     );
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 4.0;
-                        ui.add_space(8.0);
-                        ui.label(
-                            RichText::new(&row.title)
-                                .font(theme::font(Weight::SemiBold, 19.0))
-                                .color(theme::TEXT),
-                        );
-                        ui.label(
-                            RichText::new(&state)
-                                .font(theme::font(Weight::Regular, 15.0))
-                                .color(if failed { theme::ERROR } else { theme::TEXT_2 }),
-                        );
-                        ui.label(
-                            RichText::new(&place)
-                                .font(theme::font(Weight::Regular, 15.0))
-                                .color(theme::TEXT_3),
-                        );
-                    });
+                    // The buttons first, from the right, so the text knows its
+                    // room.
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
                         let (idle, icon) = if d.state == DownloadState::Done {
@@ -564,6 +547,26 @@ fn download_row(ui: &mut egui::Ui, v: &mut View, row: &Row) {
                         {
                             v.actions.push(super::library::open_record(&row.record));
                         }
+                        ui.add_space(8.0);
+                        ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(&row.title)
+                                    .font(theme::font(Weight::SemiBold, 19.0))
+                                    .color(theme::TEXT),
+                            );
+                            ui.label(
+                                RichText::new(&state)
+                                    .font(theme::font(Weight::Regular, 15.0))
+                                    .color(if failed { theme::ERROR } else { theme::TEXT_2 }),
+                            );
+                            ui.label(
+                                RichText::new(&place)
+                                    .font(theme::font(Weight::Regular, 15.0))
+                                    .color(theme::TEXT_3),
+                            );
+                        });
                     });
                 });
             });
