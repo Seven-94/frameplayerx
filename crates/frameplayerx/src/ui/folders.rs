@@ -91,6 +91,12 @@ impl Browse {
         }
     }
 
+    /// Up to the parent folder; `None` at the top.
+    pub(super) fn up(&mut self) -> Option<Back> {
+        let depth = self.stack.len().checked_sub(1)?;
+        Some(self.up_to(depth))
+    }
+
     /// Up to the folder `depth` folders below the top (0, the top).
     pub(super) fn up_to(&mut self, depth: usize) -> Back {
         if depth >= self.stack.len() {
@@ -409,7 +415,7 @@ fn letter_start(shown: &[Entry], letter: char) -> usize {
 }
 
 /// "3 folders · 12 videos".
-fn counts(shown: &[Entry]) -> String {
+pub(super) fn counts(shown: &[Entry]) -> String {
     let count = |k| shown.iter().filter(|e| e.kind == k).count();
     let (folders, videos) = (count(EntryKind::Directory), count(EntryKind::Video));
     let mut parts = Vec::new();
@@ -455,9 +461,9 @@ fn watch_marks(painter: &egui::Painter, pic: egui::Rect, e: &Entry) {
 /// Height of a folder's or video's row.
 const ROW: f32 = 88.0;
 
-/// One folder or video: whether it was clicked, and whether a video's "…"
-/// was (Play next, Add to queue, Add to playlist).
-fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
+/// One folder or video, or a key file to choose: whether it was clicked, and
+/// whether a video's "…" was (Play next, Add to queue, Add to playlist).
+pub(super) fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click());
     if !ui.is_rect_visible(rect) {
         return (false, false);
@@ -472,38 +478,27 @@ fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
         theme::SURFACE.gamma_multiply(t),
     );
     let thumb = egui::Rect::from_min_size(rect.min + Vec2::new(10.0, 8.0), Vec2::new(128.0, 72.0));
+    let icon_tile = |icon, font, color| {
+        painter.rect_filled(thumb, egui::CornerRadius::same(10), theme::SURFACE_2);
+        painter.text(thumb.center(), Align2::CENTER_CENTER, icon, font, color);
+    };
     match e.kind {
         EntryKind::Directory => {
-            painter.rect_filled(thumb, egui::CornerRadius::same(10), theme::SURFACE_2);
-            painter.text(
-                thumb.center(),
-                Align2::CENTER_CENTER,
-                icons::FOLDER_SIMPLE,
-                theme::icon_fill(34.0),
-                theme::WARN,
-            );
+            icon_tile(icons::FOLDER_SIMPLE, theme::icon_fill(34.0), theme::WARN);
         }
+        EntryKind::Other => icon_tile(icons::KEY, theme::icon(28.0), theme::TEXT_2),
         _ => {
             match e.thumbnail_url.as_deref().and_then(|u| v.thumbs.get(u)) {
                 Some(tex) => super::thumbs::paint_cover_rounded(&painter, thumb, &tex, 10),
-                None => {
-                    painter.rect_filled(thumb, egui::CornerRadius::same(10), theme::SURFACE_2);
-                    painter.text(
-                        thumb.center(),
-                        Align2::CENTER_CENTER,
-                        icons::FILM_STRIP,
-                        theme::icon(28.0),
-                        theme::TEXT_3,
-                    );
-                }
+                None => icon_tile(icons::FILM_STRIP, theme::icon(28.0), theme::TEXT_3),
             }
             watch_marks(&painter, thumb, e);
         }
     }
-    let title = if e.kind == EntryKind::Directory {
-        e.name.clone()
-    } else {
+    let title = if e.kind == EntryKind::Video {
         display_title(&e.name)
+    } else {
+        e.name.clone()
     };
     painter.text(
         thumb.right_center() + Vec2::new(18.0, -12.0),
@@ -522,7 +517,7 @@ fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
     if let Some(d) = e.duration {
         facts.push(fmt_time(d));
     }
-    if let Some(s) = e.size {
+    if let Some(s) = e.size.filter(|_| e.kind == EntryKind::Video) {
         facts.push(fmt_size(s));
     }
     if let Some(t) = e.modified {
@@ -541,10 +536,10 @@ fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
     painter.text(
         rect.right_center() - Vec2::new(24.0, 0.0),
         Align2::CENTER_CENTER,
-        if e.kind == EntryKind::Directory {
-            icons::CARET_RIGHT
-        } else {
-            icons::PLAY
+        match e.kind {
+            EntryKind::Directory => icons::CARET_RIGHT,
+            EntryKind::Video => icons::PLAY,
+            EntryKind::Other => icons::CHECK,
         },
         theme::icon(22.0),
         theme::TEXT_3.lerp_to_gamma(Color32::WHITE, t),

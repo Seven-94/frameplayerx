@@ -1597,6 +1597,12 @@ sort-largest = Largest
 sort-smallest = Smallest
 folders-empty = No videos or folders here.
 folders-no-match = Nothing here matches.
+# Short: the button on the page for choosing a folder.
+picker-use-folder = Use this folder
+picker-no-folders = No folders in here.
+picker-no-keys = No folders or private keys in here.
+# On a Linux PC, a place to choose a folder from: everything, from /.
+picker-all-folders = All folders
 # Short: a chip beside Queue all in a folder.
 folders-play-all-subfolders = Include subfolders
 folders-queue-all = Queue all

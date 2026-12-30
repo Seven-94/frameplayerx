@@ -522,7 +522,10 @@ impl App {
         } else if (!playing || self.show_browser) && self.ui.details_here().is_some() {
             self.ui.details.open = None;
         } else if (!playing || self.show_browser) && self.ui.sources.form.is_some() {
-            self.ui.sources.form = None;
+            // Up a folder, while choosing one for the form, or out of it.
+            if let Some(a) = self.ui.sources.back_in_form() {
+                self.apply(a);
+            }
         } else if (!playing || self.show_browser) && self.ui.sources.pin_form.is_some() {
             self.ui.sources.pin_form = None;
         } else if (!playing || self.show_browser)

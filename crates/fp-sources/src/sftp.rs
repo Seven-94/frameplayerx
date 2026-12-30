@@ -170,7 +170,7 @@ fn key_files_in(home: &Path) -> Vec<PathBuf> {
 }
 
 /// Whether `path` is a small file starting as a private key does.
-fn is_key_file(path: &Path) -> bool {
+pub fn is_key_file(path: &Path) -> bool {
     use std::io::Read;
     let Ok(file) = std::fs::File::open(path) else {
         return false;

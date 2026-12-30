@@ -2,6 +2,7 @@
 
 use super::folders::Browse;
 use super::page::{self, Card, Go};
+use super::path_picker::{self, PathPicker};
 use super::source_form::{SourceForm, add_form, edit};
 use super::source_pin::{Lock, PinForm, lock_of, lock_source, pin_form};
 use super::theme::{self, Weight};
@@ -110,8 +111,34 @@ impl State {
         self.left.remove(id)
     }
 
+    /// What is being chosen for the form with its folder browser, if it is
+    /// open.
+    pub fn picker(&mut self) -> Option<&mut PathPicker> {
+        self.form.as_mut()?.picker.as_mut()
+    }
+
+    /// One step back in the form: in its folder browser, else out of the
+    /// form. Returns what must list again.
+    pub fn back_in_form(&mut self) -> Option<FolderAction> {
+        let Some(picker) = self.picker() else {
+            self.form = None;
+            return None;
+        };
+        match picker.back() {
+            Back::Done => None,
+            Back::Parent(a) => Some(*a),
+            Back::Leave => {
+                self.form.as_mut()?.picker = None;
+                None
+            }
+        }
+    }
+
     /// The folder listing on screen, if any.
     pub fn folder_mut(&mut self) -> Option<&mut Browse> {
+        if self.picker().is_some() {
+            return self.picker()?.folder.as_mut();
+        }
         self.open.as_mut().and_then(SourceView::folder_mut)
     }
 
@@ -271,14 +298,10 @@ impl SourceView {
 
     /// One step back: the parent folder, the previous page, or out.
     pub fn back(&mut self) -> Back {
-        let parent = |b: &mut Browse| {
-            let depth = b.stack.len().checked_sub(1)?;
-            Some(b.up_to(depth))
-        };
         match &mut self.page {
-            SourcePage::Folders(b) => parent(b).unwrap_or(Back::Leave),
+            SourcePage::Folders(b) => b.up().unwrap_or(Back::Leave),
             SourcePage::Local(l) => match l.folder.as_mut() {
-                Some(b) => parent(b).unwrap_or_else(|| {
+                Some(b) => b.up().unwrap_or_else(|| {
                     l.folder = None;
                     Back::Done
                 }),
@@ -286,7 +309,7 @@ impl SourceView {
             },
             // Up the folders, then to the videos, then out.
             SourcePage::Library(l) if l.folders => match l.folder.as_mut() {
-                Some(b) => parent(b).unwrap_or_else(|| {
+                Some(b) => b.up().unwrap_or_else(|| {
                     l.folders = false;
                     Back::Done
                 }),
@@ -301,7 +324,7 @@ impl SourceView {
             }
             // Up a folder page's folders, then off it.
             SourcePage::Catalog(j) if j.folder().is_some_and(|b| !b.stack.is_empty()) => {
-                j.folder_mut().and_then(parent).unwrap_or(Back::Done)
+                j.folder_mut().and_then(Browse::up).unwrap_or(Back::Done)
             }
             SourcePage::Catalog(j) if j.pages.len() > 1 => {
                 j.close_to(j.pages.len() - 1);
@@ -483,6 +506,10 @@ fn rows(v: &mut View) -> Vec<Row> {
 pub fn sources(ui: &mut egui::Ui, v: &mut View) {
     if v.state.sources.pin_form.is_some() {
         pin_form(ui, v);
+        return;
+    }
+    if v.state.sources.picker().is_some() {
+        path_picker::page(ui, v);
         return;
     }
     if v.state.sources.form.is_some() {

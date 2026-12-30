@@ -338,7 +338,8 @@ kind of video, say Movies in `~/Videos/Movies` and Gaming clips on the card.
 
 - **Add it:** Sources › Add source › **Library**, then pick the folder. Your
   Videos, Downloads and Movies folders and each inserted card are offered.
-  One library can't be inside another.
+  For any other, press **Browse**, open the folder and press **Use this
+  folder**. One library can't be inside another.
 - **Videos** shows every video in the folder, with thumbnails, search, format
   filters and sorting (newest, title, length, rating, shuffle).
 - **Folders** shows the folder as folders.
@@ -421,7 +422,8 @@ dot, aren't listed.
 
 **Key files.** Copy your private key, from OpenSSH (`id_ed25519`, `id_rsa`) or
 PuTTY (`.ppk`), to `~/.ssh` or `~/Downloads` on the headset. It's then listed
-under the field. If the key has a passphrase, a **Key passphrase** row
+under the field. For a key somewhere else, press **Browse** and pick it;
+hidden folders aren't listed there. If the key has a passphrase, a **Key passphrase** row
 appears: enter the key's own passphrase, not your account password.
 
 **If the server's key changed.** FramePlayerX remembers each server's identity
