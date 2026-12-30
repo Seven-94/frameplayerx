@@ -1,7 +1,8 @@
 //! Downloads, a place in Sources and a tile on Home: every network source
 //! with how many of its videos are downloaded, a locked one only as locked,
-//! with Unlock. A source opens on its downloads and how each is going. And
-//! the Download button on a video's page.
+//! with Unlock. A source opens on its downloads and how each is going, a
+//! media server's episodes under their show. And the Download button on a
+//! video's page, and on a season's.
 
 use super::confirm::Confirm;
 use super::delete_file::{CHECK_RETRY, ServerCheck};
@@ -13,24 +14,30 @@ use crate::playback::OpenRequest;
 use crate::wording::{display_title, fmt_size};
 use egui::{Align, Layout, RichText, Sense, Vec2};
 use fp_library::{Download, DownloadCount, DownloadState, MediaId, MediaRecord};
-use fp_sources::SourceConfig;
+use fp_sources::{Browsing, CatalogItem, SourceConfig};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// Starting and stopping downloads.
 #[derive(Clone, Debug)]
 pub enum DownloadAction {
     /// Asks a video's server whether it may be downloaded.
     Check { source_id: String, location: String },
-    /// Downloads a video to where Settings › General › Download to says.
+    /// Downloads videos, in this order, to where Settings › General ›
+    /// Download to says: one, or a season, which `title` names.
     Start {
-        req: Box<OpenRequest>,
+        reqs: Vec<OpenRequest>,
         title: String,
     },
-    /// Stops a download, or deletes a finished one; the video stays.
-    Remove(MediaId),
-    /// Tries a failed download again.
-    Retry(MediaId),
+    /// Stops downloads, or deletes finished ones; the videos stay.
+    Remove(Vec<MediaId>),
+    /// Tries failed downloads again.
+    Retry(Vec<MediaId>),
 }
+
+/// A source's downloads by their videos' locations.
+type ByLocation = Arc<HashMap<String, Download>>;
 
 /// Downloads, wherever they show.
 #[derive(Default)]
@@ -40,17 +47,20 @@ pub struct State {
     pub checks: HashMap<(String, String), ServerCheck>,
     /// Videos whose Download was pressed, until their download is noted.
     pub asked: HashSet<String>,
-    /// Cancelling or removing one.
-    removing: Confirm<MediaId>,
+    /// Cancelling or removing one, or a season's.
+    removing: Confirm<Vec<MediaId>>,
     /// How many each source has, as read at a generation of the downloads
     /// with these sources hidden.
     counts: Option<(u64, fp_library::Hidden, HashMap<String, DownloadCount>)>,
+    /// A source's downloads, as read at a generation of the downloads.
+    of_source: Option<(u64, String, ByLocation)>,
 }
 
 impl State {
-    /// They are counted afresh when next drawn.
+    /// They are counted and read afresh when next drawn.
     pub fn refresh(&mut self) {
         self.counts = None;
+        self.of_source = None;
     }
 }
 
@@ -60,7 +70,7 @@ pub struct DownloadsView {
     /// The source whose downloads show (id and name), else the list.
     pub source: Option<(String, String)>,
     /// The downloads shown, as read at a generation of the downloads.
-    rows: Option<(u64, Vec<Row>)>,
+    rows: Option<(u64, Vec<Group>)>,
 }
 
 impl DownloadsView {
@@ -70,11 +80,22 @@ impl DownloadsView {
     }
 }
 
+/// Downloads listed together.
+struct Group {
+    /// The show they are episodes of.
+    show: Option<String>,
+    rows: Vec<Row>,
+}
+
 struct Row {
+    /// What it is called in its group.
+    title: String,
     record: MediaRecord,
     download: Download,
     /// The picture kept with the download, else the video's.
     picture: Option<String>,
+    /// How tall it was when last drawn, 0 before.
+    height: Cell<f32>,
 }
 
 /// Whether a source's videos can be downloaded: those on a network.
@@ -284,8 +305,9 @@ fn source_row(
     open
 }
 
-fn load(v: &View, source: &str) -> Vec<Row> {
-    v.services
+fn load(v: &View, source: &str) -> Vec<Group> {
+    let rows = v
+        .services
         .library
         .downloads_of(source)
         .unwrap_or_default()
@@ -297,15 +319,61 @@ fn load(v: &View, source: &str) -> Vec<Row> {
                 .then_some(kept)
                 .or_else(|| record.picture());
             Row {
+                title: display_title(&record.title),
                 record,
                 download,
                 picture,
+                height: Cell::default(),
             }
         })
-        .collect()
+        .collect();
+    let shows = v
+        .services
+        .source_config(source)
+        .is_some_and(|c| c.kind().browsing() == Browsing::Catalog);
+    if shows {
+        by_show(rows)
+    } else {
+        vec![Group { show: None, rows }]
+    }
 }
 
-/// One source's downloads, newest first.
+/// Puts episodes under their show in the order they are watched, the show
+/// last downloaded from first; the other videos, as they come, before them.
+fn by_show(rows: Vec<Row>) -> Vec<Group> {
+    type Episode = ((Option<u32>, u32), Row);
+    let mut others = Vec::new();
+    let mut shows: Vec<(String, Vec<Episode>)> = Vec::new();
+    for mut row in rows {
+        let Some((show, number)) = crate::services::downloads::episode(&row.record) else {
+            others.push(row);
+            continue;
+        };
+        // "Show S1:E2 · Title" without the show, which is above it.
+        if let Some(rest) = row.record.title.strip_prefix(&show) {
+            row.title = display_title(rest);
+        }
+        match shows.iter_mut().find(|(name, _)| *name == show) {
+            Some((_, episodes)) => episodes.push((number, row)),
+            None => shows.push((show, vec![(number, row)])),
+        }
+    }
+    let shows = shows.into_iter().map(|(show, mut episodes)| {
+        episodes.sort_by_key(|(number, _)| *number);
+        Group {
+            show: Some(show),
+            rows: episodes.into_iter().map(|(_, row)| row).collect(),
+        }
+    });
+    let others = (!others.is_empty()).then_some(Group {
+        show: None,
+        rows: others,
+    });
+    others.into_iter().chain(shows).collect()
+}
+
+/// One source's downloads, newest first, a media server's episodes under
+/// their show.
 fn source_page(
     ui: &mut egui::Ui,
     v: &mut View,
@@ -318,12 +386,12 @@ fn source_page(
         d.rows = Some((generation, load(v, source)));
     }
     let go = page::trail_header(ui, trail, None, |_| {});
-    let rows = d
+    let groups = d
         .rows
         .as_ref()
-        .map(|(_, r)| r.as_slice())
+        .map(|(_, g)| g.as_slice())
         .unwrap_or_default();
-    if rows.is_empty() {
+    if groups.iter().all(|g| g.rows.is_empty()) {
         page::empty_state(
             ui,
             icons::DOWNLOAD_SIMPLE,
@@ -337,9 +405,27 @@ fn source_page(
         .id_salt(("downloads", source))
         .auto_shrink(false)
         .show_list(ui, |ui| {
-            for row in rows {
-                download_row(ui, v, row);
-                ui.add_space(8.0);
+            for (i, group) in groups.iter().enumerate() {
+                if let Some(show) = &group.show {
+                    if i > 0 {
+                        ui.add_space(18.0);
+                    }
+                    page::section_title(ui, show, None);
+                }
+                for row in &group.rows {
+                    // One out of view only takes its room.
+                    ui.push_id(row.record.id, |ui| {
+                        let room = Vec2::new(ui.available_width(), row.height.get());
+                        let rect = egui::Rect::from_min_size(ui.cursor().min, room);
+                        if room.y > 0.0 && !ui.is_rect_visible(rect) {
+                            ui.allocate_space(room);
+                        } else {
+                            download_row(ui, v, row);
+                            row.height.set(ui.min_rect().height());
+                        }
+                    });
+                    ui.add_space(8.0);
+                }
             }
         });
     go
@@ -423,25 +509,8 @@ fn download_row(ui: &mut egui::Ui, v: &mut View, row: &Row) {
                         10,
                         icons::FILM_STRIP,
                     );
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 4.0;
-                        ui.add_space(8.0);
-                        ui.label(
-                            RichText::new(display_title(&row.record.title))
-                                .font(theme::font(Weight::SemiBold, 19.0))
-                                .color(theme::TEXT),
-                        );
-                        ui.label(
-                            RichText::new(&state)
-                                .font(theme::font(Weight::Regular, 15.0))
-                                .color(if failed { theme::ERROR } else { theme::TEXT_2 }),
-                        );
-                        ui.label(
-                            RichText::new(&place)
-                                .font(theme::font(Weight::Regular, 15.0))
-                                .color(theme::TEXT_3),
-                        );
-                    });
+                    // The buttons first, from the right, so the text knows its
+                    // room.
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
                         let (idle, icon) = if d.state == DownloadState::Done {
@@ -464,7 +533,7 @@ fn download_row(ui: &mut egui::Ui, v: &mut View, row: &Row) {
                             )
                             .clicked()
                         {
-                            v.actions.push(DownloadAction::Retry(d.media_id));
+                            v.actions.push(DownloadAction::Retry(vec![d.media_id]));
                         }
                         if d.state == DownloadState::Done
                             && here
@@ -478,6 +547,26 @@ fn download_row(ui: &mut egui::Ui, v: &mut View, row: &Row) {
                         {
                             v.actions.push(super::library::open_record(&row.record));
                         }
+                        ui.add_space(8.0);
+                        ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(&row.title)
+                                    .font(theme::font(Weight::SemiBold, 19.0))
+                                    .color(theme::TEXT),
+                            );
+                            ui.label(
+                                RichText::new(&state)
+                                    .font(theme::font(Weight::Regular, 15.0))
+                                    .color(if failed { theme::ERROR } else { theme::TEXT_2 }),
+                            );
+                            ui.label(
+                                RichText::new(&place)
+                                    .font(theme::font(Weight::Regular, 15.0))
+                                    .color(theme::TEXT_3),
+                            );
+                        });
                     });
                 });
             });
@@ -577,10 +666,10 @@ pub(super) fn button(ui: &mut egui::Ui, mut p: Parts, req: &OpenRequest, title: 
         {
             p.state.downloads.asked.insert(req.location.clone());
             p.actions.push(DownloadAction::Start {
-                req: Box::new(OpenRequest {
+                reqs: vec![OpenRequest {
                     source_id: Some(source),
                     ..req.clone()
-                }),
+                }],
                 title: title.to_string(),
             });
         }
@@ -600,7 +689,7 @@ pub(super) fn button(ui: &mut egui::Ui, mut p: Parts, req: &OpenRequest, title: 
             ))
             .clicked()
             {
-                p.actions.push(DownloadAction::Retry(d.media_id));
+                p.actions.push(DownloadAction::Retry(vec![d.media_id]));
             }
         }
         DownloadState::Waiting => {
@@ -625,15 +714,275 @@ fn remove_button(ui: &mut egui::Ui, p: &mut Parts, d: &Download, idle: &str, ico
         tr!("download-cancel-confirm")
     };
     let draw = |ui: &mut egui::Ui, label: &str, kind| widgets::button(ui, Some(icon), label, kind);
+    let ids = vec![d.media_id];
     let removing = &mut p.state.downloads.removing;
-    if removing.button(ui, d.media_id, idle, confirm, draw) {
-        p.actions.push(DownloadAction::Remove(d.media_id));
+    if removing.button(ui, ids.clone(), idle, confirm, draw) {
+        p.actions.push(DownloadAction::Remove(ids));
+    }
+}
+
+/// Source `source_id`'s downloads by location, read once for each change.
+fn of_source(p: &mut Parts, source_id: &str) -> ByLocation {
+    let generation = p.services.downloads.generation();
+    if let Some((g, s, downloads)) = &p.state.downloads.of_source
+        && *g == generation
+        && s == source_id
+    {
+        return downloads.clone();
+    }
+    let downloads: ByLocation = Arc::new(
+        p.services
+            .library
+            .downloads_of(source_id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(record, download)| (record.location, download))
+            .collect(),
+    );
+    p.state.downloads.of_source = Some((generation, source_id.to_string(), downloads.clone()));
+    downloads
+}
+
+/// How a season's downloads stand.
+#[derive(Debug, PartialEq)]
+enum Season {
+    /// Some episodes aren't downloaded.
+    Missing,
+    /// All are, but for these; the first is number `at` of them all.
+    UnderWay {
+        left: Vec<MediaId>,
+        at: usize,
+    },
+    /// These stopped, and none is under way.
+    Failed(Vec<MediaId>),
+    Done(Vec<MediaId>),
+}
+
+impl Season {
+    fn of(missing: bool, downloads: &[&Download]) -> Season {
+        let ids = |state: Option<DownloadState>| -> Vec<MediaId> {
+            downloads
+                .iter()
+                .filter(|d| state.is_none_or(|s| d.state == s))
+                .map(|d| d.media_id)
+                .collect()
+        };
+        let waiting = ids(Some(DownloadState::Waiting));
+        let failed = ids(Some(DownloadState::Failed));
+        if missing {
+            Season::Missing
+        } else if !waiting.is_empty() {
+            Season::UnderWay {
+                at: downloads.len() - waiting.len() + 1,
+                left: waiting.into_iter().chain(failed).collect(),
+            }
+        } else if !failed.is_empty() {
+            Season::Failed(failed)
+        } else {
+            Season::Done(ids(None))
+        }
+    }
+}
+
+/// A season's Download button, for `episodes` of `title`: it downloads
+/// those that aren't yet, then says how they are going, with Cancel
+/// download or Remove downloads, which ask again, or Retry.
+pub(super) fn season_button(
+    ui: &mut egui::Ui,
+    mut p: Parts,
+    source_id: &str,
+    episodes: &[CatalogItem],
+    title: &str,
+) {
+    let downloaded = of_source(&mut p, source_id);
+    let source = p.services.opener.source(source_id);
+    let mut downloads = Vec::new();
+    let mut missing = Vec::new();
+    for e in episodes.iter().filter(|e| e.kind.playable()) {
+        let download = downloaded.get(&e.location).or_else(|| {
+            let stable = source.as_ref()?.canonical_location(&e.location)?;
+            downloaded.get(&stable)
+        });
+        match download {
+            Some(d) => downloads.push(d),
+            None => missing.push(e),
+        }
+    }
+    // An episode the server knows of but has no file for, or refuses.
+    let opener = &p.services.opener;
+    missing.retain(|e| opener.download_allowed_in(source_id, &e.location) != Some(false));
+    if missing.is_empty() && downloads.is_empty() {
+        return;
+    }
+    let button = |ui: &mut egui::Ui, icon: &str, label: &str, kind| {
+        widgets::button_sized(ui, Some(icon), label, kind, 44.0)
+    };
+    match Season::of(!missing.is_empty(), &downloads) {
+        Season::Missing => {
+            let asked = &p.state.downloads.asked;
+            if missing.iter().any(|e| asked.contains(&e.location)) {
+                ui.add_enabled_ui(false, |ui| {
+                    button(
+                        ui,
+                        icons::DOWNLOAD_SIMPLE,
+                        tr!("download-starting"),
+                        Kind::Secondary,
+                    )
+                });
+            } else if allowed(&mut p, source_id, &missing[0].location)
+                && button(
+                    ui,
+                    icons::DOWNLOAD_SIMPLE,
+                    tr!("download-season"),
+                    Kind::Secondary,
+                )
+                .clicked()
+            {
+                let asked = missing.iter().map(|e| e.location.clone());
+                p.state.downloads.asked.extend(asked);
+                p.actions.push(DownloadAction::Start {
+                    reqs: missing
+                        .iter()
+                        .map(|e| OpenRequest::of_item(source_id, e, false))
+                        .collect(),
+                    title: title.to_string(),
+                });
+            }
+        }
+        Season::UnderWay { left, at } => {
+            let service = &p.services.downloads;
+            let its_turn = match service.progress() {
+                Some(now) => left.contains(&now.media_id),
+                None => !service.streaming() && service.retrying(left[0]).is_none(),
+            };
+            let label = if its_turn {
+                tr!(
+                    "download-season-progress",
+                    episode = at,
+                    count = downloads.len()
+                )
+            } else {
+                tr!("download-waiting").to_string()
+            };
+            let confirm = tr!("download-cancel-confirm");
+            let draw = |ui: &mut egui::Ui, label: &str, kind| {
+                button(ui, icons::DOWNLOAD_SIMPLE, label, kind)
+            };
+            let removing = &mut p.state.downloads.removing;
+            if removing.button(ui, left.clone(), &label, confirm, draw) {
+                p.actions.push(DownloadAction::Remove(left));
+            }
+        }
+        Season::Failed(ids) => {
+            let error = downloads.iter().find_map(|d| d.error.as_deref());
+            let label = tr!("download-retry-video");
+            if button(ui, icons::ARROW_CLOCKWISE, label, Kind::Secondary)
+                .tip(&tr!("download-failed", error = error.unwrap_or_default()))
+                .clicked()
+            {
+                p.actions.push(DownloadAction::Retry(ids));
+            }
+        }
+        Season::Done(ids) => {
+            let idle = tr!("download-season-remove");
+            let confirm = tr!("download-season-remove-confirm");
+            let draw = |ui: &mut egui::Ui, label: &str, kind| button(ui, icons::TRASH, label, kind);
+            let removing = &mut p.state.downloads.removing;
+            if removing.button(ui, ids.clone(), idle, confirm, draw) {
+                p.actions.push(DownloadAction::Remove(ids));
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server's videos, downloaded in this order, newest first.
+    fn rows(titles: &[&str]) -> Vec<Row> {
+        let library = fp_library::Library::open_in_memory().unwrap();
+        titles
+            .iter()
+            .enumerate()
+            .map(|(i, title)| {
+                let video = fp_library::MediaUpsert {
+                    title: (*title).into(),
+                    ..fp_library::MediaUpsert::new(format!("mb:jf#item={i}"), "jf")
+                };
+                let id = library.upsert(&video).unwrap().id;
+                let record = library.get(id).unwrap().unwrap();
+                let folder = format!("/dl/{i}");
+                Row {
+                    title: display_title(&record.title),
+                    download: library.add_download(id, &folder, "", None).unwrap(),
+                    record,
+                    picture: None,
+                    height: Cell::default(),
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn episodes_go_under_their_show_in_the_order_they_are_watched() {
+        let groups = by_show(rows(&[
+            "Show S2:E1 · Back",
+            "A Film",
+            "Mr. Other S1:E2 · Second",
+            "Show S1:E10 · Ten",
+            "Show S1:E2 · Two",
+            "Mr. Other S1:E1 · First",
+            "Another Film",
+        ]));
+        let listed: Vec<(Option<&str>, Vec<&str>)> = groups
+            .iter()
+            .map(|g| {
+                let titles = g.rows.iter().map(|r| r.title.as_str()).collect();
+                (g.show.as_deref(), titles)
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (None, vec!["A Film", "Another Film"]),
+                (
+                    Some("Show"),
+                    vec!["S1:E2 · Two", "S1:E10 · Ten", "S2:E1 · Back"]
+                ),
+                (Some("Mr. Other"), vec!["S1:E1 · First", "S1:E2 · Second"]),
+            ]
+        );
+        assert!(by_show(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn a_seasons_button_offers_what_is_left_to_do() {
+        use DownloadState::{Done, Failed, Waiting};
+        let season = |missing: bool, states: &[DownloadState]| {
+            let titles = vec!["Show S1:E1 · One"; states.len()];
+            let mut downloads: Vec<Download> =
+                rows(&titles).into_iter().map(|r| r.download).collect();
+            for (i, (d, state)) in downloads.iter_mut().zip(states).enumerate() {
+                d.media_id = MediaId(i as i64);
+                d.state = *state;
+            }
+            Season::of(missing, &downloads.iter().collect::<Vec<_>>())
+        };
+        let ids = |ids: &[i64]| ids.iter().map(|i| MediaId(*i)).collect::<Vec<_>>();
+        assert_eq!(season(true, &[]), Season::Missing);
+        assert_eq!(season(true, &[Done, Waiting]), Season::Missing);
+        assert_eq!(
+            season(false, &[Done, Failed, Waiting, Waiting]),
+            Season::UnderWay {
+                left: ids(&[2, 3, 1]),
+                at: 3
+            },
+            "cancelling leaves the one that is done"
+        );
+        assert_eq!(season(false, &[Done, Failed]), Season::Failed(ids(&[1])));
+        assert_eq!(season(false, &[Done, Done]), Season::Done(ids(&[0, 1])));
+    }
 
     #[test]
     fn a_summary_counts_videos_size_and_those_under_way() {

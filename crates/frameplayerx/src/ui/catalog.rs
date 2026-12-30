@@ -856,6 +856,29 @@ pub fn page(
                 play_all = play_all_of(&p.body);
             }
         }
+        if let Body::Series {
+            series,
+            seasons,
+            season,
+            episodes,
+            ..
+        } = &p.body
+        {
+            let name = seasons.iter().find(|s| Some(&s.id) == season.as_ref());
+            let title = match name {
+                Some(s) => format!("{} · {}", series.name, s.name),
+                None => series.name.clone(),
+            };
+            let parts = super::downloads::Parts {
+                state: v.state,
+                services: v.services,
+                actions: v.actions,
+            };
+            // Another season's name shows before its episodes do.
+            ui.add_enabled_ui(!p.loading, |ui| {
+                super::downloads::season_button(ui, parts, source, episodes, &title);
+            });
+        }
         if let Body::Home { search, typed, .. } | Body::Search { search, typed, .. } = &mut p.body
             && page::search_field(ui, search, tr!("jf-search-server"), 220.0)
         {
