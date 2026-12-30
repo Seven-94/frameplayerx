@@ -1153,6 +1153,7 @@ toast-preset = プリセット: { $name }
 toast-no-presets = プリセットはまだありません。調整パネルの上部で保存してください
 toast-nothing-to-play = 再生できるものがありません
 toast-bookmark-added = ブックマークを追加しました
+toast-bookmark-not-kept = ブックマークはこの映像を閉じるまでです。追加したソースの映像ではありません
 toast-bookmark-exists = ここにはすでにブックマークがあります
 toast-rating = 評価：{ $stars }/5
 toast-rating-none = 評価を削除しました

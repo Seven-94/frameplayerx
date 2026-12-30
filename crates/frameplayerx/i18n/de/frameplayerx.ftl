@@ -1198,6 +1198,7 @@ toast-preset = Voreinstellung: { $name }
 toast-no-presets = Noch keine Voreinstellungen: Speichern Sie eine oben im Anpassen-Panel
 toast-nothing-to-play = Hier gibt es nichts abzuspielen
 toast-bookmark-added = Lesezeichen hinzugefügt
+toast-bookmark-not-kept = Lesezeichen gilt, bis Sie dieses Video schließen: Es ist aus keiner Ihrer Quellen
 toast-bookmark-exists = Hier gibt es schon ein Lesezeichen
 toast-rating = Bewertung: { $stars }/5
 toast-rating-none = Bewertung entfernt

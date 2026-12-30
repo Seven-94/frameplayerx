@@ -1219,6 +1219,7 @@ toast-preset = Preset: { $name }
 toast-no-presets = Brak presetów: zapisz jakiś u góry panelu dostosowania
 toast-nothing-to-play = Nie ma tu nic do odtworzenia
 toast-bookmark-added = Dodano zakładkę
+toast-bookmark-not-kept = Zakładka działa do zamknięcia tego filmu: nie pochodzi on z twoich źródeł
 toast-bookmark-exists = W tym miejscu jest już zakładka
 toast-rating = Ocena: { $stars }/5
 toast-rating-none = Usunięto ocenę

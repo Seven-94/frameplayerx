@@ -1704,6 +1704,7 @@ toast-preset = Preset: { $name }
 toast-no-presets = No presets yet: save one at the top of the adjust panel
 toast-nothing-to-play = Nothing here to play
 toast-bookmark-added = Bookmark added
+toast-bookmark-not-kept = Bookmarked until you close this video: it isn't from one of your sources
 toast-bookmark-exists = Already bookmarked here
 # $stars is 1 to 5.
 toast-rating = Rating: { $stars }/5
