@@ -2,15 +2,22 @@
 // they go with <!-- header --> and <!-- footer -->.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { translateHtml } from "./languages.mjs";
 
-export async function readLayout(root) {
-  const part = async (name) =>
-    (await readFile(join(root, "site", "parts", `${name}.html`), "utf8")).replaceAll("\r\n", "\n");
+// The layout in a language, whose offers to read the page in it and note on
+// its translation are left out where they don't apply.
+export async function readLayout(root, language) {
+  const part = async (name) => {
+    const file = `site/parts/${name}.html`;
+    const html = (await readFile(join(root, file), "utf8")).replaceAll("\r\n", "\n");
+    return language.code === "en" ? html : translateHtml(html, language.t, file);
+  };
   const shared = await part("header");
+  const footer = await part("footer");
   return {
     // The header, with the menu's link to `path` marked as the current page.
     header: (path) => shared.replace(`<a href="/${path}">`, `<a href="/${path}" aria-current="page">`),
-    footer: await part("footer"),
+    footer: language.code === "en" ? footer.replace(/ *<p class="translated">.*<\/p>\n/, "") : footer,
   };
 }
 

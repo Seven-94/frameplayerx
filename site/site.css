@@ -219,6 +219,49 @@ code {
   background: rgb(234 74 170 / 0.12);
 }
 
+.language-menu {
+  position: relative;
+  margin-inline-start: calc(0.5rem - clamp(1rem, 2.5vw, 2rem));
+}
+
+.language-menu summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.language-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.language-menu ul {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  min-width: 10rem;
+  padding: 0.4rem;
+  border: 1px solid var(--line-hi);
+  border-radius: 0.75rem;
+  background: var(--panel);
+  box-shadow: 0 1rem 2.5rem rgb(0 0 0 / 0.5);
+  list-style: none;
+}
+
+.language-menu li a {
+  display: block;
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.45rem;
+}
+
+.language-menu li a:hover {
+  background: var(--panel-hi);
+}
+
+.language-menu [aria-current="true"] {
+  background: var(--panel-hi);
+  color: var(--text);
+}
+
 /* Buttons */
 
 .btn {
@@ -1382,7 +1425,7 @@ h3 {
 
 .footer-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(22rem, 1fr) auto;
   gap: 1.25rem 3rem;
 }
 
@@ -1405,7 +1448,65 @@ h3 {
   text-decoration: underline;
 }
 
+.translated {
+  margin-top: 0.75rem;
+}
+
+/* On a translated page, a link to the developer guide, which is in English. */
+html:not(:lang(en)) :is(main, .footer-links) a[hreflang="en"]:not([lang])::after {
+  content: " (EN)";
+}
+
+/* The page in the reader's own language, above the header. */
+.offer {
+  margin: 0;
+  padding: 0.55rem var(--gutter);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 0.9375rem;
+  text-align: center;
+}
+
 /* Narrower screens */
+
+/* The header's buttons lose their names, sooner where the menu is longer. The
+   language keeps its code, except on the narrowest phones. */
+@media (max-width: 82rem) {
+  .site-nav:where(:lang(de), :lang(fr), :lang(pl)) .nav-button {
+    padding: 0.45rem;
+    line-height: 1rem;
+  }
+
+  .site-nav:is(:lang(de), :lang(fr), :lang(pl)) > a .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* These menus are too long for the row they get: the logo leads home as well. */
+@media (max-width: 65rem) {
+  .site-nav:is(:lang(de), :lang(fr), :lang(pl)) > a:first-child {
+    display: none;
+  }
+}
+
+@media (max-width: 73rem) {
+  .site-nav .nav-button {
+    padding: 0.45rem;
+    line-height: 1rem;
+  }
+
+  .site-nav > a .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 
 /* Beside the text, the footer's links would wrap. */
 @media (max-width: 75rem) {
@@ -1417,19 +1518,6 @@ h3 {
 @media (max-width: 60rem) {
   .ruled {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .site-nav .nav-button {
-    padding: 0.45rem;
-  }
-
-  .nav-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   .support-card {
@@ -1484,10 +1572,10 @@ h3 {
   }
 }
 
-@media (max-width: 48rem) {
+@media (max-width: 55rem) {
   /* The links don't fit beside the name: they get their own row, and the buttons stay by the name. */
   .site-header {
-    position: static;
+    position: relative;
   }
 
   .header-row {
@@ -1521,8 +1609,33 @@ h3 {
     padding: 0.4rem;
   }
 
-  .site-nav .nav-button + .nav-button {
+  .site-nav .nav-button + .nav-button, .language-menu {
     margin-inline-start: 0;
+  }
+}
+
+@media (max-width: 30rem) {
+  .header-row {
+    column-gap: 0.25rem;
+  }
+
+  .brand {
+    gap: 0.45rem;
+    font-size: clamp(0.875rem, 4.4vw, 1.125rem);
+  }
+
+  .site-nav:is(:lang(de), :lang(fr), :lang(pl)) {
+    font-size: clamp(0.8125rem, 3.8vw, 0.9375rem);
+  }
+}
+
+@media (max-width: 24.25rem) {
+  .language-menu .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 
