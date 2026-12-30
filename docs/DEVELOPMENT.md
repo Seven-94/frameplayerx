@@ -1130,6 +1130,9 @@ FriBidi are others' and stay unsigned.
   has to be made in both places.
 - **On GitHub**, the [SignPath app](https://github.com/apps/signpath) has to be
   installed for this repository, or SignPath refuses the request.
+- **SignPath asks for a code signing policy** on the website
+  (`site/code-signing.html`, linked in the footer), in the README and on each
+  release's page. Keep the people named in the first two up to date.
 - **SignPath signs only files with our name and the release's version** in their
   properties. All three programs and the setup program have them.
 - **`fpdepth.dll` is signed once** for each change to it. The first stable or beta
