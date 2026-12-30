@@ -9,6 +9,7 @@ pub const APERTURE: &str = "\u{E00A}";
 pub const ARMCHAIR: &str = "\u{E012}";
 pub const ARROW_CLOCKWISE: &str = "\u{E036}";
 pub const ARROW_COUNTER_CLOCKWISE: &str = "\u{E038}";
+pub const ARROW_FAT_LINE_UP: &str = "\u{E522}";
 pub const ARROW_FAT_UP: &str = "\u{E52E}";
 pub const ARROW_LEFT: &str = "\u{E058}";
 pub const ARROW_RIGHT: &str = "\u{E06C}";

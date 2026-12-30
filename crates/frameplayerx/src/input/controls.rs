@@ -25,7 +25,8 @@
 //! and trigger tilt it as it goes (or swing any picture round you), the
 //! thumbstick of a hand holding something pushes it away or pulls it in,
 //! both grips recenter, and a thumbstick pointed at a list pages it left /
-//! right (at a slider, steps it).
+//! right (at a slider, steps it). While the on-screen keyboard shows, two
+//! more are ([`crate::input::typing_buttons`]).
 
 use crate::input::bindings::{Axis, AxisAction, Bindings, Button, ButtonAction};
 use fp_xr::Hand;

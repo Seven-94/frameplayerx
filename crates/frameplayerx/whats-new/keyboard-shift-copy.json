@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "The on-screen keyboard types faster: press Shift twice for caps lock, or hold the left trigger, pointed away from the panels, for capitals. X deletes, and a new Copy key copies what you typed.",
+  "de": "Mit der Bildschirmtastatur tippen Sie schneller: Drücken Sie die Umschalttaste zweimal für die Feststelltaste, oder halten Sie für Großbuchstaben den linken Trigger, ohne auf ein Panel zu zeigen. X löscht, und eine neue Taste „Kopieren“ kopiert, was Sie getippt haben.",
+  "es": "Con el teclado en pantalla se escribe más rápido: pulsa Mayús dos veces para bloquear las mayúsculas, o mantén apretado el gatillo izquierdo, sin apuntar a ningún panel, para escribir en mayúsculas. X borra, y la nueva tecla Copiar copia lo que has escrito.",
+  "fr": "Le clavier à l’écran est plus rapide : appuyez deux fois sur Maj pour verrouiller les majuscules, ou maintenez la gâchette gauche, sans pointer vers un panneau, pour écrire en majuscules. X efface, et une nouvelle touche Copier copie ce que vous avez saisi.",
+  "pl": "Na klawiaturze ekranowej pisze się szybciej: naciśnij Shift dwa razy, aby włączyć Caps Lock, albo przytrzymaj lewy spust, nie wskazując panelu, aby pisać wielkimi literami. X usuwa, a nowy klawisz Kopiuj kopiuje wpisany tekst.",
+  "ja": "画面のキーボードで速く入力できるようになりました。Shiftを2回押すと大文字に固定され、パネルを指さずに左トリガーを引いている間も大文字になります。Xで削除でき、新しい「コピー」キーで入力した文字をコピーできます。",
+  "zh-CN": "屏幕键盘输入更快了：按两次 Shift 可锁定大写，或者在不指向面板时按住左扳机输入大写字母。X 键可删除，新增的“复制”键可复制输入的文字。",
+  "zh-TW": "螢幕鍵盤輸入更快了：按兩次 Shift 可鎖定大寫，或在未指向面板時按住左扳機輸入大寫字母。X 鍵可刪除，新增的「複製」鍵可複製輸入的文字。"
+}

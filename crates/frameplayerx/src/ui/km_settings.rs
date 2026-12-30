@@ -106,8 +106,8 @@ pub fn input_devices(ui: &mut egui::Ui, v: &mut View) {
 
     heading(ui, tr!("settings-controls-fixed"));
     widgets::rows(ui, |r| {
-        if hands.is_some() {
-            super::settings::fixed_controls(r);
+        if let Some(controllers) = hands {
+            super::settings::fixed_controls(r, controllers);
         }
         for (k, d) in [
             (tr!("settings-km-left-click"), tr!("settings-trigger-desc")),
