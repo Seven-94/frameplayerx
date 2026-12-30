@@ -3,6 +3,7 @@
 use super::confirm::Confirm;
 use super::fields::{name_field, text_field};
 use super::keyboard::latin_field;
+use super::path_picker::{PathPicker, Pick};
 use super::source_pin::pin_rows;
 use super::sources::{kind_icon, kind_label};
 use super::theme::{self, Weight};
@@ -47,6 +48,17 @@ pub struct SourceForm {
     pub quick_connect: QuickConnect,
     pub plex: plex::Connect,
     pub removing: Confirm,
+    /// Choosing the folder or key file, in place of the form.
+    pub picker: Option<PathPicker>,
+}
+
+impl SourceForm {
+    pub(super) fn title(&self) -> String {
+        match &self.editing {
+            Some(c) => tr!("source-edit-title", name = c.name()),
+            None => tr!("sources-add-a-source").to_string(),
+        }
+    }
 }
 
 /// Signing in to a Jellyfin/Emby server with Quick Connect.
@@ -95,6 +107,7 @@ impl Default for SourceForm {
             quick_connect: QuickConnect::Idle,
             plex: plex::Connect::default(),
             removing: Confirm::default(),
+            picker: None,
         }
     }
 }
@@ -255,12 +268,8 @@ fn form_header(
         {
             cancel = true;
         }
-        let title = match editing {
-            Some(c) => tr!("source-edit-title", name = c.name()),
-            None => tr!("sources-add-a-source").to_string(),
-        };
         ui.label(
-            RichText::new(title)
+            RichText::new(f.title())
                 .font(theme::font(Weight::Bold, 30.0))
                 .color(theme::TEXT),
         );
@@ -379,25 +388,8 @@ fn library_form(
             Some(tr!("source-name-desc-folder")),
             |ui| name_field(ui, &mut f.name, name_hint(f.kind)),
         );
-        r.row(tr!("sources-folder"), None, |ui| {
-            text_field(ui, &mut f.address, address_hint(f.kind), false);
-        });
-        let suggestions = crate::services::libraries::suggestions(configs);
-        if !suggestions.is_empty() {
-            r.content(|ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-                    for s in suggestions {
-                        let text = s.display().to_string();
-                        if widgets::chip_icon(ui, Some(icons::FOLDER_SIMPLE), &text, false)
-                            .clicked()
-                        {
-                            f.address = text;
-                        }
-                    }
-                });
-            });
-        }
+        let offered = crate::services::libraries::suggestions(configs);
+        folder_rows(r, f, &offered, actions);
         play_all_limit_row(r, f);
     });
     ui.add_space(12.0);
@@ -603,17 +595,13 @@ fn server_form(
             Some(tr!("source-name-desc-server")),
             |ui| name_field(ui, &mut f.name, name_hint(f.kind)),
         );
-        r.row(
-            if local {
-                tr!("sources-folder")
-            } else {
-                tr!("source-address")
-            },
-            None,
-            |ui| {
+        if local {
+            folder_rows(r, f, &[], actions);
+        } else {
+            r.row(tr!("source-address"), None, |ui| {
                 text_field(ui, &mut f.address, address_hint(f.kind), false);
-            },
-        );
+            });
+        }
         if is_mb {
             r.row(
                 tr!("source-sign-in-with"),
@@ -658,7 +646,7 @@ fn server_form(
                 });
             }
             if sftp {
-                key_rows(r, f);
+                key_rows(r, f, actions);
             }
             if !smb && !sftp {
                 r.switch(
@@ -940,9 +928,66 @@ fn keep_hidden(mut new: SourceConfig, old: &SourceConfig) -> SourceConfig {
     new
 }
 
+/// A library's folder, to browse for, with `offered` to pick from.
+fn folder_rows(
+    r: &mut widgets::Rows,
+    f: &mut SourceForm,
+    offered: &[std::path::PathBuf],
+    actions: &mut Actions,
+) {
+    r.row(tr!("sources-folder"), None, |ui| {
+        text_field(ui, &mut f.address, address_hint(f.kind), false);
+    });
+    let browse = browse_row(r, |ui| {
+        for folder in offered {
+            let text = folder.display().to_string();
+            if widgets::chip_icon(ui, Some(icons::FOLDER_SIMPLE), &text, false).clicked() {
+                f.address = text;
+            }
+        }
+    });
+    if browse {
+        choose(f, Pick::Folder, actions);
+    }
+}
+
+/// Under a field for the path of a folder or file on the headset: a button
+/// to browse for it, then the ones `offered` puts there. Whether to browse.
+fn browse_row(r: &mut widgets::Rows, offered: impl FnOnce(&mut egui::Ui)) -> bool {
+    r.content(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+            let browse = widgets::button_sized(
+                ui,
+                Some(icons::FOLDER_OPEN),
+                tr!("sources-browse"),
+                Kind::Secondary,
+                40.0,
+            )
+            .clicked();
+            offered(ui);
+            browse
+        })
+        .inner
+    })
+}
+
+/// Opens the folder browser over the form, for one of its fields.
+fn choose(f: &mut SourceForm, what: Pick, actions: &mut Actions) {
+    let path = match what {
+        Pick::Folder => &f.address,
+        Pick::KeyFile => &f.key_file,
+    };
+    let (picker, list) = PathPicker::open(what, path);
+    f.picker = Some(picker);
+    if let Some(list) = list {
+        actions.push(list);
+    }
+}
+
 /// An SFTP source's private key file, with the key files found on the
 /// headset to pick from, and its passphrase.
-fn key_rows(r: &mut widgets::Rows, f: &mut SourceForm) {
+fn key_rows(r: &mut widgets::Rows, f: &mut SourceForm, actions: &mut Actions) {
     let found = f.key_files.get_or_insert_with(|| {
         fp_sources::sftp::key_files()
             .into_iter()
@@ -964,25 +1009,23 @@ fn key_rows(r: &mut widgets::Rows, f: &mut SourceForm) {
             text_field(ui, key_file, hint, false);
         },
     );
-    if !found.is_empty() {
-        r.content(|ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-                let home = fp_core::dirs::home()
-                    .map(|h| h.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                for path in found.iter() {
-                    let picked = *key_file == *path;
-                    let label = match path.strip_prefix(&home) {
-                        Some(rest) if !home.is_empty() => format!("~{rest}"),
-                        _ => path.clone(),
-                    };
-                    if widgets::chip_icon(ui, Some(icons::KEY), &label, picked).clicked() {
-                        *key_file = if picked { String::new() } else { path.clone() };
-                    }
-                }
-            });
-        });
+    let browse = browse_row(r, |ui| {
+        let home = fp_core::dirs::home()
+            .map(|h| h.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        for path in found.iter() {
+            let picked = *key_file == *path;
+            let label = match path.strip_prefix(&home) {
+                Some(rest) if !home.is_empty() => format!("~{rest}"),
+                _ => path.clone(),
+            };
+            if widgets::chip_icon(ui, Some(icons::KEY), &label, picked).clicked() {
+                *key_file = if picked { String::new() } else { path.clone() };
+            }
+        }
+    });
+    if browse {
+        choose(f, Pick::KeyFile, actions);
     }
     let path = f.key_file.trim();
     if f.key_locked

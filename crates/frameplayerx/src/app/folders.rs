@@ -68,8 +68,13 @@ impl App {
         b.error = None;
         b.new_key = None;
         let lib = self.services.library.clone();
+        let picking = self.ui.sources.picker().map(|p| p.what);
         self.jobs.spawn("list", move || {
             let result = src.list(location.as_deref()).map(|mut e| {
+                if let Some(what) = picking {
+                    what.sift(&mut e);
+                    return e;
+                }
                 // Rows saved without the identities this listing taught the
                 // source get them before they are looked up.
                 if src.learns_locations()
@@ -130,6 +135,11 @@ impl App {
         result: Result<Vec<fp_core::source::Entry>, String>,
         new_key: Option<ui::ServerKey>,
     ) {
+        // Choosing a folder has no other order to pick.
+        let sort = match self.ui.sources.picker() {
+            Some(_) => fp_sources::EntrySort::Name,
+            None => self.settings.browse_sort,
+        };
         let Some(b) = self
             .ui
             .sources
@@ -142,7 +152,7 @@ impl App {
         b.new_key = new_key;
         match result {
             Ok(mut e) => {
-                fp_sources::sort_entries_by(&mut e, self.settings.browse_sort);
+                fp_sources::sort_entries_by(&mut e, sort);
                 b.entries = e;
                 b.error = None;
             }

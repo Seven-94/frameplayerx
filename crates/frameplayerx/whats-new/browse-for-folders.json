@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Pick a folder instead of typing where it is: press Browse when you add a library. It also finds the key file of an SFTP source.",
+  "de": "Wählen Sie einen Ordner aus, statt seinen Pfad einzutippen: Drücken Sie beim Hinzufügen einer Bibliothek auf „Durchsuchen“. So finden Sie auch die Schlüsseldatei einer SFTP-Quelle.",
+  "es": "Elige una carpeta en lugar de escribir dónde está: pulsa Explorar al añadir una biblioteca. También sirve para el archivo de clave de una fuente SFTP.",
+  "fr": "Choisissez un dossier au lieu de taper son emplacement : appuyez sur Parcourir en ajoutant une bibliothèque. Cela marche aussi pour le fichier de clé d’une source SFTP.",
+  "pl": "Wybierz folder zamiast wpisywać, gdzie jest: naciśnij Przeglądaj podczas dodawania biblioteki. Tak samo wskażesz plik klucza źródła SFTP.",
+  "ja": "フォルダーの場所を入力しなくても、選べるようになりました。ライブラリを追加するときに「閲覧」を押します。SFTP ソースの鍵ファイルも同じように選べます。",
+  "zh-CN": "不必再输入文件夹的位置，直接选择即可：添加媒体库时按“浏览”。SFTP 来源的密钥文件也可以这样选择。",
+  "zh-TW": "不必再輸入資料夾的位置，直接選擇即可：新增媒體庫時按「瀏覽」。SFTP 來源的金鑰檔案也可以這樣選擇。"
+}

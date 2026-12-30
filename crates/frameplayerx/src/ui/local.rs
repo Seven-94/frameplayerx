@@ -37,7 +37,10 @@ pub fn page(
         return super::folders::page(ui, v, trail, b);
     }
     let go = page::trail_header(ui, trail, Some(tr!("sources-local-desc")), |_| {});
-    roots(ui, v, l);
+    if let Some((folder, list)) = place_list(ui, &places()) {
+        l.folder = Some(folder);
+        v.actions.push(list);
+    }
     go
 }
 
@@ -192,8 +195,39 @@ pub fn library_page(
     back
 }
 
+/// A place to browse the headset from.
+pub(super) struct Place {
+    pub icon: &'static str,
+    pub name: String,
+    /// The line under its name.
+    pub desc: String,
+    /// The source that lists it, and the location to list there, when that
+    /// isn't the source's top.
+    pub source: String,
+    pub location: Option<String>,
+    /// Its folder.
+    pub root: std::path::PathBuf,
+}
+
+impl Place {
+    /// Its folder, and what lists it.
+    pub fn open(&self) -> (Browse, FolderAction) {
+        let folder = Browse {
+            source: self.source.clone(),
+            location: self.location.clone(),
+            loading: true,
+            ..Default::default()
+        };
+        let list = FolderAction::Browse {
+            source: self.source.clone(),
+            location: self.location.clone(),
+        };
+        (folder, list)
+    }
+}
+
 /// The places to browse: the home folder and the removable drives.
-fn roots(ui: &mut egui::Ui, v: &mut View, l: &mut LocalView) {
+pub(super) fn places() -> Vec<Place> {
     let mounts = crate::platform::drives::removable_mounts();
     let drives = if mounts.is_empty() {
         tr!("local-no-drives").to_string()
@@ -204,13 +238,39 @@ fn roots(ui: &mut egui::Ui, v: &mut View, l: &mut LocalView) {
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let builtin = crate::services::builtin_sources();
+    crate::services::builtin_sources()
+        .into_iter()
+        .filter_map(|c| {
+            let desc = c.address();
+            let fp_sources::SourceConfig::Local(c) = c else {
+                return None;
+            };
+            let removable = c.id == crate::services::REMOVABLE_SOURCE;
+            Some(Place {
+                icon: if removable {
+                    icons::USB
+                } else {
+                    icons::HARD_DRIVE
+                },
+                name: c.name,
+                desc: if removable { drives.clone() } else { desc },
+                source: c.id,
+                location: None,
+                root: c.root,
+            })
+        })
+        .collect()
+}
+
+/// `places` listed; the folder of the one opened, and what lists it.
+pub(super) fn place_list(ui: &mut egui::Ui, places: &[Place]) -> Option<(Browse, FolderAction)> {
+    let mut opened = None;
     egui::ScrollArea::vertical()
         .id_salt("on-this-device")
         .auto_shrink(false)
         .show_list(ui, |ui| {
             widgets::card(ui, |ui| {
-                for (i, c) in builtin.iter().enumerate() {
+                for (i, place) in places.iter().enumerate() {
                     if i > 0 {
                         let x = ui.max_rect().x_range();
                         ui.painter().hline(
@@ -219,12 +279,6 @@ fn roots(ui: &mut egui::Ui, v: &mut View, l: &mut LocalView) {
                             egui::Stroke::new(1.0_f32, theme::STROKE),
                         );
                     }
-                    let removable = c.id() == crate::services::REMOVABLE_SOURCE;
-                    let (icon, desc) = if removable {
-                        (icons::USB, drives.clone())
-                    } else {
-                        (icons::HARD_DRIVE, c.address())
-                    };
                     let mut open = false;
                     egui::Frame::new()
                         .inner_margin(egui::Margin::symmetric(16, 12))
@@ -232,16 +286,17 @@ fn roots(ui: &mut egui::Ui, v: &mut View, l: &mut LocalView) {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 16.0;
-                                super::sources::icon_tile(ui, icon, 52.0, theme::ACCENT_HOVER);
+                                let color = theme::ACCENT_HOVER;
+                                super::sources::icon_tile(ui, place.icon, 52.0, color);
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 2.0;
                                     ui.label(
-                                        RichText::new(c.name())
+                                        RichText::new(&place.name)
                                             .font(theme::font(Weight::SemiBold, 19.0))
                                             .color(theme::TEXT),
                                     );
                                     ui.label(
-                                        RichText::new(&desc)
+                                        RichText::new(&place.desc)
                                             .font(theme::font(Weight::Regular, 15.0))
                                             .color(theme::TEXT_2),
                                     );
@@ -259,17 +314,10 @@ fn roots(ui: &mut egui::Ui, v: &mut View, l: &mut LocalView) {
                             });
                         });
                     if open {
-                        l.folder = Some(Browse {
-                            source: c.id().to_string(),
-                            loading: true,
-                            ..Default::default()
-                        });
-                        v.actions.push(FolderAction::Browse {
-                            source: c.id().to_string(),
-                            location: None,
-                        });
+                        opened = Some(place.open());
                     }
                 }
             });
         });
+    opened
 }

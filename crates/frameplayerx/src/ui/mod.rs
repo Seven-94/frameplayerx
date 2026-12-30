@@ -22,6 +22,7 @@ pub mod library;
 pub mod local;
 pub mod opening;
 pub mod page;
+pub mod path_picker;
 pub mod perf;
 pub mod player;
 pub mod playlists;
