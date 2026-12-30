@@ -857,7 +857,8 @@ and turn off **Limit videos from subfolders**. **On this device** always takes
 
 An episode opened from Jellyfin, Emby or Plex is followed by the series' next
 episode, and a season's last one by the next season's first. ⏭ and Autoplay
-carry on through the series.
+carry on through the series. With no connection, a downloaded episode is
+followed by the next one you have [downloaded](#downloading-a-video).
 
 ### Playlists
 
