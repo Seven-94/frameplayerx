@@ -1152,6 +1152,7 @@ toast-preset = 預設集：{ $name }
 toast-no-presets = 尚無預設集：請在調整面板頂端儲存一個
 toast-nothing-to-play = 這裡沒有可播放的內容
 toast-bookmark-added = 已加入書籤
+toast-bookmark-not-kept = 書籤只會保留到您關閉此影片為止：它不是來自您的來源
 toast-bookmark-exists = 這裡已有書籤
 toast-rating = 評分：{ $stars }/5
 toast-rating-none = 已移除評分

@@ -1198,6 +1198,7 @@ toast-preset = Préréglage : { $name }
 toast-no-presets = Aucun préréglage pour l'instant : enregistrez-en un en haut du panneau Ajuster
 toast-nothing-to-play = Rien à lire ici
 toast-bookmark-added = Signet ajouté
+toast-bookmark-not-kept = Signet ajouté jusqu’à la fermeture de cette vidéo : elle ne vient d’aucune de vos sources
 toast-bookmark-exists = Il y a déjà un signet ici
 toast-rating = Note : { $stars }/5
 toast-rating-none = Note supprimée

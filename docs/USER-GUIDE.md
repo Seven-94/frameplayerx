@@ -1035,7 +1035,8 @@ the picture and leave the panels alone, press the left thumbstick.
 The adjust panel's **Chapters** tab lists the video's chapters and your
 bookmarks, each with a button to go there. Add a bookmark with **Bookmark** on
 the control bar, or grip + A on the right controller. Grip + X and grip + Y
-step through them all.
+step through them all. Bookmarks are kept for videos from your sources; on any
+other, such as a cast one, they last until you close it.
 
 **To repeat part of a video**, press **Start here** and **End here**, under
 **Loop a part** on that tab, as those moments play. A line under the seek bar

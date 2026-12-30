@@ -1153,6 +1153,7 @@ toast-preset = 预设：{ $name }
 toast-no-presets = 还没有预设：请在调整面板顶部保存一个
 toast-nothing-to-play = 这里没有可播放的内容
 toast-bookmark-added = 已添加书签
+toast-bookmark-not-kept = 书签仅保留到你关闭此视频为止：它不是来自你的来源
 toast-bookmark-exists = 此处已有书签
 toast-rating = 评分：{ $stars }/5
 toast-rating-none = 已移除评分

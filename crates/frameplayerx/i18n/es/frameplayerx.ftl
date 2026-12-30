@@ -1209,6 +1209,7 @@ toast-preset = Predefinido: { $name }
 toast-no-presets = Aún no hay predefinidos: guarda uno en la parte superior del panel Ajustar
 toast-nothing-to-play = No hay nada que reproducir aquí
 toast-bookmark-added = Marcador añadido
+toast-bookmark-not-kept = Marcador hasta que cierres este vídeo: no es de ninguna de tus fuentes
 toast-bookmark-exists = Ya hay un marcador aquí
 toast-rating = Valoración: { $stars }/5
 toast-rating-none = Valoración eliminada
