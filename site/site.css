@@ -1382,8 +1382,7 @@ h3 {
 
 .footer-row {
   display: grid;
-  grid-template-columns: minmax(0, 34rem) auto;
-  justify-content: space-between;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 1.25rem 3rem;
 }
 
@@ -1407,6 +1406,13 @@ h3 {
 }
 
 /* Narrower screens */
+
+/* Beside the text, the footer's links would wrap. */
+@media (max-width: 75rem) {
+  .footer-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 
 @media (max-width: 60rem) {
   .ruled {
@@ -1436,7 +1442,7 @@ h3 {
 }
 
 @media (max-width: 52rem) {
-  .hero-grid, .split, .split.reverse, .install-grid, .install-ways, .footer-row {
+  .hero-grid, .split, .split.reverse, .install-grid, .install-ways {
     grid-template-columns: minmax(0, 1fr);
   }
 

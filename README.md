@@ -123,6 +123,18 @@ FramePlayerX comes in English, German, Spanish, French, Polish, Japanese, and Si
 
 ---
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **Committers and reviewers**: [remotesojourner](https://github.com/remotesojourner)
+- **Approvers**: [remotesojourner](https://github.com/remotesojourner)
+- **Privacy policy**: [what FramePlayerX connects to and sends](https://frameplayerx.org.uk/privacy)
+
+The [policy on the website](https://frameplayerx.org.uk/code-signing) says which files are signed.
+
+---
+
 ## License
 
 FramePlayerX is licensed under the [Apache License, Version 2.0](LICENSE). It's a modified version of FramePlayer by yellkell; see [NOTICE](NOTICE). Bundled third-party libraries and fonts keep their own licences, and the controller pictures are renders of Valve's Steam Frame controller models; see [packaging/licenses](packaging/licenses/THIRD-PARTY.txt).
