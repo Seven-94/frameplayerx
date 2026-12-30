@@ -999,7 +999,7 @@ of these:
 A flat screen and the browse panel come back straight in front of you. The
 control bar and adjust panel keep the place you gave them beside the screen,
 and a 180° or 360° picture keeps its turn. When you lie back, the picture comes
-up to where you look.
+up to where you look, also straight above you.
 
 ### What stays where you put it
 
