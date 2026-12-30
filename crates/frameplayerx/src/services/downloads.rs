@@ -163,7 +163,7 @@ pub fn new_folder(root: &str) -> String {
 
 /// The series, season and number of a media server's episode, from the title
 /// its row has.
-fn episode(r: &MediaRecord) -> Option<(String, (Option<u32>, u32))> {
+pub fn episode(r: &MediaRecord) -> Option<(String, (Option<u32>, u32))> {
     let named = Entry::new(&r.title, &r.location, EntryKind::Video);
     let of = MediaIdentity::from_entry(&named);
     Some((of.series_title?, (of.season, of.episode?)))
@@ -323,6 +323,11 @@ impl Downloads {
         }
     }
 
+    /// Whether downloads wait for a video that streams.
+    pub fn streaming(&self) -> bool {
+        lock(&self.shared.state).streaming
+    }
+
     /// The download under way.
     pub fn progress(&self) -> Option<Progress> {
         lock(&self.shared.state).current
@@ -343,16 +348,20 @@ impl Downloads {
         lock(&self.events).try_iter().collect()
     }
 
-    /// Stops and forgets video `id`'s download, deleting its files; the
-    /// video and its history stay. Touches the disk, so not on the frame
-    /// loop.
-    pub fn remove(&self, id: MediaId) -> fp_library::Result<()> {
-        let folder = self.forget(id)?;
-        if let Some(folder) = folder {
-            delete_folder(&folder);
-        }
+    /// Stops and forgets the downloads of videos `ids`, deleting their
+    /// files; the videos and their history stay. Touches the disk, so not on
+    /// the frame loop.
+    pub fn remove(&self, ids: &[MediaId]) -> fp_library::Result<()> {
+        // All forgotten before any is deleted, or the next of them would
+        // start meanwhile.
+        let mut folders = Vec::new();
+        let forgotten = ids.iter().try_for_each(|id| {
+            folders.extend(self.forget(*id)?);
+            Ok(())
+        });
+        delete_folders(&folders);
         self.wake();
-        Ok(())
+        forgotten
     }
 
     /// Stops and forgets video `id`'s download, as its video is about to
@@ -585,7 +594,11 @@ impl Worker {
                 continue;
             }
             match self.next() {
-                Some((location, d)) => self.download(&location, d),
+                Some((location, d)) => {
+                    self.download(&location, d);
+                    // Its state in the library is the new one only now.
+                    self.shared.bump();
+                }
                 None => {
                     if !self.sleep(Duration::from_secs(30)) {
                         return;
@@ -1135,7 +1148,7 @@ mod tests {
         let read = opener.open_in(Some("nas"), FILM).unwrap();
         assert_eq!(read.describe(), video.display().to_string());
 
-        downloads.remove(id).unwrap();
+        downloads.remove(&[id]).unwrap();
         assert!(!video.exists());
         assert!(library.download(id).unwrap().is_none());
         assert!(library.get(id).unwrap().is_some(), "the video stays");

@@ -105,9 +105,9 @@ pub(super) enum Job {
         location: String,
         allowed: Option<bool>,
     },
-    /// A download noted, for the downloads to take in turn, or why not.
-    DownloadAdded {
-        location: String,
+    /// Downloads noted, for the downloads to take in turn, or why not.
+    DownloadsAdded {
+        locations: Vec<String>,
         title: String,
         result: Result<(), String>,
     },
@@ -287,11 +287,11 @@ impl App {
                     .insert((source_id, location), check);
                 self.panels[MAIN].request_repaint();
             }
-            Job::DownloadAdded {
-                location,
+            Job::DownloadsAdded {
+                locations,
                 title,
                 result,
-            } => self.download_added(location, title, result),
+            } => self.downloads_added(&locations, title, result),
             Job::Toast(t) => self.ui.toast(t),
             Job::Done | Job::WebPageOpened(Ok(())) => {}
             Job::SubtitleSearch(job) => self.subtitle_search_finished(*job),

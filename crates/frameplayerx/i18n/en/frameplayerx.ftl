@@ -2184,6 +2184,14 @@ download-cancel-confirm = Cancel it?
 download-remove = Remove download
 # Short: Remove download asks again before it deletes the download.
 download-remove-confirm = Remove it?
+# Short: a button above a season's episodes that downloads them all.
+download-season = Download season
+# Short: a button while a season downloads: it is at episode $episode of $count.
+download-season-progress = Downloading { $episode } of { $count }
+# Short: a button that deletes a season's downloaded episodes; they stay on their server.
+download-season-remove = Remove downloads
+# Short: Remove downloads asks again before it deletes them.
+download-season-remove-confirm = Remove them?
 # Short: a button on a video whose download stopped.
 download-retry-video = Retry download
 # Short: a button beside a download that stopped.

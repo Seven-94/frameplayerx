@@ -792,12 +792,17 @@ single file to give or doesn't let you download.
 - **Watching one:** open the video as usual, from any page. It plays from the
   download and keeps its history and adjustments. A server that keeps your
   place hears how far you got once it can be reached again.
+- **A whole season:** **Download season**, at the top of a series on Jellyfin,
+  Emby and Plex, downloads the season shown, in order, leaving out what you
+  already have. Press it again to cancel the rest, or to remove the season once
+  it's all there.
 - **While they run:** videos download one at a time while FramePlayerX is open,
   and wait while a video plays from the network. A download that stops carries
   on where it got to.
 - **Managing them:** **Downloads**, in Sources and on Home, lists them by
-  source, with *Play*, *Cancel download* and *Remove download*. Removing one
-  leaves the video on its server and in your history.
+  source, with *Play*, *Cancel download* and *Remove download*. Episodes from
+  Jellyfin, Emby and Plex are under their show, in order. Removing one leaves
+  the video on its server and in your history.
 
 Downloads are in `~/.local/share/frameplayerx/downloads` on the headset, or in
 a hidden `.frameplayerx-downloads` folder on a card.

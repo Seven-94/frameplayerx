@@ -1255,7 +1255,7 @@ impl Sim {
                 let location = parts.get(2).ok_or("download needs a location")?.to_string();
                 let name = fp_sources::urlutil::last_segment(&location);
                 self.app.apply(crate::ui::DownloadAction::Start {
-                    req: Box::new(crate::playback::OpenRequest {
+                    reqs: vec![crate::playback::OpenRequest {
                         entry: Some(fp_core::source::Entry::new(
                             name.clone(),
                             location.clone(),
@@ -1264,7 +1264,7 @@ impl Sim {
                         location,
                         source_id: Some(source),
                         ..Default::default()
-                    }),
+                    }],
                     title: name,
                 });
                 self.run_frames(3)?;
@@ -1300,13 +1300,13 @@ impl Sim {
                 let video = found.ok_or("no video found")?;
                 println!("downloading {} ({:?} bytes)", video.name, video.size);
                 self.app.apply(crate::ui::DownloadAction::Start {
-                    req: Box::new(crate::playback::OpenRequest {
+                    reqs: vec![crate::playback::OpenRequest {
                         location: video.location.clone(),
                         source_id: Some(source),
                         title: Some(video.name.clone()),
                         entry: Some(video.clone()),
                         ..Default::default()
-                    }),
+                    }],
                     title: video.name,
                 });
                 self.run_frames(3)?;

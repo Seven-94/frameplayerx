@@ -12,9 +12,9 @@ impl App {
                 source_id,
                 location,
             } => self.check_download(source_id, location),
-            DownloadAction::Start { req, title } => self.start_download(*req, title),
-            DownloadAction::Remove(id) => self.remove_download(id),
-            DownloadAction::Retry(id) => self.retry_download(id),
+            DownloadAction::Start { reqs, title } => self.start_downloads(reqs, title),
+            DownloadAction::Remove(ids) => self.remove_downloads(ids),
+            DownloadAction::Retry(ids) => self.retry_downloads(&ids),
         }
     }
 
@@ -36,34 +36,38 @@ impl App {
         });
     }
 
-    /// Notes a download of `req`'s video, which the downloads then take in
-    /// turn. Asks its server first, so not on the frame loop.
-    pub(super) fn start_download(&mut self, req: OpenRequest, title: String) {
+    /// Notes downloads of these videos, `title` together, which the
+    /// downloads then take in turn. Asks their server first, so not on the
+    /// frame loop.
+    pub(super) fn start_downloads(&mut self, reqs: Vec<OpenRequest>, title: String) {
         let library = self.services.library.clone();
         let opener = self.services.opener.clone();
         let downloads = self.services.downloads.clone();
         let root = crate::services::downloads::root_location(self.settings.download_to.as_ref());
         self.jobs.spawn("download", move || {
-            let location = req.location.clone();
-            let result = add_download(&library, &opener, &root, req);
-            if result.is_ok() {
-                downloads.wake();
-            }
-            Job::DownloadAdded {
-                location,
+            let locations = reqs.iter().map(|r| r.location.clone()).collect();
+            let result = add_downloads(reqs, |req| {
+                let added = add_download(&library, &opener, &root, req)?;
+                if added {
+                    downloads.wake();
+                }
+                Ok(added)
+            });
+            Job::DownloadsAdded {
+                locations,
                 title,
                 result,
             }
         });
     }
 
-    pub(super) fn download_added(
+    pub(super) fn downloads_added(
         &mut self,
-        location: String,
+        locations: &[String],
         title: String,
         result: Result<(), String>,
     ) {
-        self.ui.downloads.asked.remove(&location);
+        self.ui.downloads.asked.retain(|l| !locations.contains(l));
         let title = display_title(&title);
         match result {
             Ok(()) => self
@@ -78,10 +82,10 @@ impl App {
         self.panels[MAIN].request_repaint();
     }
 
-    pub(super) fn remove_download(&mut self, id: fp_library::MediaId) {
+    pub(super) fn remove_downloads(&mut self, ids: Vec<fp_library::MediaId>) {
         let downloads = self.services.downloads.clone();
         self.jobs
-            .spawn("download-remove", move || match downloads.remove(id) {
+            .spawn("download-remove", move || match downloads.remove(&ids) {
                 Ok(()) => Job::Done,
                 Err(e) => Job::Toast(tr!(
                     "download-remove-failed",
@@ -90,11 +94,13 @@ impl App {
             });
     }
 
-    pub(super) fn retry_download(&mut self, id: fp_library::MediaId) {
-        match self.services.library.retry_download(id) {
-            Ok(()) => self.services.downloads.wake(),
-            Err(e) => log::warn!("retrying the download of {id}: {e}"),
+    pub(super) fn retry_downloads(&mut self, ids: &[fp_library::MediaId]) {
+        for id in ids {
+            if let Err(e) = self.services.library.retry_download(*id) {
+                log::warn!("retrying the download of {id}: {e}");
+            }
         }
+        self.services.downloads.wake();
     }
 
     /// What the downloads say: one finished or failed. A locked source's
@@ -141,14 +147,33 @@ impl App {
     }
 }
 
+/// Adds each of `reqs` by `add`, which says whether the server lets it be
+/// downloaded. One it doesn't is left out; an error ends it, those before it
+/// added.
+fn add_downloads(
+    reqs: Vec<OpenRequest>,
+    mut add: impl FnMut(OpenRequest) -> Result<bool, String>,
+) -> Result<(), String> {
+    let mut any = false;
+    for req in reqs {
+        any |= add(req)?;
+    }
+    if any {
+        Ok(())
+    } else {
+        Err(tr!("download-not-allowed").to_string())
+    }
+}
+
 /// Finds or makes `req`'s video in the library and notes its download in a
-/// new folder under `root`, once its server says it may be downloaded.
+/// new folder under `root`; `false` when its server doesn't let it be
+/// downloaded.
 fn add_download(
     library: &Library,
     opener: &crate::services::Opener,
     root: &str,
     req: OpenRequest,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let source_id = req
         .source_id
         .clone()
@@ -174,7 +199,7 @@ fn add_download(
         .ask_download_allowed(&entry.location)
         .map_err(|e| crate::errors::source(&e))?
     {
-        return Err(tr!("download-not-allowed").to_string());
+        return Ok(false);
     }
     let record = match library
         .get_by_location(&entry.location)
@@ -199,5 +224,37 @@ fn add_download(
             entry.size,
         )
         .map_err(|e| crate::errors::library(&e))?;
-    Ok(())
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_season_leaves_out_what_its_server_refuses_and_ends_at_an_error() {
+        let ask = |names: &[&str]| {
+            let mut added = Vec::new();
+            let reqs = names
+                .iter()
+                .map(|n| OpenRequest {
+                    location: (*n).into(),
+                    ..Default::default()
+                })
+                .collect();
+            let result = add_downloads(reqs, |req| match req.location.as_str() {
+                "refused" => Ok(false),
+                "lost" => Err("lost".to_string()),
+                _ => {
+                    added.push(req.location);
+                    Ok(true)
+                }
+            });
+            (added.join(" "), result)
+        };
+        assert_eq!(ask(&["1", "refused", "3"]), ("1 3".into(), Ok(())));
+        assert_eq!(ask(&["1", "lost", "3"]), ("1".into(), Err("lost".into())));
+        let (added, result) = ask(&["refused"]);
+        assert!(added.is_empty() && result.is_err());
+    }
 }

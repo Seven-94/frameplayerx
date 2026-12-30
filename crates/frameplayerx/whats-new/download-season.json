@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Download a whole season from Jellyfin, Emby or Plex with one press of Download season. Downloaded episodes are now listed under their show, in order.",
+  "de": "Laden Sie mit „Staffel herunterladen“ eine ganze Staffel von Jellyfin, Emby oder Plex auf einmal herunter. Heruntergeladene Folgen stehen jetzt der Reihe nach unter ihrer Serie.",
+  "es": "Descarga una temporada entera de Jellyfin, Emby o Plex pulsando Descargar temporada. Los episodios descargados aparecen ahora en orden bajo su serie.",
+  "fr": "Téléchargez une saison entière depuis Jellyfin, Emby ou Plex en appuyant sur Télécharger la saison. Les épisodes téléchargés sont maintenant rangés sous leur série, dans l’ordre.",
+  "pl": "Pobierz cały sezon z serwera Jellyfin, Emby lub Plex jednym naciśnięciem Pobierz sezon. Pobrane odcinki są teraz pokazywane po kolei pod swoim serialem.",
+  "ja": "Jellyfin、Emby、Plex のシーズンを「シーズンをダウンロード」でまとめてダウンロードできるようになりました。ダウンロードしたエピソードは、番組ごとに順番に並びます。",
+  "zh-CN": "按一下“下载整季”，即可从 Jellyfin、Emby 或 Plex 下载一整季。下载的剧集现在按剧集名称归类，并按顺序排列。",
+  "zh-TW": "按一下「下載整季」，即可從 Jellyfin、Emby 或 Plex 下載一整季。下載的影集現在會依影集名稱歸類，並依順序排列。"
+}
