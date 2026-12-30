@@ -1176,6 +1176,7 @@ fn subtitles(ui: &mut egui::Ui, s: &mut crate::settings::Settings, languages_ope
         ui,
         match s.subtitles {
             SubtitleMode::Off => tr!("settings-subtitles-off-desc"),
+            SubtitleMode::ForeignParts => tr!("settings-subtitles-foreign-parts-desc"),
             SubtitleMode::Automatic => {
                 tr!("settings-subtitles-automatic-desc")
             }
@@ -1187,6 +1188,10 @@ fn subtitles(ui: &mut egui::Ui, s: &mut crate::settings::Settings, languages_ope
         ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
         for (label, mode) in [
             (tr!("settings-subtitles-off"), SubtitleMode::Off),
+            (
+                tr!("settings-subtitles-foreign-parts"),
+                SubtitleMode::ForeignParts,
+            ),
             (tr!("settings-subtitles-automatic"), SubtitleMode::Automatic),
             (tr!("settings-subtitles-always"), SubtitleMode::Always),
         ] {

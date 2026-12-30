@@ -829,6 +829,7 @@ impl Sim {
                 use crate::settings::SubtitleMode;
                 self.app.settings.subtitles = match parts.get(1).copied() {
                     Some("off") => SubtitleMode::Off,
+                    Some("foreign-parts") => SubtitleMode::ForeignParts,
                     Some("always") => SubtitleMode::Always,
                     _ => SubtitleMode::Automatic,
                 };

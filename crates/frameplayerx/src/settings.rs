@@ -41,6 +41,8 @@ impl HapticDeviceConfig {
 #[serde(rename_all = "snake_case")]
 pub enum SubtitleMode {
     Off,
+    /// Forced subtitles alone, for the parts in another language.
+    ForeignParts,
     /// Forced subtitles, subtitles in your language when the audio is in
     /// another one, and a subtitle file named like the video.
     #[default]

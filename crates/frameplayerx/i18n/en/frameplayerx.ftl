@@ -250,6 +250,7 @@ settings-audio-timing = Audio timing
 settings-audio-timing-desc = Move every video's sound earlier (−) or later (+). Bluetooth headphones that lag need it earlier.
 settings-subtitles = Subtitles
 settings-subtitles-off-desc = Videos start without subtitles.
+settings-subtitles-foreign-parts-desc = Only forced subtitles, the ones for the parts in another language. A video without them starts with none.
 settings-subtitles-automatic-desc = Subtitles in your language when a video's audio is in another one, forced subtitles for the parts in another language, and a subtitle file named like the video.
 settings-subtitles-always-desc = Subtitles in your language whenever a video has them.
 settings-subtitle-depth = Subtitle depth
@@ -383,6 +384,8 @@ hands-free-scroll-left = Scroll left
 hands-free-scroll-right = Scroll right
 # Short: a chip, subtitles at the start of a video.
 settings-subtitles-off = Off
+# Short: a chip, subtitles at the start of a video.
+settings-subtitles-foreign-parts = Foreign parts only
 # Short: a chip, subtitles at the start of a video.
 settings-subtitles-automatic = Automatic
 # Short: a chip, subtitles at the start of a video.

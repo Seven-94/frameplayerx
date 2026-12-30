@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "See subtitles only for the parts of a film in another language: pick Foreign parts only under Subtitles in Settings › Sound and subtitles. It works with videos that have forced subtitles.",
+  "de": "Untertitel nur für die Teile eines Films in einer anderen Sprache: Wählen Sie unter Einstellungen › Ton und Untertitel bei „Untertitel“ die Option „Nur fremdsprachige Teile“. Das geht bei Videos mit erzwungenen Untertiteln.",
+  "es": "Ve subtítulos solo en las partes de una película en otro idioma: elige Solo partes en otro idioma en Ajustes › Sonido y subtítulos, Subtítulos. Funciona con los vídeos que tienen subtítulos forzados.",
+  "fr": "N’affichez des sous-titres que pour les passages d’un film dans une autre langue : choisissez Passages étrangers seulement dans Paramètres › Son et sous-titres, Sous-titres. Cela fonctionne avec les vidéos qui ont des sous-titres forcés.",
+  "pl": "Napisy tylko dla fragmentów filmu w innym języku: wybierz Tylko obcojęzyczne fragmenty w Ustawienia › Dźwięk i napisy, Napisy. Działa z filmami, które mają napisy wymuszone.",
+  "ja": "映画の中のほかの言語の部分にだけ字幕を表示できるようになりました。設定 › 音声と字幕の「字幕」で「外国語の部分のみ」を選びます。強制字幕のある映像で使えます。",
+  "zh-CN": "可以只为影片中其他语言的片段显示字幕：在“设置 › 声音和字幕”的“字幕”中选择“仅外语片段”。适用于带有强制字幕的视频。",
+  "zh-TW": "可以只為影片中其他語言的部分顯示字幕：在「設定 › 聲音與字幕」的「字幕」中選擇「僅外語片段」。適用於有強制字幕的影片。"
+}
