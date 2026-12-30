@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What SignPath signs first: the programs we build, for the Windows zip and
+     the setup program made from it. FFmpeg, libass and FriBidi are others'
+     and stay unsigned. This is a copy: SignPath uses the one in the project's
+     settings there, under the slug "programs". fpdepth.dll is left out once a
+     signed one is kept (docs/DEVELOPMENT.md, Signing for Windows). -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="FramePlayerX" product-version="${version}">
+      <include path="frameplayerx.exe" />
+      <include path="fpdepth.dll" min-matches="0" />
+      <include path="frameplayerx-install-windows-x86_64.exe" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

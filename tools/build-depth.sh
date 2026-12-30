@@ -2,9 +2,13 @@
 # Builds what Show in 3D works out a 2D video's depth with: ZipDepth's model,
 # converted for ncnn, and libfpdepth.so (fpdepth.dll), which runs it.
 #
-# Usage: tools/build-depth.sh [aarch64|x86_64|x86_64-windows]...
+# Usage: tools/build-depth.sh [--library] [aarch64|x86_64|x86_64-windows]...
 #        (default: all three)
 # Output: third_party/depth/<arch>/
+#
+# --library builds only the library and leaves the model there as it is, for
+# releases, which sign a fpdepth.dll of their own. FP_VERSION is the version in
+# its properties.
 #
 # aarch64 is the Frame's, and the other two the PC version's; those for Linux
 # are against glibc 2.28, like the app. All are cross-compiled with zig. The
@@ -22,6 +26,11 @@ NCNN=404c75f8d12363ec33efeea32c78664f69bbf09d
 ZIPDEPTH=91f3fd21e131641f51e8d35736d1958350180e3a
 # As WIDTH and HEIGHT in crates/fp-render/src/depth_map.rs.
 SIZE=512x288
+model=true
+if [ "${1:-}" = --library ]; then
+  model=false
+  shift
+fi
 archs=("$@")
 [ $# -gt 0 ] || archs=(aarch64 x86_64 x86_64-windows)
 
@@ -33,7 +42,7 @@ fetch() { # dir url commit
   git -C "$work/$1" fetch -q --depth 1 "$2" "$3"
   git -C "$work/$1" checkout -q FETCH_HEAD
 }
-fetch ZipDepth https://github.com/fabiotosi92/ZipDepth "$ZIPDEPTH"
+if [ "$model" = true ]; then fetch ZipDepth https://github.com/fabiotosi92/ZipDepth "$ZIPDEPTH"; fi
 fetch ncnn https://github.com/Tencent/ncnn "$NCNN"
 
 if command -v zig >/dev/null; then zig="$(command -v zig)"; else zig="python3 -m ziglang"; fi
@@ -47,6 +56,36 @@ zig_wrappers() { # dir target
     printf '#!/bin/sh\nexec %s %s "$@"\n' "$zig" "$tool" > "$1/$tool"
   done
   chmod +x "$1"/*
+}
+
+# SignPath signs nothing without our name and the release's version
+# (packaging/signpath/programs.xml).
+properties() { # file
+  local version="${FP_VERSION:-0.0.0-dev}"
+  local numbers="${version%%-*}"
+  cat > "$1" <<EOF
+1 VERSIONINFO
+FILEVERSION ${numbers//./,},0
+PRODUCTVERSION ${numbers//./,},0
+FILEOS 0x40004L
+FILETYPE 2
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "FileDescription", "FramePlayerX depth model"
+      VALUE "FileVersion", "$version"
+      VALUE "ProductName", "FramePlayerX"
+      VALUE "ProductVersion", "$version"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
+EOF
 }
 
 convert() {
@@ -87,11 +126,17 @@ build_arch() {
     { tail -40 "$lib.log" >&2; exit 1; }
   cmake --build "$lib" ${JOBS:+-j "$JOBS"} >> "$lib.log" 2>&1 || { tail -40 "$lib.log" >&2; exit 1; }
   cmake --install "$lib" >> "$lib.log"
+  if [ "$system" = Windows ]; then
+    properties "$lib/fpdepth.rc"
+    "$bin/rc" /fo "$lib/fpdepth.res" "$lib/fpdepth.rc" >> "$lib.log" 2>&1 || { tail -40 "$lib.log" >&2; exit 1; }
+    link=("$lib/fpdepth.res")
+  fi
   "$bin/c++" -std=c++17 -O2 -g0 -s -fPIC -shared -fvisibility=hidden -fvisibility-inlines-hidden \
     -I"$here" -I"$lib/install/include/ncnn" "$here/fpdepth.cpp" -o "$lib/$name" "${link[@]}" \
     "$lib/install/lib/libncnn.a" -lpthread -lm >> "$lib.log" 2>&1 || { tail -40 "$lib.log" >&2; exit 1; }
   mkdir -p "$out"
-  cp "$lib/$name" "$work/models/zipdepth_$SIZE".ncnn.{param,bin} "$out/"
+  cp "$lib/$name" "$out/"
+  if [ "$model" = true ]; then cp "$work/models/zipdepth_$SIZE".ncnn.{param,bin} "$out/"; fi
   ls -l "$out"
 }
 
@@ -101,5 +146,5 @@ for arch in "${archs[@]}"; do
     *) echo "unknown architecture $arch" >&2; exit 2 ;;
   esac
 done
-convert
+if [ "$model" = true ]; then convert; fi
 for arch in "${archs[@]}"; do build_arch "$arch"; done

@@ -16,6 +16,9 @@ on:
       built:
         description: Whether any was built, the release having none
         value: ${{ jobs.find.outputs.missing != '[]' }}
+      depth:
+        description: The fingerprint in the name of the depth model's file
+        value: ${{ jobs.find.outputs.depth }}
 
 permissions:
   contents: read
@@ -26,6 +29,7 @@ jobs:
     outputs:
       missing: ${{ steps.find.outputs.missing }}
       files: ${{ steps.find.outputs.files }}
+      depth: ${{ steps.find.outputs.depth }}
     steps:
       - uses: actions/checkout@v7
       - name: Look for them in the release
@@ -52,8 +56,11 @@ jobs:
               files=$(jq -c --arg name "$name" --arg file "$file" '. + {($name): $file}' <<< "$files")
             fi
           done
-          echo "missing=$missing" >> "$GITHUB_OUTPUT"
-          echo "files=$files" >> "$GITHUB_OUTPUT"
+          {
+            echo "missing=$missing"
+            echo "files=$files"
+            echo "depth=$depth"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: library-ffmpeg-linux

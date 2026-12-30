@@ -1103,6 +1103,40 @@ stable tag.
 | `FP_RELEASE_KEY` | The whole `.key` file from `fp-release keygen`. Its public key goes in `crates/fp-updater/src/lib.rs` (`RELEASE_PUBLIC_KEY`). Keep the key offline otherwise |
 | `FP_OPENSUBTITLES_API_KEY` | An OpenSubtitles consumer key with anonymous downloads allowed. Packaging embeds it. Without it, **Find subtitles** says OpenSubtitles is unavailable |
 | `DISCORD_WEBHOOK_URL` | A webhook for the announcements channel, where stable and beta releases are posted. Without it, nothing is |
+| `SIGNPATH_API_TOKEN` | The API token of SignPath's CI user, for [signing for Windows](#signing-for-windows) |
+
+### Signing for Windows
+
+[SignPath](https://signpath.io) signs the Windows programs, with a certificate of
+the SignPath Foundation. After the checks, the `sign-windows` job sends it
+`frameplayerx.exe`, `fpdepth.dll` and the Windows `frameplayerx-install`, makes the
+setup program from the signed ones, and sends that too. FFmpeg, libass and
+FriBidi are others' and stay unsigned.
+
+| Release | Signing policy | Approval |
+|---|---|---|
+| Alpha | `test-signing`, with a certificate Windows doesn't trust | None |
+| Stable and beta | `release-signing` | By hand on SignPath, twice: the programs, then the setup program |
+
+- **It takes two repository variables**: `SIGNPATH_ORGANIZATION_ID`, without
+  which nothing is signed, and `SIGNPATH_SIGN_RELEASES`, which is `true` once
+  the real certificate is there. Until then only alphas are signed.
+- **Once releases are signed, none goes out unsigned.** One that isn't approved
+  within 2.5 hours or can't be signed fails, and running its failed jobs again
+  asks once more.
+- **On SignPath**, the project is `frameplayerx`, linked to the GitHub.com build
+  system, with the two policies above and the artifact configurations
+  `programs` and `setup`. `packaging/signpath/` has copies of those; a change
+  has to be made in both places.
+- **On GitHub**, the [SignPath app](https://github.com/apps/signpath) has to be
+  installed for this repository, or SignPath refuses the request.
+- **SignPath signs only files with our name and the release's version** in their
+  properties. All three programs and the setup program have them.
+- **`fpdepth.dll` is signed once** for each change to it. The first stable or beta
+  release after one builds it, as only what the run itself built may be signed,
+  and keeps the signed one in the `libraries` release as `fpdepth-signed-…`. The
+  releases after it use that one, so its properties show the version it was
+  signed for. To have it signed again, delete it there.
 
 ### What's New
 
