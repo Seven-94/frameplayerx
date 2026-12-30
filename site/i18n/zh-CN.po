@@ -217,48 +217,68 @@ msgid "Cinema"
 msgstr "影院"
 
 #: site/features.html
-msgid "Watch flat videos in a virtual cinema: the Classic, with rows of red velvet seats; the Luxe, with neon lights and leather recliners; the Grand, a huge hall with a screen 32 metres wide; the Den, a cosy flat high over Manhattan at night; or the Park, an open-air cinema under the stars. Choose your row, how curved the screen is, the size of the Den's screen or how close you sit in the Park. The lights dim when the film starts and come back up when you pause, and you set how dark they go and how fast. Indoors, the picture softly lights the walls and seats in its own colours, as strongly as you like."
-msgstr "在虚拟影院里观看平面视频：“经典厅”有一排排红丝绒座椅；“豪华厅”有霓虹灯和真皮躺椅；“巨幕厅”是一个巨大的放映厅，屏幕宽 32 米；“小窝”是一间俯瞰曼哈顿夜景的温馨高层公寓；“公园”是星空下的露天影院。你可以选择坐在第几排、屏幕的弧度、“小窝”的屏幕尺寸，或在“公园”里离屏幕多近。影片开始时灯光变暗，暂停时恢复，暗到什么程度、变化多快都由你决定。在室内，画面会用自己的颜色柔和地照亮墙壁和座椅，强弱随你调节。"
-
-#: site/features.html
-msgid "A cinema in FramePlayerX: a huge hall with rows of grey seats, and a girl and her dog looking out over mountains on its giant screen"
-msgstr "FramePlayerX 中的影院：巨大的放映厅，一排排灰色座椅，巨幕上一个女孩和她的狗眺望群山"
+msgid "Watch flat videos in one of five virtual cinemas. Choose your row, how curved the screen is, the size of the Den's screen or how close you sit in the Park. The lights dim when the film starts and come back up when you pause, and you set how dark they go and how fast. Indoors, the picture softly lights the walls and seats in its own colours, as strongly as you like."
+msgstr "在五个虚拟影院中任选一个，观看平面视频。你可以选择坐在第几排、屏幕的弧度、“小窝”的屏幕尺寸，或在“公园”里离屏幕多近。影片开始时灯光变暗，暂停时恢复，暗到什么程度、变化多快都由你决定。在室内，画面会用自己的颜色柔和地照亮墙壁和座椅，强弱随你调节。"
 
 #: site/features.html
 msgid "The Grand"
 msgstr "巨幕厅"
 
 #: site/features.html
-msgid "A cinema in FramePlayerX: rows of brown leather recliners, neon lights along the dark walls, and golden dunes on the wide screen"
-msgstr "FramePlayerX 中的影院：一排排棕色真皮躺椅，昏暗的墙边有霓虹灯，宽屏上是金色的沙丘"
+msgid "A cinema in FramePlayerX: a huge hall with rows of grey seats, and a girl and her dog looking out over mountains on its giant screen"
+msgstr "FramePlayerX 中的影院：巨大的放映厅，一排排灰色座椅，巨幕上一个女孩和她的狗眺望群山"
+
+#: site/features.html
+msgid "A huge hall with a screen 32 metres wide."
+msgstr "巨大的放映厅，屏幕宽 32 米。"
 
 #: site/features.html
 msgid "The Luxe"
 msgstr "豪华厅"
 
 #: site/features.html
-msgid "A cinema in FramePlayerX: rows of red velvet seats, wall lamps between wooden fins, and a film about a sheep on the screen"
-msgstr "FramePlayerX 中的影院：一排排红丝绒座椅，木质格栅之间有壁灯，屏幕上播放着一部关于绵羊的影片"
+msgid "A cinema in FramePlayerX: rows of brown leather recliners, neon lights along the dark walls, and golden dunes on the wide screen"
+msgstr "FramePlayerX 中的影院：一排排棕色真皮躺椅，昏暗的墙边有霓虹灯，宽屏上是金色的沙丘"
+
+#: site/features.html
+msgid "Leather recliners under neon lights."
+msgstr "霓虹灯下的真皮躺椅。"
 
 #: site/features.html
 msgid "The Classic"
 msgstr "经典厅"
 
 #: site/features.html
-msgid "A cinema in FramePlayerX: a living room at night, with a big screen on a wooden wall and the lights of Manhattan through the window"
-msgstr "FramePlayerX 中的影院：夜晚的客厅，木墙上有一块大屏幕，窗外是曼哈顿的灯火"
+msgid "A cinema in FramePlayerX: rows of red velvet seats, wall lamps between wooden fins, and a film about a sheep on the screen"
+msgstr "FramePlayerX 中的影院：一排排红丝绒座椅，木质格栅之间有壁灯，屏幕上播放着一部关于绵羊的影片"
+
+#: site/features.html
+msgid "Red velvet seats in a stadium hall."
+msgstr "阶梯放映厅里的红丝绒座椅。"
 
 #: site/features.html
 msgid "The Den"
 msgstr "小窝"
 
 #: site/features.html
-msgid "A cinema in FramePlayerX: a picnic on a tartan blanket in a dark meadow, a food van, and Big Buck Bunny on a big open-air screen under the stars"
-msgstr "FramePlayerX 中的影院：昏暗的草地上铺着格子毯野餐，旁边有一辆餐车，星空下的露天大屏幕上播放着 Big Buck Bunny"
+msgid "A cinema in FramePlayerX: a living room at night, with a big screen on a wooden wall and the lights of Manhattan through the window"
+msgstr "FramePlayerX 中的影院：夜晚的客厅，木墙上有一块大屏幕，窗外是曼哈顿的灯火"
+
+#: site/features.html
+msgid "A cosy flat high over Manhattan at night."
+msgstr "俯瞰曼哈顿夜景的温馨高层公寓。"
 
 #: site/features.html
 msgid "The Park"
 msgstr "公园"
+
+#: site/features.html
+msgid "A cinema in FramePlayerX: a picnic on a tartan blanket in a dark meadow, a food van, and Big Buck Bunny on a big open-air screen under the stars"
+msgstr "FramePlayerX 中的影院：昏暗的草地上铺着格子毯野餐，旁边有一辆餐车，星空下的露天大屏幕上播放着 Big Buck Bunny"
+
+#: site/features.html
+msgid "A picnic blanket under the stars."
+msgstr "星空下的野餐毯。"
 
 #: site/features.html
 msgid "Playback"
@@ -356,12 +376,10 @@ msgid "A silent clip: in the Adjust panel beside a film, a slider curves the scr
 msgstr "无声片段：影片旁边的调整面板里，一个滑块让屏幕弯曲，另一个滑块把画面调亮"
 
 #: site/features.html
-#: site/index.html
 msgid "Play the clip"
 msgstr "播放片段"
 
 #: site/features.html
-#: site/index.html
 msgid "Stop the clip"
 msgstr "停止片段"
 
@@ -648,7 +666,6 @@ msgid "Hide a source until you enter its PIN."
 msgstr "隐藏某个来源，直到你输入它的 PIN。"
 
 #: site/features.html
-#: site/index.html
 msgid "FramePlayerX's Frame controller settings: both Steam Frame controllers, with what each button does"
 msgstr "FramePlayerX 的“Frame 控制器”设置：两个 Steam Frame 控制器，以及每个按键的作用"
 
@@ -915,36 +932,12 @@ msgid "tone mapped for the Frame's display, scene by scene"
 msgstr "针对 Frame 的显示屏逐场景进行色调映射"
 
 #: site/index.html
-msgid "A look around"
-msgstr "先睹为快"
+msgid "Spatial sound"
+msgstr "空间音频"
 
 #: site/index.html
-msgid "A silent clip: a film is picked in the library, a cinema with leather recliners opens around it, and its lights go down"
-msgstr "无声片段：在媒体库中选中一部影片，周围出现一个有真皮躺椅的影院，灯光变暗"
-
-#: site/index.html
-msgid "<strong>Five cinemas for flat videos</strong> Leather recliners under neon lights, a stadium hall with red velvet seats, a grand hall with a giant screen, a den high over Manhattan or a picnic blanket under the stars. The lights dim as the film starts. <a href=\"/features#cinema-title\">The cinemas</a>"
-msgstr "<strong>五个影院，专为平面视频打造</strong> 霓虹灯下的真皮躺椅、有红丝绒座椅的阶梯放映厅、有巨大屏幕的巨幕厅、俯瞰曼哈顿的小窝，或星空下的野餐毯。影片开始时灯光变暗。<a href=\"/features#cinema-title\">了解影院</a>"
-
-#: site/index.html
-msgid "A Jellyfin server in FramePlayerX: its libraries of films, 3D films and VR videos, and the videos to continue watching"
-msgstr "FramePlayerX 中的 Jellyfin 服务器：电影、3D 电影和 VR 视频的媒体库，以及可以继续观看的视频"
-
-#: site/index.html
-msgid "<strong>Your media server</strong> Jellyfin, Emby and Plex, with transcoding, watch progress and seek previews, plus network shares, DLNA, and DeoVR and HereSphere servers. <a href=\"/features#sources-title\">Where videos come from</a>"
-msgstr "<strong>你的媒体服务器</strong> 支持 Jellyfin、Emby 和 Plex，带有转码、观看进度和进度预览，还支持网络共享、DLNA，以及 DeoVR 和 HereSphere 服务器。<a href=\"/features#sources-title\">视频来自哪里</a>"
-
-#: site/index.html
-msgid "The Up next queue in FramePlayerX, with buttons to save it as a playlist, shuffle it and loop it"
-msgstr "FramePlayerX 中的“接下来播放”队列，带有保存为播放列表、随机和循环的按钮"
-
-#: site/index.html
-msgid "<strong>Up next and playlists</strong> Queue videos from any source, shuffle or loop them, and save the queue as a playlist. <a href=\"/features#library-title\">Your library</a>"
-msgstr "<strong>接下来播放和播放列表</strong> 把任何来源的视频加入队列，随机或循环播放，并将队列保存为播放列表。<a href=\"/features#library-title\">你的媒体库</a>"
-
-#: site/index.html
-msgid "<strong>Your controls</strong> Choose what each button does, use a keyboard or mouse, or go hands-free with head pointing or hand tracking. <a href=\"/features#control-title\">Control</a>"
-msgstr "<strong>你的操作方式</strong> 选择每个按键的功能，使用键盘或鼠标，或用头部指向或手部追踪免手持操作。<a href=\"/features#control-title\">操作</a>"
+msgid "5.1, 7.1 and 360° audio stays in place around you as you turn your head"
+msgstr "转头时，5.1、7.1 和 360° 音频在你周围的位置保持不变"
 
 #: site/index.html
 msgid "Made for watching in VR"
@@ -975,12 +968,12 @@ msgid "See your room around the people in passthrough videos, or in place of a g
 msgstr "在透视视频的人物周围，或在绿幕、蓝幕的位置看到你的房间。"
 
 #: site/index.html
-msgid "Watch offline"
-msgstr "离线观看"
+msgid "Your media server"
+msgstr "你的媒体服务器"
 
 #: site/index.html
-msgid "Download videos from shares and media servers to the headset or a card, and watch without a connection."
-msgstr "把共享和媒体服务器上的视频下载到头显或存储卡，无需连接即可观看。"
+msgid "Jellyfin, Emby and Plex, with watch progress and seek previews, and downloads to watch offline."
+msgstr "支持 Jellyfin、Emby 和 Plex，带有观看进度和进度预览，还可以下载后离线观看。"
 
 #: site/index.html
 msgid "Every feature"

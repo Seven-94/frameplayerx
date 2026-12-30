@@ -22,6 +22,7 @@
   <link rel="preload" href="/fonts/Inter-Bold.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/site.css">
   <script src="/clip.js" defer></script>
+  <script src="/rooms.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -38,29 +39,29 @@
       <div class="wrap">
         <div class="section-head">
           <h2 id="cinema-title">Cinema</h2>
-          <p>Watch flat videos in a virtual cinema: the Classic, with rows of red velvet seats; the Luxe, with neon lights and leather recliners; the Grand, a huge hall with a screen 32 metres wide; the Den, a cosy flat high over Manhattan at night; or the Park, an open-air cinema under the stars. Choose your row, how curved the screen is, the size of the Den's screen or how close you sit in the Park. The lights dim when the film starts and come back up when you pause, and you set how dark they go and how fast. Indoors, the picture softly lights the walls and seats in its own colours, as strongly as you like.</p>
+          <p>Watch flat videos in one of five virtual cinemas. Choose your row, how curved the screen is, the size of the Den's screen or how close you sit in the Park. The lights dim when the film starts and come back up when you pause, and you set how dark they go and how fast. Indoors, the picture softly lights the walls and seats in its own colours, as strongly as you like.</p>
         </div>
-        <div class="tour">
-          <figure class="across">
-            <img src="/media/cinema-grand.webp" alt="A cinema in FramePlayerX: a huge hall with rows of grey seats, and a girl and her dog looking out over mountains on its giant screen" width="1650" height="1045" decoding="async">
-            <figcaption><strong>The Grand</strong></figcaption>
-          </figure>
-          <figure>
-            <img src="/media/cinema.webp" alt="A cinema in FramePlayerX: rows of brown leather recliners, neon lights along the dark walls, and golden dunes on the wide screen" width="1650" height="1045" decoding="async">
-            <figcaption><strong>The Luxe</strong></figcaption>
-          </figure>
-          <figure>
-            <img src="/media/cinema-classic.webp" alt="A cinema in FramePlayerX: rows of red velvet seats, wall lamps between wooden fins, and a film about a sheep on the screen" width="1650" height="1045" decoding="async">
-            <figcaption><strong>The Classic</strong></figcaption>
-          </figure>
-          <figure>
-            <img src="/media/cinema-den.webp" alt="A cinema in FramePlayerX: a living room at night, with a big screen on a wooden wall and the lights of Manhattan through the window" width="1650" height="1045" loading="lazy" decoding="async">
-            <figcaption><strong>The Den</strong></figcaption>
-          </figure>
-          <figure>
-            <img src="/media/cinema-park.webp" alt="A cinema in FramePlayerX: a picnic on a tartan blanket in a dark meadow, a food van, and Big Buck Bunny on a big open-air screen under the stars" width="1650" height="1045" loading="lazy" decoding="async">
-            <figcaption><strong>The Park</strong></figcaption>
-          </figure>
+        <div class="rooms" role="radiogroup" aria-labelledby="cinema-title">
+          <input type="radio" name="room" id="room-grand" checked>
+          <label for="room-grand">The Grand</label>
+          <img src="/media/cinema-grand.webp" alt="A cinema in FramePlayerX: a huge hall with rows of grey seats, and a girl and her dog looking out over mountains on its giant screen" width="1650" height="1045" decoding="async">
+          <p>A huge hall with a screen 32 metres wide.</p>
+          <input type="radio" name="room" id="room-luxe">
+          <label for="room-luxe">The Luxe</label>
+          <img src="/media/cinema.webp" alt="A cinema in FramePlayerX: rows of brown leather recliners, neon lights along the dark walls, and golden dunes on the wide screen" width="1650" height="1045" loading="lazy" decoding="async">
+          <p>Leather recliners under neon lights.</p>
+          <input type="radio" name="room" id="room-classic">
+          <label for="room-classic">The Classic</label>
+          <img src="/media/cinema-classic.webp" alt="A cinema in FramePlayerX: rows of red velvet seats, wall lamps between wooden fins, and a film about a sheep on the screen" width="1650" height="1045" loading="lazy" decoding="async">
+          <p>Red velvet seats in a stadium hall.</p>
+          <input type="radio" name="room" id="room-den">
+          <label for="room-den">The Den</label>
+          <img src="/media/cinema-den.webp" alt="A cinema in FramePlayerX: a living room at night, with a big screen on a wooden wall and the lights of Manhattan through the window" width="1650" height="1045" loading="lazy" decoding="async">
+          <p>A cosy flat high over Manhattan at night.</p>
+          <input type="radio" name="room" id="room-park">
+          <label for="room-park">The Park</label>
+          <img src="/media/cinema-park.webp" alt="A cinema in FramePlayerX: a picnic on a tartan blanket in a dark meadow, a food van, and Big Buck Bunny on a big open-air screen under the stars" width="1650" height="1045" loading="lazy" decoding="async">
+          <p>A picnic blanket under the stars.</p>
         </div>
       </div>
     </section>

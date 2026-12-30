@@ -217,48 +217,68 @@ msgid "Cinema"
 msgstr "シアター"
 
 #: site/features.html
-msgid "Watch flat videos in a virtual cinema: the Classic, with rows of red velvet seats; the Luxe, with neon lights and leather recliners; the Grand, a huge hall with a screen 32 metres wide; the Den, a cosy flat high over Manhattan at night; or the Park, an open-air cinema under the stars. Choose your row, how curved the screen is, the size of the Den's screen or how close you sit in the Park. The lights dim when the film starts and come back up when you pause, and you set how dark they go and how fast. Indoors, the picture softly lights the walls and seats in its own colours, as strongly as you like."
-msgstr "フラット映像を仮想のシアターで楽しめます。赤いベルベットの座席が並ぶ「クラシック」、ネオンと革のリクライニングシートの「ラグジュアリー」、幅 32 メートルの画面がある巨大なホール「グランド」、夜のマンハッタンを見下ろす居心地のよい部屋「隠れ家」、星空の下の野外シアター「公園」の 5 つです。座る列、画面の湾曲、「隠れ家」の画面の大きさ、「公園」での画面との距離を選べます。映画が始まると照明が落ち、一時停止すると戻ります。どこまで、どのくらいの速さで暗くするかも決められます。屋内では、映像の色が壁や座席をやわらかく照らします。強さはお好みで調整できます。"
-
-#: site/features.html
-msgid "A cinema in FramePlayerX: a huge hall with rows of grey seats, and a girl and her dog looking out over mountains on its giant screen"
-msgstr "FramePlayerX のシアター：灰色の座席が並ぶ巨大なホール。大画面には、山々を見渡す少女と犬"
+msgid "Watch flat videos in one of five virtual cinemas. Choose your row, how curved the screen is, the size of the Den's screen or how close you sit in the Park. The lights dim when the film starts and come back up when you pause, and you set how dark they go and how fast. Indoors, the picture softly lights the walls and seats in its own colours, as strongly as you like."
+msgstr "フラット映像を 5 つの仮想シアターで楽しめます。座る列、画面の湾曲、「隠れ家」の画面の大きさ、「公園」での画面との距離を選べます。映画が始まると照明が落ち、一時停止すると戻ります。どこまで、どのくらいの速さで暗くするかも決められます。屋内では、映像の色が壁や座席をやわらかく照らします。強さはお好みで調整できます。"
 
 #: site/features.html
 msgid "The Grand"
 msgstr "グランド"
 
 #: site/features.html
-msgid "A cinema in FramePlayerX: rows of brown leather recliners, neon lights along the dark walls, and golden dunes on the wide screen"
-msgstr "FramePlayerX のシアター：茶色い革のリクライニングシートが並び、暗い壁にネオン、横長の画面に黄金色の砂丘"
+msgid "A cinema in FramePlayerX: a huge hall with rows of grey seats, and a girl and her dog looking out over mountains on its giant screen"
+msgstr "FramePlayerX のシアター：灰色の座席が並ぶ巨大なホール。大画面には、山々を見渡す少女と犬"
+
+#: site/features.html
+msgid "A huge hall with a screen 32 metres wide."
+msgstr "幅 32 メートルの画面がある巨大なホール。"
 
 #: site/features.html
 msgid "The Luxe"
 msgstr "ラグジュアリー"
 
 #: site/features.html
-msgid "A cinema in FramePlayerX: rows of red velvet seats, wall lamps between wooden fins, and a film about a sheep on the screen"
-msgstr "FramePlayerX のシアター：赤いベルベットの座席が並び、木のフィンの間に壁灯、画面には羊の映画"
+msgid "A cinema in FramePlayerX: rows of brown leather recliners, neon lights along the dark walls, and golden dunes on the wide screen"
+msgstr "FramePlayerX のシアター：茶色い革のリクライニングシートが並び、暗い壁にネオン、横長の画面に黄金色の砂丘"
+
+#: site/features.html
+msgid "Leather recliners under neon lights."
+msgstr "ネオンの下に並ぶ革のリクライニングシート。"
 
 #: site/features.html
 msgid "The Classic"
 msgstr "クラシック"
 
 #: site/features.html
-msgid "A cinema in FramePlayerX: a living room at night, with a big screen on a wooden wall and the lights of Manhattan through the window"
-msgstr "FramePlayerX のシアター：夜のリビング。木の壁に大きな画面、窓の外にマンハッタンの灯り"
+msgid "A cinema in FramePlayerX: rows of red velvet seats, wall lamps between wooden fins, and a film about a sheep on the screen"
+msgstr "FramePlayerX のシアター：赤いベルベットの座席が並び、木のフィンの間に壁灯、画面には羊の映画"
+
+#: site/features.html
+msgid "Red velvet seats in a stadium hall."
+msgstr "赤いベルベットの座席が並ぶ階段状のホール。"
 
 #: site/features.html
 msgid "The Den"
 msgstr "隠れ家"
 
 #: site/features.html
-msgid "A cinema in FramePlayerX: a picnic on a tartan blanket in a dark meadow, a food van, and Big Buck Bunny on a big open-air screen under the stars"
-msgstr "FramePlayerX のシアター：暗い草原に敷いたタータンチェックの毛布とピクニック、フードトラック、星空の下の大きな野外スクリーンに Big Buck Bunny"
+msgid "A cinema in FramePlayerX: a living room at night, with a big screen on a wooden wall and the lights of Manhattan through the window"
+msgstr "FramePlayerX のシアター：夜のリビング。木の壁に大きな画面、窓の外にマンハッタンの灯り"
+
+#: site/features.html
+msgid "A cosy flat high over Manhattan at night."
+msgstr "夜のマンハッタンを見下ろす居心地のよい部屋。"
 
 #: site/features.html
 msgid "The Park"
 msgstr "公園"
+
+#: site/features.html
+msgid "A cinema in FramePlayerX: a picnic on a tartan blanket in a dark meadow, a food van, and Big Buck Bunny on a big open-air screen under the stars"
+msgstr "FramePlayerX のシアター：暗い草原に敷いたタータンチェックの毛布とピクニック、フードトラック、星空の下の大きな野外スクリーンに Big Buck Bunny"
+
+#: site/features.html
+msgid "A picnic blanket under the stars."
+msgstr "星空の下に敷いたピクニック用の毛布。"
 
 #: site/features.html
 msgid "Playback"
@@ -356,12 +376,10 @@ msgid "A silent clip: in the Adjust panel beside a film, a slider curves the scr
 msgstr "音声のないクリップ：映画の横の調整パネルで、1 つのスライダーが画面を湾曲させ、次に別のスライダーが映像を明るくする"
 
 #: site/features.html
-#: site/index.html
 msgid "Play the clip"
 msgstr "クリップを再生"
 
 #: site/features.html
-#: site/index.html
 msgid "Stop the clip"
 msgstr "クリップを停止"
 
@@ -648,7 +666,6 @@ msgid "Hide a source until you enter its PIN."
 msgstr "PIN を入力するまでソースを隠します。"
 
 #: site/features.html
-#: site/index.html
 msgid "FramePlayerX's Frame controller settings: both Steam Frame controllers, with what each button does"
 msgstr "FramePlayerX の「Frame コントローラー」設定：Steam Frame の両方のコントローラーと、各ボタンの働き"
 
@@ -915,36 +932,12 @@ msgid "tone mapped for the Frame's display, scene by scene"
 msgstr "シーンごとに Frame のディスプレイに合わせてトーンマッピング"
 
 #: site/index.html
-msgid "A look around"
-msgstr "見てみましょう"
+msgid "Spatial sound"
+msgstr "立体音響"
 
 #: site/index.html
-msgid "A silent clip: a film is picked in the library, a cinema with leather recliners opens around it, and its lights go down"
-msgstr "音声のないクリップ：ライブラリで映画を選ぶと、革のリクライニングシートのシアターが現れ、照明が落ちる"
-
-#: site/index.html
-msgid "<strong>Five cinemas for flat videos</strong> Leather recliners under neon lights, a stadium hall with red velvet seats, a grand hall with a giant screen, a den high over Manhattan or a picnic blanket under the stars. The lights dim as the film starts. <a href=\"/features#cinema-title\">The cinemas</a>"
-msgstr "<strong>フラット映像のための 5 つのシアター</strong> ネオンの下の革のリクライニングシート、赤いベルベットの座席が並ぶ階段状のホール、巨大な画面のグランドホール、マンハッタンを見下ろす隠れ家、星空の下のピクニック用の毛布。映画が始まると照明が落ちます。<a href=\"/features#cinema-title\">シアターについて</a>"
-
-#: site/index.html
-msgid "A Jellyfin server in FramePlayerX: its libraries of films, 3D films and VR videos, and the videos to continue watching"
-msgstr "FramePlayerX で開いた Jellyfin サーバー：映画、3D 映画、VR 映像のライブラリと、視聴を続ける映像"
-
-#: site/index.html
-msgid "<strong>Your media server</strong> Jellyfin, Emby and Plex, with transcoding, watch progress and seek previews, plus network shares, DLNA, and DeoVR and HereSphere servers. <a href=\"/features#sources-title\">Where videos come from</a>"
-msgstr "<strong>あなたのメディアサーバー</strong> Jellyfin、Emby、Plex に対応し、トランスコード、視聴の進み具合、シークのプレビューが使えます。ネットワーク共有、DLNA、DeoVR や HereSphere のサーバーにも対応します。<a href=\"/features#sources-title\">映像の入手元</a>"
-
-#: site/index.html
-msgid "The Up next queue in FramePlayerX, with buttons to save it as a playlist, shuffle it and loop it"
-msgstr "FramePlayerX の「次に再生」のキュー。プレイリストとして保存、シャッフル、ループのボタンがある"
-
-#: site/index.html
-msgid "<strong>Up next and playlists</strong> Queue videos from any source, shuffle or loop them, and save the queue as a playlist. <a href=\"/features#library-title\">Your library</a>"
-msgstr "<strong>「次に再生」とプレイリスト</strong> どのソースの映像でもキューに入れて、シャッフルやループ再生ができ、プレイリストとして保存できます。<a href=\"/features#library-title\">あなたのライブラリ</a>"
-
-#: site/index.html
-msgid "<strong>Your controls</strong> Choose what each button does, use a keyboard or mouse, or go hands-free with head pointing or hand tracking. <a href=\"/features#control-title\">Control</a>"
-msgstr "<strong>あなたに合わせた操作</strong> 各ボタンの働きを選び、キーボードやマウスを使い、頭の向きやハンドトラッキングでハンズフリーでも操作できます。<a href=\"/features#control-title\">操作</a>"
+msgid "5.1, 7.1 and 360° audio stays in place around you as you turn your head"
+msgstr "5.1、7.1、360° の音声は、頭を動かしてもまわりの同じ位置から聞こえます"
 
 #: site/index.html
 msgid "Made for watching in VR"
@@ -975,12 +968,12 @@ msgid "See your room around the people in passthrough videos, or in place of a g
 msgstr "パススルー映像の人のまわりや、グリーンバックやブルーバックの部分に、あなたの部屋が見えます。"
 
 #: site/index.html
-msgid "Watch offline"
-msgstr "オフラインで見る"
+msgid "Your media server"
+msgstr "あなたのメディアサーバー"
 
 #: site/index.html
-msgid "Download videos from shares and media servers to the headset or a card, and watch without a connection."
-msgstr "共有やメディアサーバーの映像をヘッドセットやカードにダウンロードして、接続なしで見られます。"
+msgid "Jellyfin, Emby and Plex, with watch progress and seek previews, and downloads to watch offline."
+msgstr "Jellyfin、Emby、Plex に対応。視聴の進み具合やシークのプレビューが使え、ダウンロードすればオフラインでも見られます。"
 
 #: site/index.html
 msgid "Every feature"

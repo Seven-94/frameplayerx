@@ -217,48 +217,68 @@ msgid "Cinema"
 msgstr "Cinéma"
 
 #: site/features.html
-msgid "Watch flat videos in a virtual cinema: the Classic, with rows of red velvet seats; the Luxe, with neon lights and leather recliners; the Grand, a huge hall with a screen 32 metres wide; the Den, a cosy flat high over Manhattan at night; or the Park, an open-air cinema under the stars. Choose your row, how curved the screen is, the size of the Den's screen or how close you sit in the Park. The lights dim when the film starts and come back up when you pause, and you set how dark they go and how fast. Indoors, the picture softly lights the walls and seats in its own colours, as strongly as you like."
-msgstr "Regardez des vidéos plates dans un cinéma virtuel : la salle Classique, avec ses rangées de fauteuils en velours rouge ; la salle Luxe, avec ses néons et ses fauteuils inclinables en cuir ; la Grande salle, immense, avec un écran de 32 mètres de large ; le Cocon, un appartement douillet au-dessus de Manhattan la nuit ; ou le Parc, un cinéma en plein air sous les étoiles. Choisissez votre rang, la courbure de l’écran, la taille de l’écran du Cocon ou votre distance dans le Parc. Les lumières baissent au début du film et reviennent quand vous mettez en pause, et vous réglez jusqu’où et à quelle vitesse. En salle, l’image éclaire doucement les murs et les fauteuils de ses propres couleurs, aussi fort que vous le souhaitez."
-
-#: site/features.html
-msgid "A cinema in FramePlayerX: a huge hall with rows of grey seats, and a girl and her dog looking out over mountains on its giant screen"
-msgstr "Un cinéma dans FramePlayerX : une salle immense avec des rangées de fauteuils gris, et une fille et son chien qui contemplent des montagnes sur l’écran géant"
+msgid "Watch flat videos in one of five virtual cinemas. Choose your row, how curved the screen is, the size of the Den's screen or how close you sit in the Park. The lights dim when the film starts and come back up when you pause, and you set how dark they go and how fast. Indoors, the picture softly lights the walls and seats in its own colours, as strongly as you like."
+msgstr "Regardez des vidéos plates dans l’un des cinq cinémas virtuels. Choisissez votre rang, la courbure de l’écran, la taille de l’écran du Cocon ou votre distance dans le Parc. Les lumières baissent au début du film et reviennent quand vous mettez en pause, et vous réglez jusqu’où et à quelle vitesse. En salle, l’image éclaire doucement les murs et les fauteuils de ses propres couleurs, aussi fort que vous le souhaitez."
 
 #: site/features.html
 msgid "The Grand"
 msgstr "La Grande salle"
 
 #: site/features.html
-msgid "A cinema in FramePlayerX: rows of brown leather recliners, neon lights along the dark walls, and golden dunes on the wide screen"
-msgstr "Un cinéma dans FramePlayerX : des rangées de fauteuils inclinables en cuir marron, des néons le long des murs sombres et des dunes dorées sur l’écran large"
+msgid "A cinema in FramePlayerX: a huge hall with rows of grey seats, and a girl and her dog looking out over mountains on its giant screen"
+msgstr "Un cinéma dans FramePlayerX : une salle immense avec des rangées de fauteuils gris, et une fille et son chien qui contemplent des montagnes sur l’écran géant"
+
+#: site/features.html
+msgid "A huge hall with a screen 32 metres wide."
+msgstr "Une salle immense avec un écran de 32 mètres de large."
 
 #: site/features.html
 msgid "The Luxe"
 msgstr "La salle Luxe"
 
 #: site/features.html
-msgid "A cinema in FramePlayerX: rows of red velvet seats, wall lamps between wooden fins, and a film about a sheep on the screen"
-msgstr "Un cinéma dans FramePlayerX : des rangées de fauteuils en velours rouge, des appliques entre des lames de bois et un film sur un mouton à l’écran"
+msgid "A cinema in FramePlayerX: rows of brown leather recliners, neon lights along the dark walls, and golden dunes on the wide screen"
+msgstr "Un cinéma dans FramePlayerX : des rangées de fauteuils inclinables en cuir marron, des néons le long des murs sombres et des dunes dorées sur l’écran large"
+
+#: site/features.html
+msgid "Leather recliners under neon lights."
+msgstr "Des fauteuils inclinables en cuir sous les néons."
 
 #: site/features.html
 msgid "The Classic"
 msgstr "La salle Classique"
 
 #: site/features.html
-msgid "A cinema in FramePlayerX: a living room at night, with a big screen on a wooden wall and the lights of Manhattan through the window"
-msgstr "Un cinéma dans FramePlayerX : un salon la nuit, avec un grand écran sur un mur en bois et les lumières de Manhattan par la fenêtre"
+msgid "A cinema in FramePlayerX: rows of red velvet seats, wall lamps between wooden fins, and a film about a sheep on the screen"
+msgstr "Un cinéma dans FramePlayerX : des rangées de fauteuils en velours rouge, des appliques entre des lames de bois et un film sur un mouton à l’écran"
+
+#: site/features.html
+msgid "Red velvet seats in a stadium hall."
+msgstr "Des fauteuils en velours rouge dans une salle en gradins."
 
 #: site/features.html
 msgid "The Den"
 msgstr "Le Cocon"
 
 #: site/features.html
-msgid "A cinema in FramePlayerX: a picnic on a tartan blanket in a dark meadow, a food van, and Big Buck Bunny on a big open-air screen under the stars"
-msgstr "Un cinéma dans FramePlayerX : un pique-nique sur une couverture écossaise dans une prairie sombre, un food truck et Big Buck Bunny sur un grand écran en plein air sous les étoiles"
+msgid "A cinema in FramePlayerX: a living room at night, with a big screen on a wooden wall and the lights of Manhattan through the window"
+msgstr "Un cinéma dans FramePlayerX : un salon la nuit, avec un grand écran sur un mur en bois et les lumières de Manhattan par la fenêtre"
+
+#: site/features.html
+msgid "A cosy flat high over Manhattan at night."
+msgstr "Un appartement douillet au-dessus de Manhattan, la nuit."
 
 #: site/features.html
 msgid "The Park"
 msgstr "Le Parc"
+
+#: site/features.html
+msgid "A cinema in FramePlayerX: a picnic on a tartan blanket in a dark meadow, a food van, and Big Buck Bunny on a big open-air screen under the stars"
+msgstr "Un cinéma dans FramePlayerX : un pique-nique sur une couverture écossaise dans une prairie sombre, un food truck et Big Buck Bunny sur un grand écran en plein air sous les étoiles"
+
+#: site/features.html
+msgid "A picnic blanket under the stars."
+msgstr "Une couverture de pique-nique sous les étoiles."
 
 #: site/features.html
 msgid "Playback"
@@ -356,12 +376,10 @@ msgid "A silent clip: in the Adjust panel beside a film, a slider curves the scr
 msgstr "Un clip muet : dans le panneau Ajuster, à côté d’un film, un curseur courbe l’écran, puis un autre éclaircit l’image"
 
 #: site/features.html
-#: site/index.html
 msgid "Play the clip"
 msgstr "Lire le clip"
 
 #: site/features.html
-#: site/index.html
 msgid "Stop the clip"
 msgstr "Arrêter le clip"
 
@@ -648,7 +666,6 @@ msgid "Hide a source until you enter its PIN."
 msgstr "Cachez une source jusqu’à la saisie de son code PIN."
 
 #: site/features.html
-#: site/index.html
 msgid "FramePlayerX's Frame controller settings: both Steam Frame controllers, with what each button does"
 msgstr "Les réglages de la manette du Frame dans FramePlayerX : les deux manettes du Steam Frame, avec l’action de chaque bouton"
 
@@ -915,36 +932,12 @@ msgid "tone mapped for the Frame's display, scene by scene"
 msgstr "adaptés à l’écran du Frame, scène par scène"
 
 #: site/index.html
-msgid "A look around"
-msgstr "Un tour d’horizon"
+msgid "Spatial sound"
+msgstr "Son spatial"
 
 #: site/index.html
-msgid "A silent clip: a film is picked in the library, a cinema with leather recliners opens around it, and its lights go down"
-msgstr "Un clip muet : un film est choisi dans la bibliothèque, un cinéma aux fauteuils inclinables en cuir s’ouvre autour, et ses lumières s’éteignent"
-
-#: site/index.html
-msgid "<strong>Five cinemas for flat videos</strong> Leather recliners under neon lights, a stadium hall with red velvet seats, a grand hall with a giant screen, a den high over Manhattan or a picnic blanket under the stars. The lights dim as the film starts. <a href=\"/features#cinema-title\">The cinemas</a>"
-msgstr "<strong>Cinq cinémas pour les vidéos plates</strong> Des fauteuils en cuir sous les néons, une salle en gradins aux sièges de velours rouge, une grande salle à l’écran géant, un cocon au-dessus de Manhattan ou une couverture de pique-nique sous les étoiles. Les lumières baissent quand le film commence. <a href=\"/features#cinema-title\">Les cinémas</a>"
-
-#: site/index.html
-msgid "A Jellyfin server in FramePlayerX: its libraries of films, 3D films and VR videos, and the videos to continue watching"
-msgstr "Un serveur Jellyfin dans FramePlayerX : ses bibliothèques de films, de films 3D et de vidéos VR, et les vidéos à reprendre"
-
-#: site/index.html
-msgid "<strong>Your media server</strong> Jellyfin, Emby and Plex, with transcoding, watch progress and seek previews, plus network shares, DLNA, and DeoVR and HereSphere servers. <a href=\"/features#sources-title\">Where videos come from</a>"
-msgstr "<strong>Votre serveur multimédia</strong> Jellyfin, Emby et Plex, avec transcodage, progression et aperçus, plus les partages réseau, DLNA, et les serveurs DeoVR et HereSphere. <a href=\"/features#sources-title\">D’où viennent les vidéos</a>"
-
-#: site/index.html
-msgid "The Up next queue in FramePlayerX, with buttons to save it as a playlist, shuffle it and loop it"
-msgstr "La file À suivre dans FramePlayerX, avec des boutons pour l’enregistrer comme playlist, la mélanger et la lire en boucle"
-
-#: site/index.html
-msgid "<strong>Up next and playlists</strong> Queue videos from any source, shuffle or loop them, and save the queue as a playlist. <a href=\"/features#library-title\">Your library</a>"
-msgstr "<strong>À suivre et playlists</strong> Mettez en file des vidéos de n’importe quelle source, mélangez-les ou lisez-les en boucle, et enregistrez la file comme playlist. <a href=\"/features#library-title\">Votre bibliothèque</a>"
-
-#: site/index.html
-msgid "<strong>Your controls</strong> Choose what each button does, use a keyboard or mouse, or go hands-free with head pointing or hand tracking. <a href=\"/features#control-title\">Control</a>"
-msgstr "<strong>Vos commandes</strong> Choisissez l’action de chaque bouton, utilisez un clavier ou une souris, ou passez en mains libres en pointant avec la tête ou avec le suivi des mains. <a href=\"/features#control-title\">Commandes</a>"
+msgid "5.1, 7.1 and 360° audio stays in place around you as you turn your head"
+msgstr "le son 5.1, 7.1 et à 360° reste en place autour de vous quand vous tournez la tête"
 
 #: site/index.html
 msgid "Made for watching in VR"
@@ -975,12 +968,12 @@ msgid "See your room around the people in passthrough videos, or in place of a g
 msgstr "Voyez votre pièce autour des personnes dans les vidéos en passthrough, ou à la place d’un fond vert ou bleu."
 
 #: site/index.html
-msgid "Watch offline"
-msgstr "Regarder hors ligne"
+msgid "Your media server"
+msgstr "Votre serveur multimédia"
 
 #: site/index.html
-msgid "Download videos from shares and media servers to the headset or a card, and watch without a connection."
-msgstr "Téléchargez des vidéos de partages et de serveurs multimédias sur le casque ou une carte, et regardez-les sans connexion."
+msgid "Jellyfin, Emby and Plex, with watch progress and seek previews, and downloads to watch offline."
+msgstr "Jellyfin, Emby et Plex, avec progression, aperçus et téléchargements à regarder hors connexion."
 
 #: site/index.html
 msgid "Every feature"
