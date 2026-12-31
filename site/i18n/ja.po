@@ -204,8 +204,8 @@ msgid "Features · FramePlayerX"
 msgstr "機能 · FramePlayerX"
 
 #: site/features.html
-msgid "Everything FramePlayerX does: video formats, hardware decoding up to 8K, HDR, five cinemas, media servers, downloads, subtitles, a phone remote, a PC version and more."
-msgstr "FramePlayerX の全機能：映像形式、最大 8K のハードウェアデコード、HDR、5 つのシアター、メディアサーバー、ダウンロード、字幕、スマホのリモコン、PC 版など。"
+msgid "Everything FramePlayerX does: video formats, hardware decoding up to 8K, HDR, cinemas, media servers, downloads, subtitles, a phone remote, a PC version and more."
+msgstr "FramePlayerX の全機能：映像形式、最大 8K のハードウェアデコード、HDR、シアター、メディアサーバー、ダウンロード、字幕、スマホのリモコン、PC 版など。"
 
 #: site/features.html
 msgid "Everything FramePlayerX does. The <a href=\"/guide\">user guide</a> explains how to use each part."
@@ -217,8 +217,8 @@ msgid "Cinema"
 msgstr "シアター"
 
 #: site/features.html
-msgid "Watch flat videos in one of five virtual cinemas. Choose your row, how curved the screen is, the size of the Den's screen or how close you sit in the Park. The lights dim when the film starts and come back up when you pause, and you set how dark they go and how fast. Indoors, the picture softly lights the walls and seats in its own colours, as strongly as you like."
-msgstr "フラット映像を 5 つの仮想シアターで楽しめます。座る列、画面の湾曲、「隠れ家」の画面の大きさ、「公園」での画面との距離を選べます。映画が始まると照明が落ち、一時停止すると戻ります。どこまで、どのくらいの速さで暗くするかも決められます。屋内では、映像の色が壁や座席をやわらかく照らします。強さはお好みで調整できます。"
+msgid "Watch flat videos in a virtual cinema. Choose where you sit, how curved the screen is and how far the lights dim. They go down when the film starts and come back up when you pause, and the picture softly lights the room in its own colours."
+msgstr "フラット映像を仮想シアターで楽しめます。座る場所、画面の湾曲、照明をどこまで暗くするかを選べます。映画が始まると照明が落ち、一時停止すると戻ります。映像の色が室内をやわらかく照らします。"
 
 #: site/features.html
 msgid "The Grand"
@@ -741,12 +741,10 @@ msgid "FramePlayerX also runs on a Windows or Linux PC with SteamVR and streams 
 msgstr "FramePlayerX は、SteamVR のある Windows か Linux の PC でも動き、Steam Link で Steam Frame に映像を送ります。<a href=\"/guide/on-a-pc#other-headsets\">ほかの SteamVR ヘッドセット</a>でも動くはずです。ガイドに<a href=\"/guide/on-a-pc#whats-different-on-a-pc\">別の説明がある</a>場合を除き、このページの機能はすべて使えます。"
 
 #: site/features.html
-#: site/index.html
 msgid "A PC screen and a VR headset showing the same ride through the Alps, with light running from the PC to the headset"
 msgstr "同じアルプスの映像を映す PC の画面と VR ヘッドセット。PC からヘッドセットへ光が走っている"
 
 #: site/features.html
-#: site/index.html
 msgid "Your graphics card"
 msgstr "お使いのグラフィックカード"
 
@@ -764,12 +762,10 @@ msgid "On a PC that has two, as many laptops do, pick the one the player and Ste
 msgstr "多くのノート PC のように 2 つある PC では、プレーヤーと SteamVR を動かすほうを選べます。選んだ内容はプレーヤーが記憶します。"
 
 #: site/features.html
-#: site/index.html
 msgid "Videos on the PC"
 msgstr "PC 上の映像"
 
 #: site/features.html
-#: site/index.html
 msgid "Play from its folders and drives, and from the same shares and media servers as on the headset."
 msgstr "PC のフォルダーやドライブからも、ヘッドセットと同じ共有やメディアサーバーからも再生できます。"
 
@@ -952,6 +948,46 @@ msgid "Jellyfin, Emby, Plex, DLNA and network shares, and add-ons that anyone ca
 msgstr "Jellyfin、Emby、Plex、DLNA、ネットワーク共有に対応し、アドオンはだれでも作れます"
 
 #: site/index.html
+msgid "From your server to the big screen"
+msgstr "サーバーから大スクリーンへ"
+
+#: site/index.html
+msgid "Pick a source"
+msgstr "ソースを選ぶ"
+
+#: site/index.html
+msgid "FramePlayerX's Home page, with the last film watched and a row of sources, among them Jellyfin, Plex and Emby"
+msgstr "FramePlayerX のホーム画面。最後に観た映画と、Jellyfin、Plex、Emby などのソースが並ぶ"
+
+#: site/index.html
+msgid "Jellyfin, Emby, Plex, network folders and more."
+msgstr "Jellyfin、Emby、Plex、ネットワークフォルダーなど。"
+
+#: site/index.html
+msgid "Pick a film"
+msgstr "映画を選ぶ"
+
+#: site/index.html
+msgid "A Jellyfin server in FramePlayerX, with its libraries and the videos to continue watching"
+msgstr "FramePlayerX で開いた Jellyfin サーバー。ライブラリと、視聴途中の動画が並ぶ"
+
+#: site/index.html
+msgid "Your libraries, and where you left off."
+msgstr "ライブラリも、続きから観る動画も。"
+
+#: site/index.html
+msgid "Take a seat"
+msgstr "席に着く"
+
+#: site/index.html
+msgid "A huge cinema in FramePlayerX, with a girl and her dog looking out over mountains on its screen"
+msgstr "FramePlayerX の巨大なシアター。スクリーンには、山々を見渡す少女と犬"
+
+#: site/index.html
+msgid "The lights go down and it plays."
+msgstr "照明が落ちて、映画が始まります。"
+
+#: site/index.html
 msgid "Made for watching in VR"
 msgstr "VR で見るために作られています"
 
@@ -990,30 +1026,6 @@ msgstr "Jellyfin、Emby、Plex に対応。視聴の進み具合やシークの�
 #: site/index.html
 msgid "Every feature"
 msgstr "全機能を見る"
-
-#: site/index.html
-msgid "On your PC too"
-msgstr "PC でも"
-
-#: site/index.html
-msgid "The PC version looks and works the same in the headset, but the PC does the work. It streams to the Steam Frame through Steam Link, and should work with <a href=\"/guide/on-a-pc#other-headsets\">other SteamVR headsets</a> too."
-msgstr "PC 版はヘッドセットの中では見た目も使い方も同じですが、処理は PC が行います。Steam Link で Steam Frame に映像を送り、<a href=\"/guide/on-a-pc#other-headsets\">ほかの SteamVR ヘッドセット</a>でも動くはずです。"
-
-#: site/index.html
-msgid "It decodes and draws the video, for those too demanding for the headset."
-msgstr "映像のデコードと描画を PC が行うので、ヘッドセットには負担の大きい映像に向いています。"
-
-#: site/index.html
-msgid "Windows and Linux"
-msgstr "Windows と Linux"
-
-#: site/index.html
-msgid "You need SteamVR, with Windows 10 or 11 or a 64-bit Linux. <a href=\"/install#pc-title\">Install it on a PC</a>"
-msgstr "SteamVR と、Windows 10 か 11、または 64 ビットの Linux が必要です。<a href=\"/install#pc-title\">PC にインストールする</a>"
-
-#: site/index.html
-msgid "More about the PC version"
-msgstr "PC 版についてもっと詳しく"
 
 #: site/index.html
 msgid "Get started"

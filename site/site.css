@@ -528,7 +528,7 @@ code {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 1.5rem clamp(1.25rem, 2.25vw, 2rem);
-  padding-block: clamp(0.5rem, 2vw, 1.5rem);
+  padding-block: clamp(0.5rem, 2vw, 1.5rem) clamp(2.25rem, 4vw, 3rem);
 }
 
 .specs div {
@@ -553,16 +553,21 @@ code {
 /* Sections */
 
 .section {
-  padding-block: clamp(3.5rem, 7vw, 5.5rem);
+  padding-block: clamp(2.25rem, 4vw, 3rem);
 }
 
-.band {
+/* Every other section is shaded, from the first, on a page with several. */
+.section:nth-child(odd of .section):not(:only-of-type) {
   border-block: 1px solid var(--line);
   background: var(--bg-alt);
 }
 
 .section-head {
   max-width: 42rem;
+}
+
+.section-head.full {
+  max-width: none;
 }
 
 h2 {
@@ -708,11 +713,11 @@ h3 {
   pointer-events: none;
 }
 
-.rooms img {
+.rooms > img {
   grid-area: 1 / 1 / 2 / -1;
   width: 100%;
   height: auto;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 2 / 1;
   border-radius: var(--radius);
   object-fit: cover;
 }
@@ -732,13 +737,13 @@ h3 {
   color: var(--text);
 }
 
-.rooms p {
+.rooms > p {
   grid-row: 4;
   margin-top: 0.4rem;
   color: var(--text-2);
 }
 
-.rooms img, .rooms p {
+.rooms > img, .rooms > p {
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.35s, visibility 0.35s;
@@ -781,8 +786,326 @@ h3 {
   visibility: visible;
 }
 
+/* In a window too short to show it all, the text goes beside the picture. */
+@media (min-width: 60.01rem) and (max-height: 77rem) {
+  .wrap:has(> .rooms:not(.tour)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
+    align-items: center;
+    gap: clamp(2rem, 4.5vw, 4rem);
+  }
+
+  .rooms:not(.tour) {
+    margin-top: 0;
+  }
+
+  .rooms:not(.tour) > img {
+    aspect-ratio: 16 / 9;
+  }
+
+  .rooms:not(.tour) > p {
+    grid-column: 1 / -1;
+  }
+}
+
 .more {
   margin-top: 1.25rem;
+}
+
+/* From a server to the cinema, on the main page. The three pictures are for
+   those who ask for less motion; the others see one that moves. tour.js counts
+   --at from 0 to 1.24, and every animation stands still at that moment: --from
+   is when it starts, and what lasts 1 s ends at 1. */
+
+.tour {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tour > img, .tour-view {
+  max-height: max(20rem, 100svh - 19.5rem);
+  aspect-ratio: 16 / 10;
+}
+
+.tour-view {
+  display: none;
+}
+
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .tour > img {
+    display: none;
+  }
+
+  .tour-view {
+    position: relative;
+    display: block;
+    grid-area: 1 / 1 / 2 / -1;
+    width: 100%;
+    overflow: hidden;
+    border-radius: var(--radius);
+    background: #000;
+  }
+
+  /* From the end back to the start through black. */
+  .tour-view::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: #000;
+    animation: tour-black 1.24s linear calc(var(--at, 0) * -1s) both paused;
+  }
+
+  .tour-view * {
+    animation: 1s linear calc((var(--from, 0) - var(--at, 0)) * 1s) both paused;
+  }
+
+  .tour-view i, .tour-view img, .tour-view video {
+    position: absolute;
+    max-width: none;
+  }
+
+  .tour-sky {
+    inset: -4%;
+    width: 108%;
+    height: 108%;
+    object-fit: cover;
+    animation-name: tour-sky;
+  }
+
+  .tour-zoom {
+    position: absolute;
+    inset: 0;
+    perspective: 90rem;
+    transform-origin: var(--card-x) var(--card-y);
+    animation-name: tour-zoom;
+    animation-timing-function: cubic-bezier(0.6, 0, 0.5, 1);
+  }
+
+  /* In the panel's own pixels, 1600 by 1000. */
+  .tour-panel {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 1600px;
+    height: 1000px;
+    border-radius: 40px;
+    background: url("/media/tour-panel.webp");
+    box-shadow: 0 30px 80px rgb(0 0 0 / 0.6);
+    transform-origin: 0 0;
+    animation-name: tour-panel;
+    animation-timing-function: ease-in-out;
+  }
+
+  .tour-home {
+    inset: 0;
+    border-radius: inherit;
+    background: url("/media/tour-home.webp");
+    animation-name: tour-home;
+  }
+
+  .tour-server {
+    top: 594px;
+    left: 700px;
+    width: 370px;
+    height: 230px;
+    background: url("/media/tour-server.webp");
+    animation-name: tour-server;
+  }
+
+  .tour-view .tour-piece {
+    top: calc(var(--y) * 1px);
+    left: calc(var(--x) * 1px);
+    width: calc(var(--w) * 1px);
+    height: calc(var(--h) * 1px);
+    background: url("/media/tour-jellyfin.webp") calc(var(--x) * -1px) calc(var(--y) * -1px);
+    animation-name: tour-piece;
+    animation-duration: 0.06s;
+    animation-timing-function: ease-out;
+  }
+
+  .tour-view .tour-spring {
+    --from: 0.53;
+    top: 626px;
+    left: 14px;
+    width: 364px;
+    height: 214px;
+    background: url("/media/tour-spring.webp");
+    animation-name: tour-in;
+    animation-duration: 0.02s;
+  }
+
+  .tour-film {
+    top: 639px;
+    left: 29px;
+    width: 332px;
+    height: 187px;
+    animation-name: tour-film;
+  }
+
+  .tour-dot {
+    top: -9px;
+    left: -9px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 0 0 1px rgb(20 40 70 / 0.5), 0 0 14px rgb(150 200 255 / 0.7);
+    animation-name: tour-dot;
+    animation-timing-function: ease-in-out;
+  }
+
+  /* Drawn 1000 pixels long, from the dot to the hand. */
+  .tour-laser {
+    top: -3px;
+    left: 0;
+    width: 1000px;
+    height: 6px;
+    background: linear-gradient(90deg, #dcebff, #9cc3ff);
+    clip-path: polygon(0 36%, 100% 0, 100% 100%, 0 64%);
+    transform-origin: 0 50%;
+    animation-name: tour-laser;
+  }
+
+  .tour-hall {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: var(--hall-width);
+    margin-left: calc(var(--hall-width) / -2);
+    margin-top: calc(var(--hall-width) / -3.2);
+    aspect-ratio: 1.6;
+    transform-origin: 50% 48.5%;
+    animation-name: tour-hall;
+    animation-timing-function: ease-in-out;
+  }
+
+  .tour-hall video, .tour-lit {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .tour-lit {
+    animation-name: tour-lit;
+  }
+
+  .tour-screen {
+    top: 22.83%;
+    left: 27.03%;
+    width: 45.91%;
+    height: 51.33%;
+    object-fit: cover;
+    animation-name: tour-screen;
+  }
+
+  .tour[data-playing] input:checked + label::before {
+    animation: room var(--lasts) linear calc((var(--from) - var(--at, 0)) * 1s) both paused;
+  }
+
+  .tour label:nth-of-type(1) {
+    --from: 0;
+    --lasts: 0.24s;
+  }
+
+  .tour label:nth-of-type(2) {
+    --from: 0.24;
+    --lasts: 0.37s;
+  }
+
+  .tour label:nth-of-type(3) {
+    --from: 0.61;
+    --lasts: 0.59s;
+  }
+}
+
+@media (max-width: 38rem) {
+  .tour > img, .tour-view {
+    aspect-ratio: 4 / 5;
+  }
+}
+
+@keyframes tour-black {
+  from { opacity: 1; }
+  2%, 96% { opacity: 0; }
+  99%, to { opacity: 1; }
+}
+
+@keyframes tour-sky {
+  from { transform: translateX(-3%); }
+  62% { transform: translateX(3%); opacity: 1; }
+  72%, to { transform: translateX(3%); opacity: 0; }
+}
+
+@keyframes tour-panel {
+  from { transform: rotateX(4deg) rotateY(-13deg) scale(var(--panel)) translate(var(--left), -500px); }
+  8% { transform: rotateX(4deg) rotateY(-11deg) scale(var(--panel)) translate(var(--left), -500px); }
+  17%, 24% { transform: rotateX(2deg) rotateY(-6deg) scale(var(--panel)) translate(var(--server), -500px); }
+  44% { transform: rotateX(2deg) rotateY(7deg) scale(var(--panel)) translate(var(--left), -500px); }
+  60%, to { transform: rotateX(0) rotateY(0) scale(var(--panel)) translate(var(--left), -500px); }
+}
+
+/* Into the card's picture, until it fills the view. */
+@keyframes tour-zoom {
+  from, 60% { transform: none; }
+  76% { transform: translate(var(--card-dx), var(--card-dy)) scale(var(--card)); visibility: visible; }
+  78%, to { transform: translate(var(--card-dx), var(--card-dy)) scale(var(--card)); visibility: hidden; }
+}
+
+@keyframes tour-home {
+  from, 22% { opacity: 1; }
+  26%, to { opacity: 0; }
+}
+
+@keyframes tour-server {
+  from, 14% { opacity: 0; }
+  15.5%, 22% { opacity: 1; }
+  26%, to { opacity: 0; }
+}
+
+@keyframes tour-piece {
+  from { opacity: 0; transform: translateY(36px); }
+}
+
+@keyframes tour-in {
+  from { opacity: 0; }
+}
+
+@keyframes tour-film {
+  from, 61% { opacity: 0; border-radius: 14px; }
+  64% { opacity: 1; border-radius: 14px; }
+  74%, to { opacity: 1; border-radius: 0; }
+}
+
+@keyframes tour-dot {
+  from, 3% { transform: translate(1290px, 850px); }
+  16%, 19% { transform: translate(944px, 742px); }
+  20% { transform: translate(944px, 742px) scale(0.6); }
+  21%, 27% { transform: translate(944px, 742px); }
+  42% { transform: translate(760px, 610px); }
+  54%, 58% { transform: translate(236px, 762px); }
+  59% { transform: translate(236px, 762px) scale(0.6); }
+  60% { transform: translate(236px, 762px); opacity: 1; }
+  62%, to { transform: translate(236px, 762px); opacity: 0; }
+}
+
+@keyframes tour-laser {
+  from, 60% { opacity: 0.9; }
+  62%, to { opacity: 0; }
+}
+
+@keyframes tour-hall {
+  from, 75.9% { transform: translateY(var(--hall-shift)) scale(var(--hall)); opacity: 0; }
+  76%, 77% { transform: translateY(var(--hall-shift)) scale(var(--hall)); opacity: 1; }
+  90%, to { transform: none; opacity: 1; }
+}
+
+@keyframes tour-screen {
+  from, 86% { opacity: 1; }
+  90%, to { opacity: 0; }
+}
+
+@keyframes tour-lit {
+  from, 89% { opacity: 1; }
+  97%, to { opacity: 0; }
 }
 
 /* Install */
@@ -956,7 +1279,7 @@ h3 {
 /* Pages other than Home */
 
 .page-head {
-  padding-block: clamp(2rem, 5vw, 3.5rem) clamp(1.5rem, 3vw, 2.25rem);
+  padding-block: 2.25rem;
 }
 
 .page-head h1 {
@@ -966,13 +1289,16 @@ h3 {
 }
 
 .page-head p {
-  max-width: 42rem;
   margin-top: 1rem;
   color: var(--text-2);
   font-size: 1.125rem;
 }
 
-.page-head + .section:not(.band) {
+.page-head:has(+ .section:only-of-type) {
+  padding-bottom: clamp(1.5rem, 3vw, 2.25rem);
+}
+
+.page-head + .section:only-of-type {
   padding-top: 0;
 }
 
@@ -1719,6 +2045,10 @@ html:not(:lang(en)) :is(main, .footer-links) a[hreflang="en"]:not([lang])::after
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 
+  .rooms > img {
+    aspect-ratio: 16 / 9;
+  }
+
   .rooms label {
     grid-column: span 2;
   }
@@ -1727,7 +2057,7 @@ html:not(:lang(en)) :is(main, .footer-links) a[hreflang="en"]:not([lang])::after
     grid-area: 3 / span 3;
   }
 
-  .rooms p {
+  .rooms > p {
     grid-column: 1 / -1;
     margin-top: 0.75rem;
   }
