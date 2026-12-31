@@ -549,6 +549,9 @@ pub struct HttpClient {
     everywhere: Vec<(String, String)>,
     /// How `auth` fares, when it is a user name and password.
     sign_in: Option<Arc<SignIn>>,
+    /// Where the files it opens count their reads, when not in counters of
+    /// their own.
+    net: Option<Arc<fp_core::NetCounters>>,
     opts: HttpOptions,
 }
 
@@ -573,6 +576,7 @@ impl HttpClient {
             headers: Vec::new(),
             everywhere: Vec::new(),
             sign_in: credentials.map(|_| Arc::default()),
+            net: None,
             opts,
         }
     }
@@ -595,6 +599,13 @@ impl HttpClient {
     /// and `Cookie` only to the origin of [`HttpClient::scoped_to`].
     pub(crate) fn with_headers_everywhere(mut self, headers: Vec<(String, String)>) -> Self {
         self.everywhere = headers;
+        self
+    }
+
+    /// The files it opens count their reads in `net`: a video read at a new
+    /// address goes on with the counters the player has.
+    pub(crate) fn counting_in(mut self, net: Option<Arc<fp_core::NetCounters>>) -> Self {
+        self.net = net;
         self
     }
 
@@ -630,6 +641,7 @@ impl HttpClient {
             headers: Vec::new(),
             everywhere: Vec::new(),
             sign_in: None,
+            net: None,
             opts,
         }
     }
@@ -649,6 +661,7 @@ impl HttpClient {
             headers,
             everywhere: Vec::new(),
             sign_in: None,
+            net: None,
             opts,
         }
     }
@@ -2000,7 +2013,8 @@ impl HttpFile {
         let bs = client.block();
         let (fetcher, first) = probed(client, url, bs, probe)?;
         let whole = whole_start(&fetcher, &first, bs);
-        let src = CachedSource::new(fetcher, &client.opts.cache);
+        let net = client.net.clone().unwrap_or_default();
+        let src = CachedSource::counted(fetcher, &client.opts.cache, net);
         if whole {
             src.seed(0, first);
         }
