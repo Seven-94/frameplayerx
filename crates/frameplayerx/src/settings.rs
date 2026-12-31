@@ -760,6 +760,15 @@ impl Settings {
         }
     }
 
+    /// What `source` starts with when it is added, here or as a copy in a
+    /// new profile.
+    pub fn new_source(&mut self, source: &fp_sources::SourceConfig) {
+        // Its folders can hold one video many times over, to choose from.
+        if source.kind() == fp_sources::SourceKind::AddOn {
+            self.set_queue_all(source.id(), false);
+        }
+    }
+
     /// Adjustments for a video that has none saved: the defaults, following
     /// the global chroma key, comfort focus, background, cinema seat, room
     /// screen size, screen glow, dimming, film light, subtitle colour and

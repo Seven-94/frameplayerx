@@ -409,8 +409,8 @@ pub fn start(
     Ok(())
 }
 
-/// A new profile's settings: the headset's from `from`, and the PINs of the
-/// `sources` it has from there.
+/// A new profile's settings: the headset's from `from`, the PINs of the
+/// `sources` it has from there, and what those start with when added.
 fn first_settings(
     sources: &[fp_sources::SourceConfig],
     from: &crate::settings::Settings,
@@ -426,6 +426,9 @@ fn first_settings(
         .filter(|(id, _)| sources.iter().any(|s| s.id() == id.as_str()))
         .map(|(id, pin)| (id.clone(), pin.clone()))
         .collect();
+    for s in sources {
+        settings.new_source(s);
+    }
     settings
 }
 
@@ -505,6 +508,19 @@ mod tests {
         }
         let new = first_settings(&[share("copied"), share("open")], &from);
         assert_eq!(new.source_pins, [("copied".into(), "copied".into())].into());
+    }
+
+    #[test]
+    fn a_copied_add_on_starts_without_queue_all() {
+        let source = |json| -> fp_sources::SourceConfig { serde_json::from_value(json).unwrap() };
+        let add_on = source(serde_json::json!({
+            "type": "add_on", "id": "films", "name": "Films", "add_on": "films"
+        }));
+        let share = source(serde_json::json!({
+            "type": "smb", "id": "nas", "name": "NAS", "host": "nas", "share": "films"
+        }));
+        let new = first_settings(&[add_on, share], &crate::settings::Settings::default());
+        assert!(!new.queue_all("films") && new.queue_all("nas"));
     }
 
     #[test]
