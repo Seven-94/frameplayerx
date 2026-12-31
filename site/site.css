@@ -562,14 +562,6 @@ code {
   background: var(--bg-alt);
 }
 
-.section-head {
-  max-width: 42rem;
-}
-
-.section-head.full {
-  max-width: none;
-}
-
 h2 {
   font-size: clamp(1.625rem, 1.25rem + 1.2vw, 2.125rem);
   line-height: 1.15;
