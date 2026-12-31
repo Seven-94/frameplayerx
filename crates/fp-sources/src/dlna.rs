@@ -382,6 +382,7 @@ fn ext_for_mime(mime: &str) -> Option<&'static str> {
         "video/mp2t" | "video/vnd.dlna.mpeg-tts" => "ts",
         "video/x-flv" => "flv",
         "video/x-ms-wmv" => "wmv",
+        "video/x-ms-asf" => "asf",
         "video/x-m4v" => "m4v",
         "video/ogg" => "ogv",
         "text/srt" | "application/x-subrip" | "text/x-srt" => "srt",

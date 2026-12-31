@@ -549,6 +549,9 @@ pub struct HttpClient {
     everywhere: Vec<(String, String)>,
     /// How `auth` fares, when it is a user name and password.
     sign_in: Option<Arc<SignIn>>,
+    /// Where the files it opens count their reads, when not in counters of
+    /// their own.
+    net: Option<Arc<fp_core::NetCounters>>,
     opts: HttpOptions,
 }
 
@@ -573,6 +576,7 @@ impl HttpClient {
             headers: Vec::new(),
             everywhere: Vec::new(),
             sign_in: credentials.map(|_| Arc::default()),
+            net: None,
             opts,
         }
     }
@@ -595,6 +599,13 @@ impl HttpClient {
     /// and `Cookie` only to the origin of [`HttpClient::scoped_to`].
     pub(crate) fn with_headers_everywhere(mut self, headers: Vec<(String, String)>) -> Self {
         self.everywhere = headers;
+        self
+    }
+
+    /// The files it opens count their reads in `net`: a video read at a new
+    /// address goes on with the counters the player has.
+    pub(crate) fn counting_in(mut self, net: Option<Arc<fp_core::NetCounters>>) -> Self {
+        self.net = net;
         self
     }
 
@@ -630,6 +641,7 @@ impl HttpClient {
             headers: Vec::new(),
             everywhere: Vec::new(),
             sign_in: None,
+            net: None,
             opts,
         }
     }
@@ -649,6 +661,7 @@ impl HttpClient {
             headers,
             everywhere: Vec::new(),
             sign_in: None,
+            net: None,
             opts,
         }
     }
@@ -1548,7 +1561,10 @@ impl HttpFetcher {
         }
         let resp = send(&self.url)?;
         let at = resp.get_uri().to_string();
-        if resp.status().as_u16() == 206 && at != self.url {
+        // A user name and password in `url` are sent apart from it, so
+        // only another address says it was sent on.
+        let sent_on = split_credentials(&self.url).is_ok_and(|(asked, _)| at != asked);
+        if resp.status().as_u16() == 206 && sent_on {
             *lock(&self.sent_to) = Some(at);
         }
         Ok(resp)
@@ -2000,7 +2016,8 @@ impl HttpFile {
         let bs = client.block();
         let (fetcher, first) = probed(client, url, bs, probe)?;
         let whole = whole_start(&fetcher, &first, bs);
-        let src = CachedSource::new(fetcher, &client.opts.cache);
+        let net = client.net.clone().unwrap_or_default();
+        let src = CachedSource::counted(fetcher, &client.opts.cache, net);
         if whole {
             src.seed(0, first);
         }
@@ -2066,6 +2083,32 @@ mod tests {
     use crate::test_server::{TestServer, serve_bytes};
     use std::collections::VecDeque;
     use std::time::Instant;
+
+    #[test]
+    fn a_login_in_the_address_goes_with_every_read() {
+        let server = TestServer::start(|r| match r.header("Authorization") {
+            Some(_) => serve_bytes(r, &vec![7; 300_000], true),
+            None => crate::test_server::resp(401, "", &[]),
+        });
+        let opts = HttpOptions {
+            read_where_sent: true,
+            cache: CacheOptions {
+                block_size: 1 << 16,
+                read_ahead: false,
+                ..CacheOptions::default()
+            },
+            ..HttpOptions::default()
+        };
+        let login = format!("http://bea:{}@", std::process::id());
+        let url = server.url("/v.mkv").replace("http://", &login);
+        let file = HttpClient::new(opts, None).open(&url).unwrap();
+        let mut buf = [0; 4];
+        for at in [200_000, 100_000] {
+            assert_eq!(file.read_at(at, &mut buf).unwrap(), 4);
+        }
+        assert_eq!(server.count(|r| r.header("Authorization").is_none()), 0);
+        assert_eq!(server.requests().len(), 3);
+    }
 
     #[test]
     fn fingerprints_only_two_ranges_and_skips_sequential_http() {

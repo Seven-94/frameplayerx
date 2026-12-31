@@ -3989,8 +3989,8 @@ msgid "Files"
 msgstr "ファイル"
 
 #: docs/USER-GUIDE.md
-msgid "MP4, M4V, MOV, MKV, WebM, AVI, Windows Media (`.wmv`), MPEG (`.mpg`, `.mpeg`), transport streams (`.ts`, `.m2ts`, `.mts`), Blu-ray `.ssif` files and `.iso` images, FLV and OGV"
-msgstr "MP4、M4V、MOV、MKV、WebM、AVI、Windows Media（`.wmv`）、MPEG（`.mpg`、`.mpeg`）、トランスポートストリーム（`.ts`、`.m2ts`、`.mts`）、ブルーレイの `.ssif` ファイルと `.iso` イメージ、FLV、OGV"
+msgid "MP4, M4V, MOV, MKV and 3D MKV (`.mk3d`), WebM, AVI (`.avi`, `.divx`), Windows Media (`.wmv`, `.asf`), MPEG (`.mpg`, `.mpeg`), DVD `.vob` files, transport streams (`.ts`, `.m2ts`, `.mts`, `.m2t`, `.tp`, `.trp`), Blu-ray `.ssif` files and `.iso` images, FLV, F4V and OGV"
+msgstr "MP4、M4V、MOV、MKV と 3D MKV（`.mk3d`）、WebM、AVI（`.avi`、`.divx`）、Windows Media（`.wmv`、`.asf`）、MPEG（`.mpg`、`.mpeg`）、DVD の `.vob` ファイル、トランスポートストリーム（`.ts`、`.m2ts`、`.mts`、`.m2t`、`.tp`、`.trp`）、ブルーレイの `.ssif` ファイルと `.iso` イメージ、FLV、F4V、OGV"
 
 #: docs/USER-GUIDE.md
 msgid "Video"

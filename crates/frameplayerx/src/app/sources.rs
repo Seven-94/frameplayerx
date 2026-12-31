@@ -205,10 +205,7 @@ impl App {
         play_all_limit: Option<usize>,
     ) {
         self.settings.set_play_all_limit(cfg.id(), play_all_limit);
-        // Its folders can hold one video many times over, to choose from.
-        if cfg.kind() == fp_sources::SourceKind::AddOn {
-            self.settings.set_queue_all(cfg.id(), false);
-        }
+        self.settings.new_source(&cfg);
         if !self.check_nfs_root(&cfg, false) {
             self.insert_source(cfg);
         }

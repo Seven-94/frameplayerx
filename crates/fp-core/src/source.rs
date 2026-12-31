@@ -439,8 +439,8 @@ impl Entry {
 
 /// File extensions treated as video.
 pub const VIDEO_EXTENSIONS: &[&str] = &[
-    "mp4", "m4v", "mkv", "webm", "mov", "avi", "ts", "m2ts", "mts", "ssif", "iso", "flv", "wmv",
-    "mpg", "mpeg", "ogv",
+    "mp4", "m4v", "f4v", "mkv", "mk3d", "webm", "mov", "avi", "divx", "ts", "m2ts", "mts", "m2t",
+    "tp", "trp", "ssif", "iso", "flv", "wmv", "asf", "mpg", "mpeg", "vob", "ogv",
 ];
 
 /// File extensions treated as subtitles.
@@ -530,6 +530,7 @@ mod tests {
     fn classifies_names() {
         assert!(is_video_name("a.MP4"));
         assert!(is_video_name("x.y.mkv"));
+        assert!(is_video_name("Film 3D.MK3D"));
         assert!(!is_video_name("a.funscript"));
         assert!(is_script_name("a.funscript"));
         assert!(is_subtitle_name("a.en.srt"));

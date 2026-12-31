@@ -77,7 +77,7 @@ impl App {
             return;
         }
         if let Some(id) = media_of(&self.services.library, &req) {
-            self.ui.open_details(id);
+            self.ui.open_queued_details(id, i);
         }
     }
 
@@ -191,7 +191,10 @@ mod tests {
         let video = library.get(id).unwrap().unwrap();
         assert_eq!(video.location, "/v/b.mp4");
         assert!(library.history(10).unwrap().is_empty());
-        assert_eq!(app.queue.place_of(&video), Some(1));
+        assert_eq!(
+            app.queue.place_of(&video, app.ui.details.queue_row),
+            Some(1)
+        );
         assert_eq!(app.queue.pos, 0, "it isn't played");
 
         app.queue_action(QueueAction::Show);
@@ -205,5 +208,34 @@ mod tests {
         assert_eq!(app.ui.details_here(), None);
         assert!(app.ui.sources.pin_form.is_some(), "its PIN first");
         assert!(rows("smb://nas/film.mp4").is_none());
+    }
+
+    #[test]
+    fn a_video_queued_twice_plays_from_the_row_its_details_came_from() {
+        let settings = Settings {
+            check_updates: false,
+            ..Default::default()
+        };
+        let mut app = App::new(settings, Library::open_in_memory().unwrap());
+        let req = |location: &str| OpenRequest {
+            location: location.into(),
+            ..Default::default()
+        };
+        let list = ["/v/a.mp4", "/v/b.mp4", "/v/c.mp4", "/v/a.mp4"];
+        app.queue.set(list.map(req).to_vec(), 0);
+        app.queue_action(QueueAction::Show);
+        app.queue_action(QueueAction::Details(3));
+        let id = app.ui.details_here().expect("its details");
+        let video = app.services.library.get(id).unwrap().unwrap();
+        assert_eq!(
+            app.queue.place_of(&video, app.ui.details.queue_row),
+            Some(3)
+        );
+
+        app.queue.remove(3);
+        assert_eq!(
+            app.queue.place_of(&video, app.ui.details.queue_row),
+            Some(0)
+        );
     }
 }

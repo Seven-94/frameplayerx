@@ -267,13 +267,20 @@ impl Host {
         }
     }
 
-    /// Opens a video's address, or a subtitle file's.
-    fn open(&self, links: &Links, subtitle: Option<usize>) -> Result<Arc<dyn ByteSource>> {
+    /// Opens a video's address, or a subtitle file's. A video counts its
+    /// reads in `net` when given.
+    fn open(
+        &self,
+        links: &Links,
+        subtitle: Option<usize>,
+        net: Option<Arc<fp_core::NetCounters>>,
+    ) -> Result<Arc<dyn ByteSource>> {
         let client = self
             .client
             .clone()
             .with_headers_everywhere(links.headers.clone())
-            .scoped_to(&links.url);
+            .scoped_to(&links.url)
+            .counting_in(net);
         match subtitle {
             None => client.open_video(&links.url),
             Some(i) => {
@@ -342,7 +349,12 @@ impl Lasting {
             return None;
         }
         let new = self.host.links(&self.args);
-        let new = new.and_then(|links| self.host.open(&links.ok_or(Error::AddOnGone)?, None));
+        // The player has the old one's counters, and the cache reads at
+        // once over several connections only while they say it plays.
+        let new = new.and_then(|links| {
+            let links = links.ok_or(Error::AddOnGone)?;
+            self.host.open(&links, None, old.net())
+        });
         let mut current = self
             .now
             .write()
@@ -664,7 +676,7 @@ impl AddOnSource {
         let host = self.host()?;
         let open = |again| {
             let links = self.links(&host, &args, again)?;
-            host.open(&*links.ok_or(Error::AddOnGone)?, subtitle)
+            host.open(&*links.ok_or(Error::AddOnGone)?, subtitle, None)
         };
         let file = match open(false) {
             Err(e) if ran_out(&e) => open(true)?,
@@ -910,6 +922,7 @@ mod tests {
     struct Until {
         over: std::sync::atomic::AtomicBool,
         size: u64,
+        net: Arc<fp_core::NetCounters>,
     }
 
     impl ByteSource for Until {
@@ -924,6 +937,9 @@ mod tests {
         }
         fn describe(&self) -> String {
             String::new()
+        }
+        fn net(&self) -> Option<Arc<fp_core::NetCounters>> {
+            Some(self.net.clone())
         }
     }
 
@@ -953,9 +969,12 @@ mod tests {
             (9001, long_ago, false),
             (9000, Instant::now(), false),
         ] {
+            let net = Arc::new(fp_core::NetCounters::default());
+            net.set_playing();
             let old = Arc::new(Until {
                 over: false.into(),
                 size,
+                net: net.clone(),
             });
             let video = Lasting {
                 host: host.clone(),
@@ -969,6 +988,8 @@ mod tests {
             old.over.store(true, std::sync::atomic::Ordering::SeqCst);
             assert_eq!(video.read_at(8, &mut buf).is_ok(), goes_on, "{size}");
             assert_eq!(buf == [7; 4], goes_on);
+            // Those the player has.
+            assert!(Arc::ptr_eq(&video.net().unwrap(), &net), "{size}");
         }
         // Not for the last one, whose address had only just been given.
         assert_eq!(server.requests().len(), 2);
