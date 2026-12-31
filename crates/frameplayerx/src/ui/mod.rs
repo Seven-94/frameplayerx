@@ -164,6 +164,13 @@ impl UiState {
     /// Opens video `id`'s details page on the tab showing.
     pub fn open_details(&mut self, id: MediaId) {
         self.details.open = Some((self.screen, id));
+        self.details.queue_row = None;
+    }
+
+    /// Opens the details of video `id`, at `row` of Up next.
+    pub fn open_queued_details(&mut self, id: MediaId, row: usize) {
+        self.open_details(id);
+        self.details.queue_row = Some(row);
     }
 
     /// Closes the details page open on tab `s`, if any.

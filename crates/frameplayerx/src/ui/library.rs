@@ -82,6 +82,8 @@ pub struct Details {
     pub open: Option<(Screen, MediaId)>,
     /// The video whose format drawer is open there.
     pub format_drawer: Option<MediaId>,
+    /// The row of Up next the page was opened from.
+    pub queue_row: Option<usize>,
 }
 
 /// Format filter chips in the library.
@@ -514,7 +516,10 @@ pub(crate) fn open_record(r: &MediaRecord) -> QueueAction {
 /// does; any others, alone.
 fn play_from_details(v: &mut View, r: &MediaRecord, start_at: Option<f64>) -> QueueAction {
     let in_its_place = match v.state.screen {
-        Screen::UpNext => (v.queue.place_of(r)).map(|i| QueueAction::JumpFrom(i, start_at)),
+        Screen::UpNext => {
+            let row = v.queue.place_of(r, v.state.details.queue_row);
+            row.map(|i| QueueAction::JumpFrom(i, start_at))
+        }
         Screen::Playlists => super::playlists::play_from(v, r.id, start_at),
         _ => None,
     };

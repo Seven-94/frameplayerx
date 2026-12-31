@@ -75,11 +75,16 @@ impl Queue {
         Some(req)
     }
 
-    /// Where the library's video `r` is in the list.
-    pub fn place_of(&self, r: &MediaRecord) -> Option<usize> {
-        self.items.iter().position(|q| {
-            q.disc_title == r.disc_title && fp_core::volume::stable(&q.location) == r.location
-        })
+    /// Where the library's video `r` is in the list: at `row`, where its
+    /// details were opened from, while it is still there, as one video can
+    /// be in the list more than once.
+    pub fn place_of(&self, r: &MediaRecord, row: Option<usize>) -> Option<usize> {
+        let is = |i: &usize| {
+            self.items.get(*i).is_some_and(|q| {
+                q.disc_title == r.disc_title && fp_core::volume::stable(&q.location) == r.location
+            })
+        };
+        row.filter(is).or_else(|| (0..self.items.len()).find(is))
     }
 
     /// The one `dir` steps from the current; past either end, round to
@@ -323,9 +328,10 @@ mod tests {
             ..req("disc")
         };
         q.set(vec![req("other"), queued, req("disc")], 0);
-        assert_eq!((q.place_of(&extra), q.place_of(&disc)), (Some(1), Some(2)));
+        let place = |q: &Queue, r: &MediaRecord| q.place_of(r, None);
+        assert_eq!((place(&q, &extra), place(&q, &disc)), (Some(1), Some(2)));
         q.remove(2);
-        assert_eq!(q.place_of(&disc), None);
+        assert_eq!(place(&q, &disc), None);
     }
 
     #[test]
