@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "FramePlayerX no longer crashes as it closes when a server is slow to answer.",
+  "de": "FramePlayerX stürzt beim Beenden nicht mehr ab, wenn ein Server langsam antwortet.",
+  "es": "FramePlayerX ya no falla al cerrarse cuando un servidor tarda en responder.",
+  "fr": "FramePlayerX ne plante plus en se fermant quand un serveur tarde à répondre.",
+  "pl": "FramePlayerX nie ulega już awarii przy zamykaniu, gdy serwer wolno odpowiada.",
+  "ja": "サーバーの応答が遅いときでも、FramePlayerX が終了時にクラッシュしなくなりました。",
+  "zh-CN": "服务器响应缓慢时，FramePlayerX 在关闭时不再崩溃。",
+  "zh-TW": "伺服器回應緩慢時，FramePlayerX 在關閉時不再當機。"
+}
