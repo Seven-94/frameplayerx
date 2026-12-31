@@ -204,8 +204,8 @@ msgid "Features · FramePlayerX"
 msgstr "Funktionen · FramePlayerX"
 
 #: site/features.html
-msgid "Everything FramePlayerX does: video formats, hardware decoding up to 8K, HDR, five cinemas, media servers, downloads, subtitles, a phone remote, a PC version and more."
-msgstr "Alles, was FramePlayerX kann: Videoformate, Hardware-Dekodierung bis 8K, HDR, fünf Kinos, Medienserver, Downloads, Untertitel, eine Fernbedienung fürs Handy, eine PC-Version und mehr."
+msgid "Everything FramePlayerX does: video formats, hardware decoding up to 8K, HDR, cinemas, media servers, downloads, subtitles, a phone remote, a PC version and more."
+msgstr "Alles, was FramePlayerX kann: Videoformate, Hardware-Dekodierung bis 8K, HDR, Kinos, Medienserver, Downloads, Untertitel, eine Fernbedienung fürs Handy, eine PC-Version und mehr."
 
 #: site/features.html
 msgid "Everything FramePlayerX does. The <a href=\"/guide\">user guide</a> explains how to use each part."
@@ -217,8 +217,8 @@ msgid "Cinema"
 msgstr "Kino"
 
 #: site/features.html
-msgid "Watch flat videos in one of five virtual cinemas. Choose your row, how curved the screen is, the size of the Den's screen or how close you sit in the Park. The lights dim when the film starts and come back up when you pause, and you set how dark they go and how fast. Indoors, the picture softly lights the walls and seats in its own colours, as strongly as you like."
-msgstr "Sehen Sie flache Videos in einem von fünf virtuellen Kinos. Wählen Sie Ihre Reihe, die Krümmung der Leinwand, die Größe des Bildschirms im Refugium oder wie nah Sie im Park sitzen. Das Licht geht aus, wenn der Film beginnt, und in der Pause wieder an; wie dunkel es wird und wie schnell, stellen Sie ein. In den Räumen beleuchtet das Bild Wände und Sitze sanft in seinen eigenen Farben, so stark Sie möchten."
+msgid "Watch flat videos in a virtual cinema. Choose where you sit, how curved the screen is and how far the lights dim. They go down when the film starts and come back up when you pause, and the picture softly lights the room in its own colours."
+msgstr "Sehen Sie flache Videos in einem virtuellen Kino. Wählen Sie, wo Sie sitzen, wie stark die Leinwand gekrümmt ist und wie dunkel es wird. Das Licht geht aus, wenn der Film beginnt, und in der Pause wieder an, und das Bild beleuchtet den Raum sanft in seinen eigenen Farben."
 
 #: site/features.html
 msgid "The Grand"
@@ -741,12 +741,10 @@ msgid "FramePlayerX also runs on a Windows or Linux PC with SteamVR and streams 
 msgstr "FramePlayerX läuft auch auf einem Windows- oder Linux-PC mit SteamVR und streamt über Steam Link auf den Steam Frame. Es sollte auch mit <a href=\"/guide/on-a-pc#other-headsets\">anderen SteamVR-Headsets</a> funktionieren. Alles auf dieser Seite gibt es auch dort, außer wo das Handbuch <a href=\"/guide/on-a-pc#whats-different-on-a-pc\">etwas anderes sagt</a>."
 
 #: site/features.html
-#: site/index.html
 msgid "A PC screen and a VR headset showing the same ride through the Alps, with light running from the PC to the headset"
 msgstr "Ein PC-Bildschirm und ein VR-Headset zeigen dieselbe Fahrt durch die Alpen; Licht läuft vom PC zum Headset"
 
 #: site/features.html
-#: site/index.html
 msgid "Your graphics card"
 msgstr "Ihre Grafikkarte"
 
@@ -764,12 +762,10 @@ msgid "On a PC that has two, as many laptops do, pick the one the player and Ste
 msgstr "Hat Ihr PC zwei davon, wie viele Laptops, wählen Sie den, auf dem der Player und SteamVR laufen. Der Player merkt ihn sich."
 
 #: site/features.html
-#: site/index.html
 msgid "Videos on the PC"
 msgstr "Videos auf dem PC"
 
 #: site/features.html
-#: site/index.html
 msgid "Play from its folders and drives, and from the same shares and media servers as on the headset."
 msgstr "Spielen Sie Videos aus seinen Ordnern und Laufwerken ab und von denselben Freigaben und Medienservern wie auf dem Headset."
 
@@ -952,6 +948,46 @@ msgid "Jellyfin, Emby, Plex, DLNA and network shares, and add-ons that anyone ca
 msgstr "Jellyfin, Emby, Plex, DLNA und Netzwerkfreigaben, und Add-ons, die jeder erstellen kann"
 
 #: site/index.html
+msgid "From your server to the big screen"
+msgstr "Von Ihrem Server auf die große Leinwand"
+
+#: site/index.html
+msgid "Pick a source"
+msgstr "Quelle wählen"
+
+#: site/index.html
+msgid "FramePlayerX's Home page, with the last film watched and a row of sources, among them Jellyfin, Plex and Emby"
+msgstr "Die Startseite von FramePlayerX mit dem zuletzt gesehenen Film und einer Reihe von Quellen, darunter Jellyfin, Plex und Emby"
+
+#: site/index.html
+msgid "Jellyfin, Emby, Plex, network folders and more."
+msgstr "Jellyfin, Emby, Plex, Netzwerkordner und mehr."
+
+#: site/index.html
+msgid "Pick a film"
+msgstr "Film wählen"
+
+#: site/index.html
+msgid "A Jellyfin server in FramePlayerX, with its libraries and the videos to continue watching"
+msgstr "Ein Jellyfin-Server in FramePlayerX mit seinen Bibliotheken und den angefangenen Videos"
+
+#: site/index.html
+msgid "Your libraries, and where you left off."
+msgstr "Ihre Bibliotheken und wo Sie aufgehört haben."
+
+#: site/index.html
+msgid "Take a seat"
+msgstr "Platz nehmen"
+
+#: site/index.html
+msgid "A huge cinema in FramePlayerX, with a girl and her dog looking out over mountains on its screen"
+msgstr "Ein riesiges Kino in FramePlayerX; auf der Leinwand blicken ein Mädchen und sein Hund über die Berge"
+
+#: site/index.html
+msgid "The lights go down and it plays."
+msgstr "Das Licht geht aus und der Film läuft."
+
+#: site/index.html
 msgid "Made for watching in VR"
 msgstr "Gemacht fürs Ansehen in VR"
 
@@ -990,30 +1026,6 @@ msgstr "Jellyfin, Emby und Plex mit Wiedergabestand und Vorschau beim Spulen, da
 #: site/index.html
 msgid "Every feature"
 msgstr "Jede Funktion"
-
-#: site/index.html
-msgid "On your PC too"
-msgstr "Auch auf Ihrem PC"
-
-#: site/index.html
-msgid "The PC version looks and works the same in the headset, but the PC does the work. It streams to the Steam Frame through Steam Link, and should work with <a href=\"/guide/on-a-pc#other-headsets\">other SteamVR headsets</a> too."
-msgstr "Die PC-Version sieht im Headset genauso aus und funktioniert genauso, aber der PC übernimmt die Arbeit. Sie streamt über Steam Link auf den Steam Frame und sollte auch mit <a href=\"/guide/on-a-pc#other-headsets\">anderen SteamVR-Headsets</a> funktionieren."
-
-#: site/index.html
-msgid "It decodes and draws the video, for those too demanding for the headset."
-msgstr "Sie dekodiert und zeichnet das Video, wenn es für das Headset zu anspruchsvoll ist."
-
-#: site/index.html
-msgid "Windows and Linux"
-msgstr "Windows und Linux"
-
-#: site/index.html
-msgid "You need SteamVR, with Windows 10 or 11 or a 64-bit Linux. <a href=\"/install#pc-title\">Install it on a PC</a>"
-msgstr "Sie brauchen SteamVR und Windows 10 oder 11 oder ein 64-Bit-Linux. <a href=\"/install#pc-title\">Auf einem PC installieren</a>"
-
-#: site/index.html
-msgid "More about the PC version"
-msgstr "Mehr zur PC-Version"
 
 #: site/index.html
 msgid "Get started"

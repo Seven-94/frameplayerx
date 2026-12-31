@@ -23,6 +23,7 @@
   <link rel="preload" href="/media/film.webp" as="image" type="image/webp" fetchpriority="high">
   <link rel="stylesheet" href="/site.css">
   <script src="/film.js" defer></script>
+  <script src="/tour.js" type="module"></script>
   <script src="/contact.js" defer></script>
 </head>
 <body>
@@ -93,6 +94,56 @@
       </dl>
     </section>
 
+    <section class="section" aria-labelledby="tour-title">
+      <div class="wrap">
+        <h2 id="tour-title">From your server to the big screen</h2>
+        <div class="rooms tour" role="radiogroup" aria-labelledby="tour-title">
+          <div class="tour-view" aria-hidden="true">
+            <img class="tour-sky" src="/media/tour-sky.webp" alt="" width="1280" height="800" loading="lazy" decoding="async">
+            <div class="tour-zoom">
+              <div class="tour-panel">
+                <i class="tour-home"></i>
+                <i class="tour-server"></i>
+                <i class="tour-piece" style="--x: 0; --y: 100; --w: 1600; --h: 100; --from: 0.25"></i>
+                <i class="tour-piece" style="--x: 0; --y: 215; --w: 345; --h: 50; --from: 0.27"></i>
+                <i class="tour-piece" style="--x: 22; --y: 268; --w: 345; --h: 275; --from: 0.28"></i>
+                <i class="tour-piece" style="--x: 367; --y: 268; --w: 345; --h: 275; --from: 0.292"></i>
+                <i class="tour-piece" style="--x: 712; --y: 268; --w: 345; --h: 275; --from: 0.304"></i>
+                <i class="tour-piece" style="--x: 1057; --y: 268; --w: 345; --h: 275; --from: 0.316"></i>
+                <i class="tour-piece" style="--x: 0; --y: 575; --w: 345; --h: 50; --from: 0.32"></i>
+                <i class="tour-piece" style="--x: 22; --y: 628; --w: 345; --h: 275; --from: 0.33"></i>
+                <i class="tour-piece" style="--x: 367; --y: 628; --w: 345; --h: 275; --from: 0.342"></i>
+                <i class="tour-piece" style="--x: 712; --y: 628; --w: 345; --h: 275; --from: 0.354"></i>
+                <i class="tour-piece" style="--x: 1057; --y: 628; --w: 345; --h: 275; --from: 0.366"></i>
+                <i class="tour-piece" style="--x: 0; --y: 930; --w: 345; --h: 70; --from: 0.37"></i>
+                <i class="tour-spring"></i>
+                <img class="tour-film" src="/media/tour-film.webp" alt="" width="1525" height="858" loading="lazy" decoding="async">
+                <i class="tour-dot"></i>
+              </div>
+            </div>
+            <i class="tour-laser"></i>
+            <div class="tour-hall">
+              <video src="/media/tour-hall.mp4" poster="/media/tour-hall.webp" width="1600" height="1000" preload="none" muted loop playsinline disablepictureinpicture></video>
+              <img class="tour-lit" src="/media/tour-hall.webp" alt="" width="1600" height="1000" loading="lazy" decoding="async">
+              <img class="tour-screen" src="/media/tour-film.webp" alt="" width="1525" height="858" loading="lazy" decoding="async">
+            </div>
+          </div>
+          <input type="radio" name="step" id="step-source" checked>
+          <label for="step-source">Pick a source</label>
+          <img src="/media/tour-home.webp" alt="FramePlayerX's Home page, with the last film watched and a row of sources, among them Jellyfin, Plex and Emby" width="1600" height="1000" loading="lazy" decoding="async">
+          <p>Jellyfin, Emby, Plex, network folders and more.</p>
+          <input type="radio" name="step" id="step-film">
+          <label for="step-film">Pick a film</label>
+          <img src="/media/tour-jellyfin.webp" alt="A Jellyfin server in FramePlayerX, with its libraries and the videos to continue watching" width="1600" height="1000" loading="lazy" decoding="async">
+          <p>Your libraries, and where you left off.</p>
+          <input type="radio" name="step" id="step-seat">
+          <label for="step-seat">Take a seat</label>
+          <img src="/media/tour-hall.webp" alt="A huge cinema in FramePlayerX, with a girl and her dog looking out over mountains on its screen" width="1600" height="1000" loading="lazy" decoding="async">
+          <p>The lights go down and it plays.</p>
+        </div>
+      </div>
+    </section>
+
     <section class="section" aria-labelledby="highlights-title">
       <div class="wrap">
         <h2 id="highlights-title">Made for watching in VR</h2>
@@ -126,33 +177,6 @@
       </div>
     </section>
 
-    <section class="section band" aria-labelledby="pc-title">
-      <div class="wrap">
-        <div class="section-head">
-          <h2 id="pc-title">On your PC too</h2>
-          <p>The PC version looks and works the same in the headset, but the PC does the work. It streams to the Steam Frame through Steam Link, and should work with <a href="/guide/on-a-pc#other-headsets">other SteamVR headsets</a> too.</p>
-        </div>
-        <figure class="wide whole">
-          <img src="/media/pc.webp" alt="A PC screen and a VR headset showing the same ride through the Alps, with light running from the PC to the headset" width="1650" height="640" loading="lazy" decoding="async">
-        </figure>
-        <div class="ruled">
-          <div>
-            <h3>Your graphics card</h3>
-            <p>It decodes and draws the video, for those too demanding for the headset.</p>
-          </div>
-          <div>
-            <h3>Videos on the PC</h3>
-            <p>Play from its folders and drives, and from the same shares and media servers as on the headset.</p>
-          </div>
-          <div>
-            <h3>Windows and Linux</h3>
-            <p>You need SteamVR, with Windows 10 or 11 or a 64-bit Linux. <a href="/install#pc-title">Install it on a PC</a></p>
-          </div>
-        </div>
-        <p class="more"><a href="/features#pc-title">More about the PC version</a></p>
-      </div>
-    </section>
-
     <section class="section" aria-labelledby="start-title">
       <div class="wrap">
         <h2 id="start-title">Get started</h2>
@@ -173,7 +197,7 @@
       </div>
     </section>
 
-    <section id="help" class="section band" aria-labelledby="help-title">
+    <section id="help" class="section" aria-labelledby="help-title">
       <div class="wrap">
         <h2 id="help-title">Help and contact</h2>
         <div class="ruled">

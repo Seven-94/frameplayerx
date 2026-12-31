@@ -204,8 +204,8 @@ msgid "Features · FramePlayerX"
 msgstr "功能 · FramePlayerX"
 
 #: site/features.html
-msgid "Everything FramePlayerX does: video formats, hardware decoding up to 8K, HDR, five cinemas, media servers, downloads, subtitles, a phone remote, a PC version and more."
-msgstr "FramePlayerX 的所有功能：影片格式、最高 8K 的硬體解碼、HDR、五間電影院、媒體伺服器、下載、字幕、手機遙控、電腦版等等。"
+msgid "Everything FramePlayerX does: video formats, hardware decoding up to 8K, HDR, cinemas, media servers, downloads, subtitles, a phone remote, a PC version and more."
+msgstr "FramePlayerX 的所有功能：影片格式、最高 8K 的硬體解碼、HDR、電影院、媒體伺服器、下載、字幕、手機遙控、電腦版等等。"
 
 #: site/features.html
 msgid "Everything FramePlayerX does. The <a href=\"/guide\">user guide</a> explains how to use each part."
@@ -217,8 +217,8 @@ msgid "Cinema"
 msgstr "電影院"
 
 #: site/features.html
-msgid "Watch flat videos in one of five virtual cinemas. Choose your row, how curved the screen is, the size of the Den's screen or how close you sit in the Park. The lights dim when the film starts and come back up when you pause, and you set how dark they go and how fast. Indoors, the picture softly lights the walls and seats in its own colours, as strongly as you like."
-msgstr "在五間虛擬電影院中任選一間，觀看平面影片。您可以選擇座位排數、螢幕弧度、小窩的螢幕尺寸，或在公園裡坐得多近。影片開始時燈光會變暗，暫停時再亮起，變暗的程度和速度都由您決定。在室內，畫面會以自己的顏色柔和地照亮牆壁和座椅，強度也可以調整。"
+msgid "Watch flat videos in a virtual cinema. Choose where you sit, how curved the screen is and how far the lights dim. They go down when the film starts and come back up when you pause, and the picture softly lights the room in its own colours."
+msgstr "在虛擬電影院中觀看平面影片。您可以選擇坐在哪裡、螢幕弧度，以及燈光變暗的程度。影片開始時燈光會變暗，暫停時再亮起，畫面也會以自己的顏色柔和地照亮室內。"
 
 #: site/features.html
 msgid "The Grand"
@@ -741,12 +741,10 @@ msgid "FramePlayerX also runs on a Windows or Linux PC with SteamVR and streams 
 msgstr "FramePlayerX 也能在裝有 SteamVR 的 Windows 或 Linux 電腦上執行，並透過 Steam Link 串流到 Steam Frame。<a href=\"/guide/on-a-pc#other-headsets\">其他 SteamVR 頭戴顯示器</a>應該也能使用。此頁的功能全都具備，除非指南<a href=\"/guide/on-a-pc#whats-different-on-a-pc\">另有說明</a>。"
 
 #: site/features.html
-#: site/index.html
 msgid "A PC screen and a VR headset showing the same ride through the Alps, with light running from the PC to the headset"
 msgstr "電腦螢幕和 VR 頭戴顯示器顯示同一段穿越阿爾卑斯山的影片，光線從電腦流向頭戴顯示器"
 
 #: site/features.html
-#: site/index.html
 msgid "Your graphics card"
 msgstr "您的顯示卡"
 
@@ -764,12 +762,10 @@ msgid "On a PC that has two, as many laptops do, pick the one the player and Ste
 msgstr "如果電腦有兩個圖形晶片（許多筆電都是如此），可以選擇播放器和 SteamVR 使用哪一個。播放器會記住您的選擇。"
 
 #: site/features.html
-#: site/index.html
 msgid "Videos on the PC"
 msgstr "電腦上的影片"
 
 #: site/features.html
-#: site/index.html
 msgid "Play from its folders and drives, and from the same shares and media servers as on the headset."
 msgstr "播放電腦資料夾和磁碟機中的影片，以及與頭戴顯示器相同的共用和媒體伺服器上的影片。"
 
@@ -952,6 +948,46 @@ msgid "Jellyfin, Emby, Plex, DLNA and network shares, and add-ons that anyone ca
 msgstr "支援 Jellyfin、Emby、Plex、DLNA 和網路共用，還有任何人都可以製作的附加元件"
 
 #: site/index.html
+msgid "From your server to the big screen"
+msgstr "從您的伺服器到大銀幕"
+
+#: site/index.html
+msgid "Pick a source"
+msgstr "選擇來源"
+
+#: site/index.html
+msgid "FramePlayerX's Home page, with the last film watched and a row of sources, among them Jellyfin, Plex and Emby"
+msgstr "FramePlayerX 的首頁，上方是最近看過的影片，下方是一排來源，其中有 Jellyfin、Plex 和 Emby"
+
+#: site/index.html
+msgid "Jellyfin, Emby, Plex, network folders and more."
+msgstr "Jellyfin、Emby、Plex、網路資料夾等等。"
+
+#: site/index.html
+msgid "Pick a film"
+msgstr "選擇影片"
+
+#: site/index.html
+msgid "A Jellyfin server in FramePlayerX, with its libraries and the videos to continue watching"
+msgstr "FramePlayerX 中的 Jellyfin 伺服器，顯示媒體庫和可繼續觀看的影片"
+
+#: site/index.html
+msgid "Your libraries, and where you left off."
+msgstr "您的媒體庫，以及上次看到的地方。"
+
+#: site/index.html
+msgid "Take a seat"
+msgstr "入座"
+
+#: site/index.html
+msgid "A huge cinema in FramePlayerX, with a girl and her dog looking out over mountains on its screen"
+msgstr "FramePlayerX 中的巨大電影院，銀幕上是一個女孩和她的狗眺望群山"
+
+#: site/index.html
+msgid "The lights go down and it plays."
+msgstr "燈光變暗，影片開始。"
+
+#: site/index.html
 msgid "Made for watching in VR"
 msgstr "專為在 VR 中觀看而設計"
 
@@ -990,30 +1026,6 @@ msgstr "支援 Jellyfin、Emby 和 Plex，具備觀看進度和進度預覽，�
 #: site/index.html
 msgid "Every feature"
 msgstr "查看所有功能"
-
-#: site/index.html
-msgid "On your PC too"
-msgstr "在電腦上也能使用"
-
-#: site/index.html
-msgid "The PC version looks and works the same in the headset, but the PC does the work. It streams to the Steam Frame through Steam Link, and should work with <a href=\"/guide/on-a-pc#other-headsets\">other SteamVR headsets</a> too."
-msgstr "電腦版在頭戴顯示器中的外觀和操作完全相同，但由電腦負責運算。它透過 Steam Link 串流到 Steam Frame，<a href=\"/guide/on-a-pc#other-headsets\">其他 SteamVR 頭戴顯示器</a>應該也能使用。"
-
-#: site/index.html
-msgid "It decodes and draws the video, for those too demanding for the headset."
-msgstr "由它解碼並繪製影片，適合頭戴顯示器難以負荷的影片。"
-
-#: site/index.html
-msgid "Windows and Linux"
-msgstr "Windows 與 Linux"
-
-#: site/index.html
-msgid "You need SteamVR, with Windows 10 or 11 or a 64-bit Linux. <a href=\"/install#pc-title\">Install it on a PC</a>"
-msgstr "需要 SteamVR，以及 Windows 10 或 11，或 64 位元 Linux。<a href=\"/install#pc-title\">在電腦上安裝</a>"
-
-#: site/index.html
-msgid "More about the PC version"
-msgstr "進一步了解電腦版"
 
 #: site/index.html
 msgid "Get started"
