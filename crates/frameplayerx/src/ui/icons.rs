@@ -89,6 +89,7 @@ pub const PLAYLIST: &str = "\u{E6AA}";
 pub const PLAY_CIRCLE: &str = "\u{E3D2}";
 pub const PLUGS_CONNECTED: &str = "\u{EB5A}";
 pub const PLUS: &str = "\u{E3D4}";
+pub const PUZZLE_PIECE: &str = "\u{E596}";
 pub const QUEUE: &str = "\u{E6AC}";
 pub const POWER: &str = "\u{E3DA}";
 pub const QR_CODE: &str = "\u{E3E6}";

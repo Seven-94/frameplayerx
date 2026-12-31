@@ -1,5 +1,6 @@
 //! The form that adds a source, or changes one.
 
+use super::add_on_form::{self, AddOnForm};
 use super::confirm::Confirm;
 use super::fields::{name_field, text_field};
 use super::keyboard::latin_field;
@@ -47,6 +48,7 @@ pub struct SourceForm {
     pub use_quick_connect: bool,
     pub quick_connect: QuickConnect,
     pub plex: plex::Connect,
+    pub add_on: AddOnForm,
     pub removing: Confirm,
     /// Choosing the folder or key file, in place of the form.
     pub picker: Option<PathPicker>,
@@ -106,6 +108,7 @@ impl Default for SourceForm {
             use_quick_connect: true,
             quick_connect: QuickConnect::Idle,
             plex: plex::Connect::default(),
+            add_on: AddOnForm::default(),
             removing: Confirm::default(),
             picker: None,
         }
@@ -125,7 +128,7 @@ pub(super) fn edit(v: &mut View, id: &str) {
     }
 }
 
-fn kinds() -> [(SourceKind, &'static str); 11] {
+fn kinds() -> [(SourceKind, &'static str); 12] {
     [
         (SourceKind::Library, tr!("source-kind-library-desc")),
         (SourceKind::MediaBrowser, tr!("source-kind-jellyfin-desc")),
@@ -138,6 +141,7 @@ fn kinds() -> [(SourceKind, &'static str); 11] {
         (SourceKind::Sftp, tr!("source-kind-sftp-desc")),
         (SourceKind::Nfs, tr!("source-kind-nfs-desc")),
         (SourceKind::Dlna, tr!("source-kind-dlna-desc")),
+        (SourceKind::AddOn, tr!("source-kind-add-on-desc")),
     ]
 }
 
@@ -167,7 +171,7 @@ pub(super) fn address_hint(kind: SourceKind) -> &'static str {
         SourceKind::Smb => "smb://nas.local/videos",
         SourceKind::Sftp => "sftp://pc.local/~/Videos",
         SourceKind::Nfs => "nfs://nas.local/volume1/videos",
-        SourceKind::Dlna => "",
+        SourceKind::Dlna | SourceKind::AddOn => "",
     }
 }
 
@@ -182,7 +186,7 @@ pub(super) fn name_hint(kind: SourceKind) -> &'static str {
         SourceKind::Smb | SourceKind::Nfs => tr!("source-name-hint-smb"),
         SourceKind::Sftp => tr!("source-name-hint-sftp"),
         SourceKind::Local | SourceKind::Library => tr!("source-name-hint-library"),
-        SourceKind::Dlna => tr!("source-name-hint"),
+        SourceKind::Dlna | SourceKind::AddOn => tr!("source-name-hint"),
     }
 }
 
@@ -211,6 +215,8 @@ pub(super) fn add_form(ui: &mut egui::Ui, v: &mut View) {
     };
     let save = if f.kind == SourceKind::Plex {
         plex::form(ui, f, id, v.actions)
+    } else if f.kind == SourceKind::AddOn {
+        add_on_form::form(ui, f, id, v.actions)
     } else if let Some(SourceConfig::Dlna(_)) = &editing {
         dlna_edit_form(ui, f, id)
     } else if f.kind == SourceKind::Dlna {
@@ -291,7 +297,8 @@ fn form_header(
         ui.horizontal_wrapped(|ui| {
             // Tight enough for every type to fit on one line in English.
             ui.spacing_mut().item_spacing = Vec2::new(4.0, 8.0);
-            for (k, _) in kinds() {
+            let offered = |k: &SourceKind| *k != SourceKind::AddOn || fp_sources::addon::AVAILABLE;
+            for k in kinds().map(|(k, _)| k).into_iter().filter(offered) {
                 if widgets::chip_icon(ui, Some(kind_icon(k)), kind_chip_label(k), f.kind == k)
                     .clicked()
                 {
@@ -312,7 +319,7 @@ fn form_header(
 }
 
 fn supports_play_all_limit(kind: SourceKind) -> bool {
-    kind.browsing() == fp_sources::Browsing::Folders
+    kind.browsing() == fp_sources::Browsing::Folders && kind != SourceKind::AddOn
 }
 
 fn form_play_all_limit(form: &SourceForm) -> Result<Option<usize>, String> {
@@ -837,6 +844,10 @@ pub fn edit_form(cfg: &SourceConfig) -> SourceForm {
             f.address = c.location.clone();
             f.parallel_downloads = c.parallel_downloads;
         }
+        SourceConfig::AddOn(c) => {
+            f.add_on = AddOnForm::of(c);
+            f.parallel_downloads = c.parallel_downloads;
+        }
         SourceConfig::Plex(c) => {
             f.address = c.url.clone();
             f.insecure_tls = c.insecure_tls;
@@ -953,7 +964,7 @@ fn folder_rows(
 
 /// Under a field for the path of a folder or file on the headset: a button
 /// to browse for it, then the ones `offered` puts there. Whether to browse.
-fn browse_row(r: &mut widgets::Rows, offered: impl FnOnce(&mut egui::Ui)) -> bool {
+pub(super) fn browse_row(r: &mut widgets::Rows, offered: impl FnOnce(&mut egui::Ui)) -> bool {
     r.content(|ui| {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
@@ -973,10 +984,11 @@ fn browse_row(r: &mut widgets::Rows, offered: impl FnOnce(&mut egui::Ui)) -> boo
 }
 
 /// Opens the folder browser over the form, for one of its fields.
-fn choose(f: &mut SourceForm, what: Pick, actions: &mut Actions) {
+pub(super) fn choose(f: &mut SourceForm, what: Pick, actions: &mut Actions) {
     let path = match what {
         Pick::Folder => &f.address,
         Pick::KeyFile => &f.key_file,
+        Pick::AddOn => "",
     };
     let (picker, list) = PathPicker::open(what, path);
     f.picker = Some(picker);
@@ -1063,6 +1075,9 @@ fn key_locked(f: &SourceForm) -> Option<bool> {
 /// Builds a source configuration from the form, validating the address.
 pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> {
     form_play_all_limit(f)?;
+    if f.kind == SourceKind::AddOn {
+        return add_on_form::build(f, id);
+    }
     if f.kind == SourceKind::Plex {
         return f
             .plex
@@ -1293,7 +1308,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
                 user_id,
             })
         }
-        SourceKind::Plex => return Err(tr!("plex-test-required").into()),
+        SourceKind::Plex | SourceKind::AddOn => return Err(tr!("plex-test-required").into()),
         SourceKind::Dlna => {
             let Some(SourceConfig::Dlna(old)) = &f.editing else {
                 return Err(tr!("source-error-pick-server").into());

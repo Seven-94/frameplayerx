@@ -1,0 +1,8 @@
+{
+  "server": "サーバー",
+  "server-help": "どの PeerTube サーバーでも使えます。これには Blender のオープンムービーがあります。",
+  "newest": "新着",
+  "most-watched": "再生回数の多い順",
+  "answered": "サーバーの応答：{status}",
+  "not-peertube": "このアドレスに PeerTube サーバーはありません"
+}

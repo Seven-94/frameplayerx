@@ -1,11 +1,12 @@
 import { cp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { changelogPage, readReleases } from "./changelog.mjs";
 import { buildGuides } from "./guide.mjs";
 import { localize, problems, readLanguages, readOffers, translateHtml, updateTranslations } from "./languages.mjs";
 import { fillPage, readLayout } from "./layout.mjs";
+import { zip } from "./zip.mjs";
 
 // --update also rewrites site/i18n/ with the texts to translate. --check fails
 // when a translation is missing, names something by another name than the app or
@@ -35,6 +36,15 @@ const fonts = join(root, "crates", "frameplayerx", "assets", "fonts");
 await mkdir(join(output, "fonts"), { recursive: true });
 for (const file of ["Inter-Regular.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf", "Inter-LICENSE.txt"]) {
   await cp(join(fonts, file), join(output, "fonts", file));
+}
+// The example add-ons, ready to add to the app.
+const addOns = join(root, "docs", "add-ons");
+await mkdir(join(output, "add-ons"), { recursive: true });
+for (const name of await readdir(addOns)) {
+  const names = (await readdir(join(addOns, name), { recursive: true })).filter((file) => extname(file));
+  const files = await Promise.all(names.map((file) => file.replaceAll("\\", "/")).sort().map(async (file) => (
+    { name: file, data: await readFile(join(addOns, name, file)) })));
+  await writeFile(join(output, "add-ons", `${name}.zip`), zip(files));
 }
 
 // The page that only opens Frame Control has neither header nor footer.

@@ -1067,6 +1067,28 @@ source-new-key-print = New key: { $key }
 source-new-key-trust = Trust new key
 source-kind-nfs-desc = Linux / NAS NFS export, e.g. nfs://nas.local or nfs://nas.local/volume1/videos
 source-kind-dlna-desc = DLNA media server on your network (Plex, Jellyfin, Emby, Serviio)
+# Short: a source type. An add-on is a file made by someone else that gives the app another kind of source.
+source-kind-add-on = Add-on
+source-kind-add-on-desc = A zip file someone made to give FramePlayerX another kind of source. Choose it with Browse; the ones chosen before are listed beside it.
+# { $sites }: one or more site names, such as example.com, archive.org.
+add-on-contacts = Connects to { $sites }
+# { $address }: such as localhost:9000.
+add-on-needs-program = Needs another program running on this device, at { $address }
+add-on-unchecked = Add-ons are made by other people, and FramePlayerX doesn’t check them. Use only those you trust.
+# For a zip chosen while editing a source.
+add-on-other = That zip is a different add-on. Add a new source to use it.
+# { $field }: the name of a field, such as Password.
+add-on-required = Fill in { $field }
+# Short: a button that adds an empty field to a list of them.
+add-on-add-another = Add another
+# Short: a button on one of several fields.
+add-on-move-up = Move up
+add-on-checking = Checking…
+# A switch in the settings of a source, for an add-on that has several streams of a video, with the description below it.
+add-on-play-first = Play the first stream
+add-on-play-first-desc = Selecting a video plays its first stream, or the one you played last. The ⋯ on it opens its page, with all of them.
+# Short: a button, once an add-on said it can't work with these settings.
+add-on-save-anyway = Save anyway
 # A name field's hint.
 source-name-hint-jellyfin = Optional (e.g. Jellyfin)
 source-name-hint-deovr = Optional (e.g. DeoVR feed)
@@ -1294,6 +1316,23 @@ jf-time-left = { $time } left
 jf-resume-from = Resume from { $time }
 # Short: a chip, the server picks the version.
 jf-version-automatic = Automatic
+# Short: a button beside a row's title, to all of what the row starts.
+catalog-view-all = View all
+catalog-no-lists = This add-on has no lists
+catalog-list-empty = Nothing in this list.
+# { $source }: the name of a source.
+catalog-nothing-found-desc = Nothing in { $source } matches “{ $text }”.
+# What an add-on has a film or episode in, to choose from, over the list of them.
+catalog-streams = Streams
+catalog-streams-asking = Looking for streams…
+catalog-no-streams = No streams found.
+# Short: on the stream that was played last.
+catalog-stream-last = Played last
+jf-no-episodes = No episodes yet.
+jf-season = Season { $number }
+# The season of a series' special episodes.
+jf-specials = Specials
+jf-episode = Episode { $number }
 
 ## Home, history, video details, controller actions, toasts
 
@@ -1601,12 +1640,19 @@ sort-oldest = Oldest
 sort-largest = Largest
 # Short: a sort.
 sort-smallest = Smallest
+# Short: a sort. The order the source itself gives.
+sort-as-listed = As listed
 folders-empty = No videos or folders here.
 folders-no-match = Nothing here matches.
+# A button. { $source } is the name of a source, { $text } what was typed.
+folders-search-all = Search { $source } for “{ $text }”
+# The name of the page of results. { $text } is what was typed.
+folders-found = “{ $text }”
 # Short: the button on the page for choosing a folder.
 picker-use-folder = Use this folder
 picker-no-folders = No folders in here.
 picker-no-keys = No folders or private keys in here.
+picker-no-add-ons = No folders or zip files in here.
 # On a Linux PC, a place to choose a folder from: everything, from /.
 picker-all-folders = All folders
 # Short: a chip beside Queue all in a folder.
@@ -1971,6 +2017,14 @@ error-key-passphrase = { $file } is password-protected and the saved passphrase 
 error-nfs = NFS error: { $error }
 error-nfs-unavailable = NFS unavailable: { $error }
 error-config = invalid source configuration: { $error }
+# { $name }: a source.
+error-add-on-missing = The add-on { $name } uses is no longer on this device. Edit the source and choose its zip again.
+error-add-on-slow = { $name } took too long to answer. Try again in a moment.
+error-add-on-gone = That stream is no longer there. Choose another on the video’s page.
+# { $name }: a source.
+error-add-on-nothing = { $name } found nothing to play for this.
+# { $file }: a file's name.
+error-add-on-file = { $file } can’t be used as an add-on: { $error }
 # $context is what FFmpeg was doing, in English.
 error-ffmpeg = { $context }: { $error }
 error-no-video = no video stream

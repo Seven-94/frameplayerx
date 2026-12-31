@@ -19,11 +19,14 @@
 //! | NFSv3 | [`nfs`] | `nfs://host/export/path` |
 //! | Jellyfin / Emby | [`mediabrowser`] | `mb:<url>#<kind>=<id>` |
 //! | Plex | [`plex`] | `plex://source/<source>/<machine>/<kind>/<id>` |
+//! | Add-on | [`addon`] | `source:` locations with the add-on's own IDs |
 //!
 //! Sources are built from a serializable [`SourceConfig`] with [`build`];
 //! [`save_configs`] / [`load_configs`] persist them (credentials included)
 //! in a 0600 JSON file. Blocking I/O and plain threads only.
 
+#[cfg_attr(not(feature = "add-ons"), allow(dead_code))]
+pub mod addon;
 mod bulk;
 pub mod cache;
 pub mod catalog;
@@ -61,14 +64,14 @@ pub mod webdav;
 
 pub use cache::{CacheOptions, CacheStats};
 pub use catalog::{
-    Catalog, CatalogCapabilities, CatalogFacets, CatalogFilter, CatalogHome, CatalogItem,
-    CatalogKind, CatalogLanguage, CatalogPage, CatalogQuery, CatalogSort, CatalogVersion,
-    CatalogVideoType, CatalogWidth, ExtraKind,
+    Catalog, CatalogCapabilities, CatalogControls, CatalogFacets, CatalogFilter, CatalogHome,
+    CatalogItem, CatalogKind, CatalogLanguage, CatalogPage, CatalogQuery, CatalogSort,
+    CatalogVersion, CatalogVersions, CatalogVideoType, CatalogWidth, ExtraKind,
 };
 pub use config::{
-    Browsing, CardRef, Credentials, DlnaConfig, FeedConfig, HttpConfig, LibraryConfig, LocalConfig,
-    MediaBrowserConfig, NfsConfig, PlexConfig, SftpConfig, SmbConfig, SourceConfig, SourceKind,
-    default_config_path, load_configs, save_configs,
+    AddOnConfig, Browsing, CardRef, Credentials, DlnaConfig, FeedConfig, HttpConfig, LibraryConfig,
+    LocalConfig, MediaBrowserConfig, NfsConfig, PlexConfig, SftpConfig, SmbConfig, SourceConfig,
+    SourceKind, default_config_path, load_configs, save_configs,
 };
 pub use dlna::{DlnaDevice, DlnaSource, SsdpResponse, discover};
 pub use error::{Error, Result};
@@ -147,6 +150,18 @@ pub trait Source: Send + Sync {
 
     /// Lists a folder. `None` lists the root of the source.
     fn list(&self, location: Option<&str>) -> Result<Vec<Entry>>;
+
+    /// What the source had to say when it last listed the folder at
+    /// `location`, besides what is in it.
+    fn notice(&self, _location: Option<&str>) -> Option<String> {
+        None
+    }
+
+    /// The folder that lists what the source finds for `text`, when it can
+    /// search itself. Performs no I/O.
+    fn search_location(&self, _text: &str) -> Option<String> {
+        None
+    }
 
     /// Leaves in `entries`, the listing of the folder at `location`, only what
     /// is right in that folder, for a server that can list more. Browsing
@@ -450,6 +465,7 @@ pub fn build(config: &SourceConfig) -> Result<Box<dyn Source>> {
         SourceConfig::Nfs(c) => Box::new(NfsSource::new(c)?),
         SourceConfig::MediaBrowser(c) => Box::new(MediaBrowserSource::new(c)?),
         SourceConfig::Plex(c) => Box::new(plex::PlexSource::new(c)?),
+        SourceConfig::AddOn(c) => Box::new(addon::AddOnSource::new(c)),
     })
 }
 

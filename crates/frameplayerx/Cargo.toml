@@ -12,6 +12,11 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["add-ons"]
+# Sources people add themselves, run from a zip.
+add-ons = ["fp-sources/add-ons"]
+
 [dependencies]
 # Tells which of the system's fonts egui can read: it panics on others.
 ab_glyph = "0.2.32"

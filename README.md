@@ -29,7 +29,7 @@ A VR video player for the Valve Steam Frame and SteamVR. It plays flat, 180°, 3
 - **Performance**: 8K 60 fps video, including 10-bit, at full frame rate with the display at 120 Hz, eye-tracked foveated rendering and the CPU almost idle
 - **HDR**: HDR10, HLG and Dolby Vision, tone mapped for the Frame's display
 - **Virtual cinemas**: a classic cinema, a luxury one with recliners, a grand hall with a giant screen, a den high over Manhattan and an open-air cinema under the stars, with lights that dim when the film starts and, indoors, the picture softly lighting the walls and seats
-- **Your videos**: in a profile of your own, play from the headset, a microSD card, a USB drive, a network share, Jellyfin, Emby, Plex, or any server with a DeoVR feed or HereSphere API, cast from phone and PC apps that support DLNA, or download videos and whole seasons to watch offline
+- **Your videos**: in a profile of your own, play from the headset, a microSD card, a USB drive, a network share, Jellyfin, Emby, Plex, any server with a DeoVR feed or HereSphere API, or another source through an [add-on](docs/USER-GUIDE.md#add-ons), cast from phone and PC apps that support DLNA, or download videos and whole seasons to watch offline
 - **Watch history, Up next and playlists**: resume where you left off, skip intros and credits, continue to a series' next episode, and queue videos from any source
 - **Sound**: virtual surround sound for 5.1 and 7.1 videos, clearer dialogue and quieter loud scenes
 - **Subtitles**: SRT, ASS, WebVTT, Blu-ray, DVD and more, built into the video, from a separate file or from OpenSubtitles, with a size, position and timing you can change
@@ -91,7 +91,7 @@ To update later, open **Settings › Updates**. To remove it again, see [Uninsta
 | Guide | What's in it |
 |---|---|
 | [User guide](docs/USER-GUIDE.md) ([on the website](https://frameplayerx.org.uk/guide)) | Installing, adding your videos, watching and adjusting them, and what to do when something goes wrong |
-| [Developer guide](docs/DEVELOPMENT.md) ([on the website](https://frameplayerx.org.uk/developers)) | Building and testing, running without a headset, how the code fits together, and releasing |
+| [Developer guide](docs/DEVELOPMENT.md) ([on the website](https://frameplayerx.org.uk/developers)) | Building and testing, running without a headset, how the code fits together, making an add-on, and releasing |
 | [Contributing](CONTRIBUTING.md) | What to do before opening a pull request |
 
 ---
@@ -118,6 +118,7 @@ FramePlayerX comes in English, German, Spanish, French, Polish, Japanese, and Si
 | Video | [FFmpeg](https://ffmpeg.org/) 7.1, the Frame's V4L2 hardware decoder, Vulkan Video and Direct3D 11 on PCs, and [dav1d](https://code.videolan.org/videolan/dav1d) for AV1 in software |
 | Depth | [ZipDepth](https://github.com/fabiotosi92/ZipDepth), run with [ncnn](https://github.com/Tencent/ncnn), to show 2D videos in 3D |
 | Audio | ALSA or PulseAudio's client library, into PipeWire, and WASAPI on Windows |
+| Add-ons | [QuickJS-ng](https://github.com/quickjs-ng/quickjs), which runs their scripts |
 | Storage | SQLite (videos, watch history, adjustments), JSON settings |
 | Builds | `cargo zigbuild` for Linux, on ARM64 and x86-64, against glibc 2.28, and Microsoft's compiler and [Inno Setup](https://jrsoftware.org/isinfo.php) for Windows |
 

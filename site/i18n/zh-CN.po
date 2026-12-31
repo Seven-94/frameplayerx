@@ -332,7 +332,6 @@ msgid "The Frame's own video decoder plays 8-bit and 10-bit HEVC, MV-HEVC, H.264
 msgstr "Frame 自带的视频解码器可播放最高 8K 的 8 位和 10 位 HEVC、MV-HEVC、H.264 和 AV1。文件部分损坏时也能继续播放。其他视频使用软件解码，控制栏会告诉你原因。"
 
 #: site/features.html
-#: site/index.html
 #: tools/crash-relay/changelog.mjs
 msgid "Performance"
 msgstr "性能"
@@ -550,21 +549,12 @@ msgid "SMB shares from Windows, Samba and most NAS devices, and NFS shares. Seve
 msgstr "支持 Windows、Samba 和大多数 NAS 的 SMB 共享，以及 NFS 共享。会同时使用多个连接，因此大型 8K 视频更少因缓冲而停顿。"
 
 #: site/features.html
-msgid "SFTP, WebDAV and web folders"
-msgstr "SFTP、WebDAV 和网页文件夹"
+msgid "SFTP, WebDAV, DLNA and web folders"
+msgstr "SFTP、WebDAV、DLNA 和网页文件夹"
 
 #: site/features.html
-msgid "Any computer you can sign in to with SSH, Nextcloud and other WebDAV servers, and folders listed by a web server."
-msgstr "任何可以用 SSH 登录的电脑、Nextcloud 等 WebDAV 服务器，以及网页服务器列出的文件夹。"
-
-#: site/features.html
-#: docs/USER-GUIDE.md
-msgid "DLNA servers"
-msgstr "DLNA 服务器"
-
-#: site/features.html
-msgid "Browse and play videos from DLNA servers on your network."
-msgstr "浏览和播放你网络中 DLNA 服务器上的视频。"
+msgid "Any computer you can sign in to with SSH, Nextcloud and other WebDAV servers, DLNA servers on your network, and folders listed by a web server."
+msgstr "任何可以用 SSH 登录的电脑、Nextcloud 等 WebDAV 服务器、你网络中的 DLNA 服务器，以及网页服务器列出的文件夹。"
 
 #: site/features.html
 #: docs/USER-GUIDE.md
@@ -593,6 +583,16 @@ msgstr "DeoVR 源和 HereSphere API"
 #: site/features.html
 msgid "Connect to any server with a DeoVR feed or HereSphere API. Transcoding works if the server offers it, HereSphere APIs sync your watch progress, and DeoVR feeds show seek previews."
 msgstr "可连接任何带有 DeoVR 源或 HereSphere API 的服务器。服务器支持时可以转码，HereSphere API 会同步观看进度，DeoVR 源会显示进度预览。"
+
+#: site/features.html
+#: site/privacy.html
+#: docs/USER-GUIDE.md
+msgid "Add-ons"
+msgstr "插件"
+
+#: site/features.html
+msgid "Other people can make add-ons for sources FramePlayerX doesn't have, and so can you. <a href=\"/developers/making-an-add-on\">Making an add-on</a>"
+msgstr "其他人可以为 FramePlayerX 没有的来源制作插件，你也可以。 <a href=\"/developers/making-an-add-on\">Making an add-on</a>"
 
 #: site/features.html
 msgid "Downloads"
@@ -898,6 +898,10 @@ msgid "Play the film"
 msgstr "播放影片"
 
 #: site/index.html
+msgid "Main features"
+msgstr "主要功能"
+
+#: site/index.html
 msgid "8K at 60 fps"
 msgstr "8K 60 fps"
 
@@ -938,6 +942,14 @@ msgstr "空间音频"
 #: site/index.html
 msgid "5.1, 7.1 and 360° audio stays in place around you as you turn your head"
 msgstr "转头时，5.1、7.1 和 360° 音频在你周围的位置保持不变"
+
+#: site/index.html
+msgid "Many sources, plus add-ons"
+msgstr "多种来源，还有插件"
+
+#: site/index.html
+msgid "Jellyfin, Emby, Plex, DLNA and network shares, and add-ons that anyone can make"
+msgstr "支持 Jellyfin、Emby、Plex、DLNA 和网络共享，还有任何人都可以制作的插件"
 
 #: site/index.html
 msgid "Made for watching in VR"
@@ -1234,6 +1246,14 @@ msgstr "添加和使用它们时"
 #: site/privacy.html
 msgid "Your sign-in and what you browse and play, and on servers that keep them, your watch progress, favorites and ratings"
 msgstr "你的登录信息，以及你浏览和播放的内容；对于会保存这些数据的服务器，还有观看进度、收藏和评分"
+
+#: site/privacy.html
+msgid "If you add a source with one"
+msgstr "如果你添加了使用插件的来源"
+
+#: site/privacy.html
+msgid "What its maker had it send to the sites it names and the addresses you type in, such as your searches and what you typed into its settings"
+msgstr "插件作者设定要发送给它所列网站和你输入的地址的内容，例如你的搜索内容，以及你在它的设置中输入的内容"
 
 #: site/privacy.html
 msgid "If you link your Plex account"
@@ -1893,6 +1913,14 @@ msgid "HereSphere: on the server. DeoVR: on the headset"
 msgstr "HereSphere：服务器上。DeoVR：头显上"
 
 #: docs/USER-GUIDE.md
+msgid "[Add-ons](#add-ons)"
+msgstr "[插件](#add-ons)"
+
+#: docs/USER-GUIDE.md
+msgid "Whatever the add-on's maker built it for"
+msgstr "取决于插件的用途"
+
+#: docs/USER-GUIDE.md
 msgid "**Watch state** is how far you watched, what you have watched and your favorites. Ratings stay on the headset, except on a HereSphere API that takes them."
 msgstr "**观看状态**是指你看到了哪里、看完了哪些，以及你的收藏。评分保留在头显上，除非 HereSphere API 接受评分。"
 
@@ -2115,6 +2143,10 @@ msgstr "网页服务器为文件夹显示的文件列表页面，可以像[此�
 #: docs/USER-GUIDE.md
 msgid "**Add it:** Sources › Add source › **HTTP**, with the folder's address, such as `http://192.168.1.10:8080/videos/`."
 msgstr "**添加**：来源 › 添加来源 › **HTTP**，填写文件夹的地址，例如 `http://192.168.1.10:8080/videos/`。"
+
+#: docs/USER-GUIDE.md
+msgid "DLNA servers"
+msgstr "DLNA 服务器"
 
 #: docs/USER-GUIDE.md
 msgid "Media servers on your network that speak DLNA: Serviio, and Plex, Jellyfin or Emby with DLNA turned on. You browse the server's folders and files like [on this device](#on-this-device)."
@@ -2367,6 +2399,50 @@ msgstr "DeoVR 源不接受这些，因此它们保留在头显上。"
 #: docs/USER-GUIDE.md
 msgid "The server may also offer heights it [transcodes](#server-transcoding) to."
 msgstr "服务器还可能提供它可以[转码](#server-transcoding)到的高度。"
+
+#: docs/USER-GUIDE.md
+msgid "An add-on is a zip file that someone made to give FramePlayerX another kind of source. FramePlayerX comes without any."
+msgstr "插件是他人制作的 zip 文件，可为 FramePlayerX 增加一种新的来源。FramePlayerX 本身不附带任何插件。"
+
+#: docs/USER-GUIDE.md
+msgid "**Add it:** download the zip on the headset, then Sources › Add source › **Add-on**. Press **Browse** and choose the zip. Fill in what the add-on asks for and press **Save**."
+msgstr "**添加**：在头显上下载 zip，然后打开来源 › 添加来源 › **插件**。按**浏览**并选择该 zip。填写插件要求的内容，再按**保存**。"
+
+#: docs/USER-GUIDE.md
+msgid "**If it says that something is wrong**, correct what you filled in. **Save anyway** keeps the source as it is, such as while its server is off."
+msgstr "**如果它提示有问题**，请更正你填写的内容。**仍然保存**会按原样保留该来源，例如在它的服务器关闭时。"
+
+#: docs/USER-GUIDE.md
+msgid "**Use it again:** an add-on you chose before is listed beside **Browse**. You can add several sources with the same one, such as for two servers."
+msgstr "**再次使用**：以前选过的插件会列在**浏览**旁边。你可以用同一个插件添加多个来源，例如用于两台服务器。"
+
+#: docs/USER-GUIDE.md
+msgid "**Update it:** add-ons don't update themselves. Download the newer zip, press the pencil next to the source and choose the zip with **Browse**. Your settings and history stay."
+msgstr "**更新**：插件不会自动更新。请下载较新的 zip，按来源旁边的铅笔，再用**浏览**选择该 zip。你的设置和观看记录会保留。"
+
+#: docs/USER-GUIDE.md
+msgid "**Use only add-ons you trust.** Other people make them, and FramePlayerX doesn't check them. Before you save, you see which sites it connects to, and who made it if it says so. Its videos and pictures can come from other sites too. It can't open your files or see your other sources, but its maker decides what happens with what you type into its settings."
+msgstr "**请只使用你信任的插件。** 它们由他人制作，FramePlayerX 不会检查它们。保存之前，你可以看到它会连接到哪些网站，以及制作者是谁（如果它有注明）。它的视频和图片也可能来自其他网站。它无法打开你的文件，也看不到你的其他来源，但你在它的设置中输入的内容会如何处理，由它的作者决定。"
+
+#: docs/USER-GUIDE.md
+msgid "**Browsing.** Some add-ons show folders. Others look like [a media server](#browsing-a-media-server), with a row for each list, where **View all** opens the whole list, and a page for each film and series. *Continue watching* is there too, from the history on the headset."
+msgstr "**浏览**：有些插件显示文件夹。另一些则类似[媒体服务器](#browsing-a-media-server)：每个列表占一行，**查看全部**会打开整个列表，每部电影和剧集都有自己的页面。那里也有*继续观看*，来自头显上的观看记录。"
+
+#: docs/USER-GUIDE.md
+msgid "**Streams**, on the page of a film or an episode, lists what it can be played from, if the add-on has more than one. Play takes the one you played last, or else the first. The next episode plays from the same kind."
+msgstr "**播放源**位于电影或单集的页面上，在插件提供多个播放源时将它们列出。“播放”会使用你上次播放的那个，没有的话则使用第一个。下一集会使用同类的播放源。"
+
+#: docs/USER-GUIDE.md
+msgid "**Play the first stream**, where you add or edit the source, skips that page: selecting a film or an episode plays it at once, and the ⋯ on it opens the page."
+msgstr "在添加或编辑来源时打开**播放第一个播放源**，就会跳过该页面：选择电影或单集后立即播放，其上的 ⋯ 会打开该页面。"
+
+#: docs/USER-GUIDE.md
+msgid "An add-on's videos can't be downloaded."
+msgstr "插件中的视频无法下载。"
+
+#: docs/USER-GUIDE.md
+msgid "If you'd like to make one, see [Making an add-on](DEVELOPMENT.md#making-an-add-on). It has two examples to try."
+msgstr "如果你想自己制作，请参阅 [Making an add-on](DEVELOPMENT.md#making-an-add-on)。其中有两个可以试用的示例。"
 
 #: docs/USER-GUIDE.md
 msgid "Editing and removing a source"
@@ -5077,8 +5153,8 @@ msgid "**Chinese, Japanese and Korean text** on Linux needs the Noto Sans CJK fo
 msgstr "在 Linux 上，**中文、日文和韩文文字**需要 Noto Sans CJK 字体。Fedora 自带的字体笔画很细。要使用正常粗细，请运行 `sudo dnf install google-noto-sans-cjk-fonts`。"
 
 #: docs/USER-GUIDE.md
-msgid "On Windows, settings and sources are in `%APPDATA%\\frameplayerx`, and watch history, downloads, thumbnails and the log in `%LOCALAPPDATA%\\frameplayerx`. On Linux they are in the same folders as on the headset. The headset's own copy of the app has its own."
-msgstr "在 Windows 上，设置和来源位于 `%APPDATA%\\frameplayerx`，观看记录、下载、缩略图和日志位于 `%LOCALAPPDATA%\\frameplayerx`。在 Linux 上，它们与头显上的文件夹相同。头显上的应用副本有自己的一份。"
+msgid "On Windows, settings and sources are in `%APPDATA%\\frameplayerx`, and watch history, downloads, thumbnails, add-ons and the log in `%LOCALAPPDATA%\\frameplayerx`. On Linux they are in the same folders as on the headset. The headset's own copy of the app has its own."
+msgstr "在 Windows 上，设置和来源位于 `%APPDATA%\\frameplayerx`，观看记录、下载、缩略图、插件和日志位于 `%LOCALAPPDATA%\\frameplayerx`。在 Linux 上，它们与头显上的文件夹相同。头显上的应用副本有自己的一份。"
 
 #: docs/USER-GUIDE.md
 msgid "Haptics are off until you turn on **Settings › General › Haptic devices**. Add your device in **Settings › Haptics**: Intiface Central, a TCode device (OSR2/SR6 over USB serial, TCP or UDP), or The Handy (with its connection key)."
@@ -5379,6 +5455,10 @@ msgstr "你的设置。删除它即可重新开始"
 #: docs/USER-GUIDE.md
 msgid "Your sources and their passwords, readable only by you"
 msgstr "你的来源及其密码，只有你能读取"
+
+#: docs/USER-GUIDE.md
+msgid "The zips of your [add-ons](#add-ons), for every profile"
+msgstr "你的[插件](#add-ons)的 zip 文件，供所有个人资料使用"
 
 #: docs/USER-GUIDE.md
 msgid "The first profile's name, colour and PIN. Every other profile has a folder of its own in `profiles`, here and beside the history and thumbnails"

@@ -332,7 +332,6 @@ msgid "The Frame's own video decoder plays 8-bit and 10-bit HEVC, MV-HEVC, H.264
 msgstr "Frame の映像デコーダーが、8 ビットと 10 ビットの HEVC、MV-HEVC、H.264、AV1 を最大 8K まで再生します。ファイルの一部が壊れていても再生を続けます。それ以外の映像はソフトウェアでデコードし、その理由を操作バーに表示します。"
 
 #: site/features.html
-#: site/index.html
 #: tools/crash-relay/changelog.mjs
 msgid "Performance"
 msgstr "パフォーマンス"
@@ -550,21 +549,12 @@ msgid "SMB shares from Windows, Samba and most NAS devices, and NFS shares. Seve
 msgstr "Windows、Samba、ほとんどの NAS の SMB 共有と、NFS 共有に対応します。複数の接続を同時に使うので、大きな 8K 映像でもバッファリングで止まりにくくなります。"
 
 #: site/features.html
-msgid "SFTP, WebDAV and web folders"
-msgstr "SFTP、WebDAV、ウェブフォルダー"
+msgid "SFTP, WebDAV, DLNA and web folders"
+msgstr "SFTP、WebDAV、DLNA、ウェブフォルダー"
 
 #: site/features.html
-msgid "Any computer you can sign in to with SSH, Nextcloud and other WebDAV servers, and folders listed by a web server."
-msgstr "SSH でサインインできるコンピューター、Nextcloud などの WebDAV サーバー、ウェブサーバーが一覧表示するフォルダーに対応します。"
-
-#: site/features.html
-#: docs/USER-GUIDE.md
-msgid "DLNA servers"
-msgstr "DLNA サーバー"
-
-#: site/features.html
-msgid "Browse and play videos from DLNA servers on your network."
-msgstr "ネットワーク上の DLNA サーバーの映像を閲覧、再生できます。"
+msgid "Any computer you can sign in to with SSH, Nextcloud and other WebDAV servers, DLNA servers on your network, and folders listed by a web server."
+msgstr "SSH でサインインできるコンピューター、Nextcloud などの WebDAV サーバー、ネットワーク上の DLNA サーバー、ウェブサーバーが一覧表示するフォルダーに対応します。"
 
 #: site/features.html
 #: docs/USER-GUIDE.md
@@ -593,6 +583,16 @@ msgstr "DeoVR フィードと HereSphere API"
 #: site/features.html
 msgid "Connect to any server with a DeoVR feed or HereSphere API. Transcoding works if the server offers it, HereSphere APIs sync your watch progress, and DeoVR feeds show seek previews."
 msgstr "DeoVR フィードか HereSphere API のあるサーバーならどれにでも接続できます。サーバーが対応していればトランスコードも使え、HereSphere API では視聴の進み具合が同期され、DeoVR フィードではシークのプレビューが表示されます。"
+
+#: site/features.html
+#: site/privacy.html
+#: docs/USER-GUIDE.md
+msgid "Add-ons"
+msgstr "アドオン"
+
+#: site/features.html
+msgid "Other people can make add-ons for sources FramePlayerX doesn't have, and so can you. <a href=\"/developers/making-an-add-on\">Making an add-on</a>"
+msgstr "FramePlayerX にないソースのアドオンは、ほかの人が作れます。自分で作ることもできます。 <a href=\"/developers/making-an-add-on\">Making an add-on</a>"
 
 #: site/features.html
 msgid "Downloads"
@@ -898,6 +898,10 @@ msgid "Play the film"
 msgstr "映像を再生"
 
 #: site/index.html
+msgid "Main features"
+msgstr "主な機能"
+
+#: site/index.html
 msgid "8K at 60 fps"
 msgstr "8K 60 fps"
 
@@ -938,6 +942,14 @@ msgstr "立体音響"
 #: site/index.html
 msgid "5.1, 7.1 and 360° audio stays in place around you as you turn your head"
 msgstr "5.1、7.1、360° の音声は、頭を動かしてもまわりの同じ位置から聞こえます"
+
+#: site/index.html
+msgid "Many sources, plus add-ons"
+msgstr "多くのソースとアドオン"
+
+#: site/index.html
+msgid "Jellyfin, Emby, Plex, DLNA and network shares, and add-ons that anyone can make"
+msgstr "Jellyfin、Emby、Plex、DLNA、ネットワーク共有に対応し、アドオンはだれでも作れます"
 
 #: site/index.html
 msgid "Made for watching in VR"
@@ -1234,6 +1246,14 @@ msgstr "追加するときと使うとき"
 #: site/privacy.html
 msgid "Your sign-in and what you browse and play, and on servers that keep them, your watch progress, favorites and ratings"
 msgstr "サインイン情報、閲覧や再生の内容。対応するサーバーでは、視聴の進み具合、お気に入り、評価も"
+
+#: site/privacy.html
+msgid "If you add a source with one"
+msgstr "アドオンを使うソースを追加した場合"
+
+#: site/privacy.html
+msgid "What its maker had it send to the sites it names and the addresses you type in, such as your searches and what you typed into its settings"
+msgstr "アドオンが示すサイトと入力したアドレスに、作者が送るように作ったもの。検索した言葉や、アドオンの設定に入力した内容など"
 
 #: site/privacy.html
 msgid "If you link your Plex account"
@@ -1893,6 +1913,14 @@ msgid "HereSphere: on the server. DeoVR: on the headset"
 msgstr "HereSphere：サーバー。DeoVR：ヘッドセット"
 
 #: docs/USER-GUIDE.md
+msgid "[Add-ons](#add-ons)"
+msgstr "[アドオン](#add-ons)"
+
+#: docs/USER-GUIDE.md
+msgid "Whatever the add-on's maker built it for"
+msgstr "アドオンの作者が対応させたもの"
+
+#: docs/USER-GUIDE.md
 msgid "**Watch state** is how far you watched, what you have watched and your favorites. Ratings stay on the headset, except on a HereSphere API that takes them."
 msgstr "**視聴状態**とは、どこまで見たか、何を見終えたか、お気に入りのことです。評価はヘッドセットに残りますが、評価を受け付ける HereSphere API ではサーバーに残ります。"
 
@@ -2115,6 +2143,10 @@ msgstr "ウェブサーバーがフォルダーのファイル一覧として表
 #: docs/USER-GUIDE.md
 msgid "**Add it:** Sources › Add source › **HTTP**, with the folder's address, such as `http://192.168.1.10:8080/videos/`."
 msgstr "**追加**：ソース › ソースを追加 › **HTTP**。フォルダーのアドレスを、`http://192.168.1.10:8080/videos/` のように入力します。"
+
+#: docs/USER-GUIDE.md
+msgid "DLNA servers"
+msgstr "DLNA サーバー"
 
 #: docs/USER-GUIDE.md
 msgid "Media servers on your network that speak DLNA: Serviio, and Plex, Jellyfin or Emby with DLNA turned on. You browse the server's folders and files like [on this device](#on-this-device)."
@@ -2367,6 +2399,50 @@ msgstr "DeoVR フィードはこれらを受け付けないので、ヘッドセ
 #: docs/USER-GUIDE.md
 msgid "The server may also offer heights it [transcodes](#server-transcoding) to."
 msgstr "サーバーが[トランスコード](#server-transcoding)できる高さの選択肢を示すこともあります。"
+
+#: docs/USER-GUIDE.md
+msgid "An add-on is a zip file that someone made to give FramePlayerX another kind of source. FramePlayerX comes without any."
+msgstr "アドオンは、FramePlayerX に別の種類のソースを加えるために、誰かが作った zip ファイルです。FramePlayerX には、アドオンは付属していません。"
+
+#: docs/USER-GUIDE.md
+msgid "**Add it:** download the zip on the headset, then Sources › Add source › **Add-on**. Press **Browse** and choose the zip. Fill in what the add-on asks for and press **Save**."
+msgstr "**追加**：ヘッドセットで zip をダウンロードし、ソース › ソースを追加 › **アドオン** を開きます。**閲覧**を押して zip を選びます。アドオンが求める項目を入力し、**保存**を押します。"
+
+#: docs/USER-GUIDE.md
+msgid "**If it says that something is wrong**, correct what you filled in. **Save anyway** keeps the source as it is, such as while its server is off."
+msgstr "**問題があると表示されたら**、入力した内容を直します。サーバーが止まっている間などは、**このまま保存**でそのまま残せます。"
+
+#: docs/USER-GUIDE.md
+msgid "**Use it again:** an add-on you chose before is listed beside **Browse**. You can add several sources with the same one, such as for two servers."
+msgstr "**もう一度使う**：以前に選んだアドオンは、**閲覧**の横に並びます。サーバーが 2 台あるときなど、同じアドオンでソースをいくつも追加できます。"
+
+#: docs/USER-GUIDE.md
+msgid "**Update it:** add-ons don't update themselves. Download the newer zip, press the pencil next to the source and choose the zip with **Browse**. Your settings and history stay."
+msgstr "**更新**：アドオンは自動では更新されません。新しい zip をダウンロードし、ソースの横の鉛筆を押して、**閲覧**で zip を選びます。設定と履歴は残ります。"
+
+#: docs/USER-GUIDE.md
+msgid "**Use only add-ons you trust.** Other people make them, and FramePlayerX doesn't check them. Before you save, you see which sites it connects to, and who made it if it says so. Its videos and pictures can come from other sites too. It can't open your files or see your other sources, but its maker decides what happens with what you type into its settings."
+msgstr "**信頼できるアドオンだけを使ってください。** アドオンはほかの人が作ったもので、FramePlayerX は確認していません。保存する前に、接続先のサイトと、記載があれば作者が表示されます。映像や画像は、ほかのサイトから届くこともあります。アドオンがファイルを開いたり、ほかのソースを見たりすることはできませんが、アドオンの設定に入力した内容がどう扱われるかは、作者しだいです。"
+
+#: docs/USER-GUIDE.md
+msgid "**Browsing.** Some add-ons show folders. Others look like [a media server](#browsing-a-media-server), with a row for each list, where **View all** opens the whole list, and a page for each film and series. *Continue watching* is there too, from the history on the headset."
+msgstr "**閲覧**：フォルダーを表示するアドオンもあれば、[メディアサーバー](#browsing-a-media-server)のように表示されるものもあります。その場合は、リストごとに列があり、**すべて見る**でリスト全体が開き、映画やシリーズにはそれぞれのページがあります。ヘッドセットの履歴をもとにした*視聴を続ける*もあります。"
+
+#: docs/USER-GUIDE.md
+msgid "**Streams**, on the page of a film or an episode, lists what it can be played from, if the add-on has more than one. Play takes the one you played last, or else the first. The next episode plays from the same kind."
+msgstr "**ストリーム**は、映画やエピソードのページにあり、アドオンに再生元が複数あるときに一覧を表示します。「再生」を押すと、最後に再生したもの、なければ最初のものが使われます。次のエピソードは、同じ種類のもので再生されます。"
+
+#: docs/USER-GUIDE.md
+msgid "**Play the first stream**, where you add or edit the source, skips that page: selecting a film or an episode plays it at once, and the ⋯ on it opens the page."
+msgstr "ソースの追加や編集の画面で**最初のストリームを再生**をオンにすると、そのページは省かれます。映画やエピソードを選ぶとすぐに再生され、その ⋯ でページが開きます。"
+
+#: docs/USER-GUIDE.md
+msgid "An add-on's videos can't be downloaded."
+msgstr "アドオンの映像はダウンロードできません。"
+
+#: docs/USER-GUIDE.md
+msgid "If you'd like to make one, see [Making an add-on](DEVELOPMENT.md#making-an-add-on). It has two examples to try."
+msgstr "自分で作りたい場合は、[Making an add-on](DEVELOPMENT.md#making-an-add-on)をご覧ください。試せる例が 2 つあります。"
 
 #: docs/USER-GUIDE.md
 msgid "Editing and removing a source"
@@ -5077,8 +5153,8 @@ msgid "**Chinese, Japanese and Korean text** on Linux needs the Noto Sans CJK fo
 msgstr "Linux で**中国語、日本語、韓国語の文字**を表示するには、Noto Sans CJK フォントが必要です。Fedora 付属のものは文字が細く表示されます。普通の太さにするには `sudo dnf install google-noto-sans-cjk-fonts` を実行します。"
 
 #: docs/USER-GUIDE.md
-msgid "On Windows, settings and sources are in `%APPDATA%\\frameplayerx`, and watch history, downloads, thumbnails and the log in `%LOCALAPPDATA%\\frameplayerx`. On Linux they are in the same folders as on the headset. The headset's own copy of the app has its own."
-msgstr "Windows では、設定とソースは `%APPDATA%\\frameplayerx`、視聴履歴、ダウンロード、サムネイル、ログは `%LOCALAPPDATA%\\frameplayerx` にあります。Linux では、ヘッドセットと同じフォルダーです。ヘッドセットにあるアプリのデータは別です。"
+msgid "On Windows, settings and sources are in `%APPDATA%\\frameplayerx`, and watch history, downloads, thumbnails, add-ons and the log in `%LOCALAPPDATA%\\frameplayerx`. On Linux they are in the same folders as on the headset. The headset's own copy of the app has its own."
+msgstr "Windows では、設定とソースは `%APPDATA%\\frameplayerx`、視聴履歴、ダウンロード、サムネイル、アドオン、ログは `%LOCALAPPDATA%\\frameplayerx` にあります。Linux では、ヘッドセットと同じフォルダーです。ヘッドセットにあるアプリのデータは別です。"
 
 #: docs/USER-GUIDE.md
 msgid "Haptics are off until you turn on **Settings › General › Haptic devices**. Add your device in **Settings › Haptics**: Intiface Central, a TCode device (OSR2/SR6 over USB serial, TCP or UDP), or The Handy (with its connection key)."
@@ -5379,6 +5455,10 @@ msgstr "設定。最初からやり直すには削除する"
 #: docs/USER-GUIDE.md
 msgid "Your sources and their passwords, readable only by you"
 msgstr "ソースとそのパスワード。読めるのはあなただけ"
+
+#: docs/USER-GUIDE.md
+msgid "The zips of your [add-ons](#add-ons), for every profile"
+msgstr "[アドオン](#add-ons)の zip。すべてのプロフィールで共通"
 
 #: docs/USER-GUIDE.md
 msgid "The first profile's name, colour and PIN. Every other profile has a folder of its own in `profiles`, here and beside the history and thumbnails"

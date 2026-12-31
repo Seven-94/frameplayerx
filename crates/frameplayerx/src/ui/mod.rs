@@ -3,6 +3,7 @@
 //! as an [`Action`] for the app to apply.
 
 mod actions;
+mod add_on_form;
 pub mod catalog;
 mod confirm;
 pub mod controller_map;
@@ -42,6 +43,7 @@ pub mod whats_new;
 pub mod widgets;
 
 pub use actions::{Action, Actions};
+pub use add_on_form::Check as AddOnCheck;
 pub use catalog::CatalogAction;
 pub use controller_map::RemapSlot;
 pub use delete_file::{DeleteAction, DeleteTarget, ServerCheck};

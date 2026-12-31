@@ -99,6 +99,16 @@ pub fn source(e: &fp_sources::Error) -> String {
         E::KeyPassphrase(file) => tr!("error-key-passphrase", file = file.as_str()),
         E::Nfs(message) => tr!("error-nfs", error = message.as_str()),
         E::NfsUnavailable(message) => tr!("error-nfs-unavailable", error = message.as_str()),
+        E::AddOn { name, message } => format!("{name}: {message}"),
+        E::AddOnMissing(name) => tr!("error-add-on-missing", name = name.as_str()),
+        E::AddOnSlow(name) => tr!("error-add-on-slow", name = name.as_str()),
+        E::AddOnGone => tr!("error-add-on-gone").to_string(),
+        E::AddOnNothing(name) => tr!("error-add-on-nothing", name = name.as_str()),
+        E::AddOnFile { file, reason } => tr!(
+            "error-add-on-file",
+            file = file.as_str(),
+            error = reason.as_str()
+        ),
         E::Config(message) => tr!("error-config", error = message.as_str()),
     }
 }

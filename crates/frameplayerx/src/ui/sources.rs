@@ -41,6 +41,8 @@ pub enum SourceAction {
     /// Tries a library's videos that couldn't be read again.
     RetryFailed(String),
     DiscoverDlna,
+    /// Saves an add-on's source once it says it can work so.
+    CheckAddOn(SourceConfig),
     /// Request a Quick Connect code from a Jellyfin/Emby server.
     QuickConnectInitiate {
         address: String,
@@ -189,7 +191,8 @@ pub struct SourceView {
 }
 
 pub enum SourcePage {
-    /// Files and folders (SMB, NFS, WebDAV, HTTP, DLNA, local folders).
+    /// Files and folders (SMB, NFS, WebDAV, HTTP, DLNA, local folders), and
+    /// what an add-on lists.
     Folders(Browse),
     /// The headset's folders and drives.
     Local(local::LocalView),
@@ -358,6 +361,7 @@ pub(super) fn kind_icon(kind: SourceKind) -> &'static str {
         SourceKind::MediaBrowser | SourceKind::Plex => icons::MONITOR_PLAY,
         SourceKind::Smb | SourceKind::Nfs => icons::SHARE_NETWORK,
         SourceKind::Sftp => icons::TERMINAL_WINDOW,
+        SourceKind::AddOn => icons::PUZZLE_PIECE,
     }
 }
 
@@ -381,6 +385,7 @@ pub(super) fn kind_label(kind: SourceKind) -> &'static str {
         SourceKind::Nfs => tr!("source-kind-nfs"),
         SourceKind::MediaBrowser => "Jellyfin/Emby",
         SourceKind::Plex => "Plex",
+        SourceKind::AddOn => tr!("source-kind-add-on"),
     }
 }
 
@@ -832,6 +837,7 @@ mod tests {
             body: catalog::Body::Item {
                 item: Box::default(),
                 extras: Vec::new(),
+                streams: catalog::Asked::Never,
             },
         });
         s.open = Some(SourceView {
@@ -880,6 +886,7 @@ mod tests {
                 body: catalog::Body::Item {
                     item: Box::default(),
                     extras: Vec::new(),
+                    streams: catalog::Asked::Never,
                 },
             });
         }

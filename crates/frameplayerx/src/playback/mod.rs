@@ -22,7 +22,7 @@ use crate::wording::fmt_time;
 use file_tracks::FileTracks;
 use fp_core::PlaybackStatus;
 use fp_core::format::{self, DetectedFormat, Evidence, VideoFormat};
-use fp_core::source::{Entry, SubtitleFile};
+use fp_core::source::{Entry, SubtitleFile, Version};
 use fp_core::sync::lock;
 use fp_core::time::now_ms;
 use fp_core::view::{BackgroundEnvironment, ViewSettings};
@@ -1019,6 +1019,12 @@ impl Playback {
             .record_id
             .filter(|_| beginning.history)
             .and_then(|id| library.start_playback(id).ok());
+        let from = self.request.entry.as_ref().and_then(|e| e.version.as_ref());
+        if let (Some(_), Some(id), Some(Version::Again(v))) = (self.session, self.record_id, from)
+            && let Err(e) = library.set_version(id, v)
+        {
+            log::warn!("keeping what it plays from: {e}");
+        }
         self.watch = beginning.watch.map(|(source, session)| {
             Watch::start_session(&self.reports, source, session, beginning.at)
         });

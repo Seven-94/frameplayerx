@@ -27,7 +27,7 @@ use crate::urlutil::{basic_auth_value, redact, same_origin, split_credentials};
 use fp_core::ByteSource;
 use fp_core::sync::lock;
 use std::io::{self, Read};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -66,6 +66,32 @@ pub struct HttpOptions {
     /// Furthest a forward seek may skip by reading and discarding data when
     /// the server does not support ranges.
     pub max_forward_skip: u64,
+    /// Which addresses a server may be at; any when `None`.
+    pub address_rule: Option<Arc<dyn AddressRule>>,
+    /// Errors and logs name only the server of an address: its path can be a
+    /// key.
+    pub hide_paths: bool,
+    /// A file whose address sends on to another is read there for as long as
+    /// that works, rather than at its own address, which may take the server
+    /// long to answer, each time.
+    pub read_where_sent: bool,
+}
+
+/// Says which addresses a server's name may lead to.
+pub trait AddressRule: std::fmt::Debug + Send + Sync {
+    fn allows(&self, host: &str, port: u16, ip: IpAddr) -> bool;
+}
+
+impl HttpOptions {
+    /// `url` as errors and logs may have it.
+    fn shown(&self, url: &str) -> String {
+        match self.hide_paths {
+            true => url::Url::parse(url)
+                .map(|u| u.origin().ascii_serialization())
+                .unwrap_or_default(),
+            false => redact(url),
+        }
+    }
 }
 
 impl Default for HttpOptions {
@@ -80,6 +106,9 @@ impl Default for HttpOptions {
             user_agent: concat!("FramePlayerX/", env!("CARGO_PKG_VERSION")).to_string(),
             cache: CacheOptions::default(),
             max_forward_skip: 256 << 20,
+            address_rule: None,
+            hide_paths: false,
+            read_where_sent: false,
         }
     }
 }
@@ -109,20 +138,17 @@ impl HttpReply {
 
     /// Turns a non-2xx status into the matching [`Error`].
     pub fn error_for_status(self, url: &str) -> Result<HttpReply> {
-        status_error(self.status, url).map_or(Ok(self), Err)
+        status_error(self.status, redact(url)).map_or(Ok(self), Err)
     }
 }
 
-/// Maps a status to an error; `None` for 2xx.
-fn status_error(status: u16, url: &str) -> Option<Error> {
+/// Maps a status to an error about `shown`; `None` for 2xx.
+fn status_error(status: u16, shown: String) -> Option<Error> {
     match status {
         200..=299 => None,
-        401 | 403 => Some(Error::Auth(redact(url))),
-        404 | 410 => Some(Error::NotFound(redact(url))),
-        _ => Some(Error::HttpStatus {
-            status,
-            url: redact(url),
-        }),
+        401 | 403 => Some(Error::Auth(shown)),
+        404 | 410 => Some(Error::NotFound(shown)),
+        _ => Some(Error::HttpStatus { status, url: shown }),
     }
 }
 
@@ -194,7 +220,45 @@ fn agent_redirects(opts: &HttpOptions, follow_redirects: bool) -> ureq::Agent {
     }
     .build();
     let connector = crate::tls::connector(opts.insecure_tls).chain(StallLimit(opts.read_timeout));
-    ureq::Agent::with_parts(config, connector, DefaultResolver::default())
+    let resolver = RuledResolver {
+        resolver: DefaultResolver::default(),
+        rule: opts.address_rule.clone(),
+    };
+    ureq::Agent::with_parts(config, connector, resolver)
+}
+
+/// Leaves out the addresses [`HttpOptions::address_rule`] doesn't allow.
+#[derive(Debug)]
+struct RuledResolver {
+    resolver: DefaultResolver,
+    rule: Option<Arc<dyn AddressRule>>,
+}
+
+impl Resolver for RuledResolver {
+    fn resolve(
+        &self,
+        uri: &http::Uri,
+        config: &ureq::config::Config,
+        timeout: NextTimeout,
+    ) -> std::result::Result<ResolvedSocketAddrs, ureq::Error> {
+        let found = self.resolver.resolve(uri, config, timeout)?;
+        let Some(rule) = &self.rule else {
+            return Ok(found);
+        };
+        let host = uri.host().unwrap_or_default().to_ascii_lowercase();
+        let mut allowed = self.empty();
+        for at in &found {
+            if rule.allows(&host, at.port(), at.ip()) {
+                allowed.push(*at);
+            }
+        }
+        if allowed.is_empty() {
+            return Err(ureq::Error::Other(
+                "its address isn't one it may be at".into(),
+            ));
+        }
+        Ok(allowed)
+    }
 }
 
 /// One scoped socket alternative. The request URI remains the source of
@@ -481,6 +545,8 @@ pub struct HttpClient {
     /// Named credentials are not delegated to the HTTP library's redirect
     /// handling: an arbitrary custom token header might otherwise follow.
     headers: Vec<(String, String)>,
+    /// For every server, but the two that sign in, which only `scope` gets.
+    everywhere: Vec<(String, String)>,
     /// How `auth` fares, when it is a user name and password.
     sign_in: Option<Arc<SignIn>>,
     opts: HttpOptions,
@@ -505,6 +571,7 @@ impl HttpClient {
             auth: credentials.map(basic_auth_value),
             scope: None,
             headers: Vec::new(),
+            everywhere: Vec::new(),
             sign_in: credentials.map(|_| Arc::default()),
             opts,
         }
@@ -522,6 +589,22 @@ impl HttpClient {
     pub(crate) fn without_redirects(mut self) -> Self {
         self.agent = agent_redirects(&self.opts, false);
         self
+    }
+
+    /// Sends `headers` with every request, wherever it goes; `Authorization`
+    /// and `Cookie` only to the origin of [`HttpClient::scoped_to`].
+    pub(crate) fn with_headers_everywhere(mut self, headers: Vec<(String, String)>) -> Self {
+        self.everywhere = headers;
+        self
+    }
+
+    /// The same client with other options, on connections of its own.
+    fn with_options(&self, opts: HttpOptions) -> HttpClient {
+        HttpClient {
+            agent: agent_redirects(&opts, self.headers.is_empty()),
+            opts,
+            ..self.clone()
+        }
     }
 
     /// Sends the configured credentials only to `url`'s origin (scheme,
@@ -545,6 +628,7 @@ impl HttpClient {
             auth: Some(auth_header.into()),
             scope: Some(scope.to_string()),
             headers: Vec::new(),
+            everywhere: Vec::new(),
             sign_in: None,
             opts,
         }
@@ -563,6 +647,7 @@ impl HttpClient {
             auth: None,
             scope: Some(scope.to_string()),
             headers,
+            everywhere: Vec::new(),
             sign_in: None,
             opts,
         }
@@ -608,6 +693,11 @@ impl HttpClient {
         self
     }
 
+    /// `url` as errors and logs may have it.
+    pub(crate) fn shown(&self, url: &str) -> String {
+        self.opts.shown(url)
+    }
+
     /// The options this client was created with.
     pub fn options(&self) -> &HttpOptions {
         &self.opts
@@ -633,7 +723,8 @@ impl HttpClient {
                         .saturating_mul(1 << attempt.min(8))
                         .min(Duration::from_secs(5));
                     let delay = after.unwrap_or(backoff).min(Duration::from_secs(10));
-                    log::debug!("retrying {} in {delay:?} after: {e}", redact(url));
+                    let url = self.opts.shown(url);
+                    log::debug!("retrying {url} in {delay:?} after: {e}");
                     std::thread::sleep(delay);
                     attempt += 1;
                 }
@@ -680,12 +771,17 @@ impl HttpClient {
         for (k, v) in headers {
             builder = builder.header(*k, *v);
         }
-        if self
+        let in_scope = self
             .scope
             .as_deref()
-            .is_some_and(|s| same_origin(s, &clean_url))
-        {
-            for (k, v) in &self.headers {
+            .is_some_and(|s| same_origin(s, &clean_url));
+        for (k, v) in self.headers.iter().filter(|_| in_scope) {
+            builder = builder.header(k.as_str(), v.as_str());
+        }
+        for (k, v) in &self.everywhere {
+            let signs_in =
+                k.eq_ignore_ascii_case("authorization") || k.eq_ignore_ascii_case("cookie");
+            if in_scope || !signs_in {
                 builder = builder.header(k.as_str(), v.as_str());
             }
         }
@@ -698,7 +794,8 @@ impl HttpClient {
                 }
             }
         }
-        let build_err = |e: http::Error| Failure::Fatal(Error::invalid(url, e.to_string()));
+        let build_err =
+            |e: http::Error| Failure::Fatal(Error::invalid(&self.opts.shown(url), e.to_string()));
         let result = match body {
             Some(b) => {
                 let req = builder.body(b.to_vec()).map_err(build_err)?;
@@ -738,7 +835,7 @@ impl HttpClient {
                 return Failure::Fatal(self.silent(&clean_url));
             }
             let err = Error::Http {
-                url: redact(&clean_url),
+                url: self.opts.shown(&clean_url),
                 message: e.to_string(),
             };
             if is_transient_error(&e) {
@@ -890,7 +987,7 @@ impl HttpClient {
                 return Err(Failure::Retry(
                     Error::HttpStatus {
                         status,
-                        url: redact(url),
+                        url: self.opts.shown(url),
                     },
                     retry_after,
                 ));
@@ -901,7 +998,7 @@ impl HttpClient {
             reply.body = read_body(resp.into_body().into_reader(), limit).map_err(|e| {
                 Failure::Retry(
                     Error::Http {
-                        url: redact(url),
+                        url: self.opts.shown(url),
                         message: format!("reading body: {e}"),
                     },
                     None,
@@ -983,7 +1080,7 @@ impl HttpClient {
         }
         let response = self.get_with_deadline(url, &headers, deadline)?;
         let status = response.status().as_u16();
-        if let Some(error) = status_error(status, url) {
+        if let Some(error) = status_error(status, self.opts.shown(url)) {
             return Err(error);
         }
         if range.is_some() && status != 206 {
@@ -1027,14 +1124,11 @@ impl HttpClient {
     /// Opens the video at a web address: a file, a stream of no known length,
     /// or one in pieces, whose playlist it is (HLS).
     pub fn open_video(&self, url: &str) -> Result<Arc<dyn ByteSource>> {
-        let first = HttpClient::new(
-            HttpOptions {
-                connect_timeout: REACH,
-                reach_once: true,
-                ..self.opts.clone()
-            },
-            None,
-        );
+        let first = self.with_options(HttpOptions {
+            connect_timeout: REACH,
+            reach_once: true,
+            ..self.opts.clone()
+        });
         let (probe, at, converted) = ask(&first, url, self.block(), true)?;
         let (size, mut body) = match probe {
             Probe::Ranged(_, ref first) if hls::is_playlist(first) => {
@@ -1042,7 +1136,7 @@ impl HttpClient {
                 return HlsStream::open(self, &at, &String::from_utf8_lossy(&text));
             }
             Probe::Plain(Some(size), body) if converted => {
-                log::info!("{}: converted as it is sent", redact(url));
+                log::info!("{}: converted as it is sent", self.opts.shown(url));
                 return Ok(Arc::new(Converted::new(self, url, size, body)));
             }
             Probe::Plain(size, body) => (size, body),
@@ -1066,8 +1160,9 @@ impl HttpClient {
             let probe = Probe::Plain(size, body);
             return Ok(Arc::new(HttpFile::probed(self, url, probe)?));
         }
-        log::info!("{}: a stream of unknown length", redact(url));
-        Ok(Streamed::web(body, redact(url)))
+        let shown = self.opts.shown(url);
+        log::info!("{shown}: a stream of unknown length");
+        Ok(Streamed::web(body, shown))
     }
 
     fn silent(&self, url: &str) -> Error {
@@ -1087,12 +1182,12 @@ impl HttpClient {
     pub(crate) fn get_page(&self, url: &str, limit: u64) -> Result<(String, Vec<u8>)> {
         self.retrying(url, || {
             let resp = self.send_once("GET", url, &[], None, false)?;
-            let resp = answered(resp, url)?;
+            let resp = answered(resp, self.opts.shown(url))?;
             let at = resp.get_uri().to_string();
             let body = read_body(resp.into_body().into_reader(), limit).map_err(|e| {
                 Failure::Retry(
                     Error::Http {
-                        url: redact(url),
+                        url: self.opts.shown(url),
                         message: format!("reading body: {e}"),
                     },
                     None,
@@ -1119,7 +1214,8 @@ impl HttpClient {
         };
         let headers: Vec<_> = range.iter().map(|r| ("Range", r.as_str())).collect();
         let resp = self.retrying(url, || {
-            answered(self.send_once("GET", url, &headers, None, true)?, url)
+            let resp = self.send_once("GET", url, &headers, None, true)?;
+            answered(resp, self.opts.shown(url))
         })?;
         let header = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok());
         let mut size: Option<u64> = header("content-length").and_then(|v| v.trim().parse().ok());
@@ -1133,7 +1229,7 @@ impl HttpClient {
         };
         let Some(before) = start.checked_sub(from) else {
             return Err(Error::Http {
-                url: redact(url),
+                url: self.opts.shown(url),
                 message: format!("asked for byte {start}, server sent bytes from {from}"),
             });
         };
@@ -1334,7 +1430,8 @@ impl HttpClient {
     /// encodes. A read waits only for the next bytes the server sends.
     pub fn get_stream(&self, url: &str) -> Result<Box<dyn Read + Send>> {
         let resp = self.retrying(url, || {
-            answered(self.send_once("GET", url, &[], None, true)?, url)
+            let resp = self.send_once("GET", url, &[], None, true)?;
+            answered(resp, self.opts.shown(url))
         })?;
         Ok(Box::new(resp.into_body().into_reader()))
     }
@@ -1348,19 +1445,16 @@ fn origin(url: &str) -> String {
     }
 }
 
-/// `resp`, unless its status means failure.
-fn answered(resp: Response, url: &str) -> std::result::Result<Response, Failure> {
+/// `resp` from `shown`, unless its status means failure.
+fn answered(resp: Response, shown: String) -> std::result::Result<Response, Failure> {
     let status = resp.status().as_u16();
     if is_transient_status(status) {
         return Err(Failure::Retry(
-            Error::HttpStatus {
-                status,
-                url: redact(url),
-            },
+            Error::HttpStatus { status, url: shown },
             retry_after(&resp),
         ));
     }
-    status_error(status, url).map_or(Ok(resp), |e| Err(Failure::Fatal(e)))
+    status_error(status, shown).map_or(Ok(resp), |e| Err(Failure::Fatal(e)))
 }
 
 fn retry_after(resp: &Response) -> Option<Duration> {
@@ -1429,11 +1523,40 @@ struct HttpFetcher {
     size: Option<u64>,
     ranges: bool,
     stream: Mutex<Option<Stream>>,
+    /// Where `url` sent the last request on to, when that is to be read.
+    sent_to: Mutex<Option<String>>,
 }
 
 impl HttpFetcher {
     fn display(&self) -> String {
-        redact(&self.url)
+        self.client.opts.shown(&self.url)
+    }
+
+    /// Asks for `range`.
+    fn ask(&self, range: &str, unbounded: bool) -> std::result::Result<Response, Failure> {
+        let headers = [("Range", range)];
+        let send = |url: &str| self.client.send_once("GET", url, &headers, None, unbounded);
+        if !self.client.opts.read_where_sent {
+            return send(&self.url);
+        }
+        let sent_to = lock(&self.sent_to).clone();
+        if let Some(at) = sent_to {
+            if let Ok(resp) = send(&at)
+                && resp.status().as_u16() == 206
+            {
+                return Ok(resp);
+            }
+            let mut sent_to = lock(&self.sent_to);
+            if sent_to.as_ref() == Some(&at) {
+                *sent_to = None;
+            }
+        }
+        let resp = send(&self.url)?;
+        let at = resp.get_uri().to_string();
+        if resp.status().as_u16() == 206 && at != self.url {
+            *lock(&self.sent_to) = Some(at);
+        }
+        Ok(resp)
     }
 
     /// `len` bytes from `offset`, fewer only at the end of the file. A server
@@ -1464,13 +1587,7 @@ impl HttpFetcher {
         let range = format!("bytes={offset}-{end}");
         let want = (end - offset + 1) as usize;
         self.client.retrying(&self.url, || {
-            let resp = self.client.send_once(
-                "GET",
-                &self.url,
-                &[("Range", range.as_str())],
-                None,
-                false,
-            )?;
+            let resp = self.ask(&range, false)?;
             let status = resp.status().as_u16();
             let cr = resp
                 .headers()
@@ -1550,10 +1667,12 @@ impl HttpFetcher {
                 },
                 after,
             ),
-            s => Failure::Fatal(status_error(s, &self.url).unwrap_or(Error::HttpStatus {
-                status: s,
-                url: self.display(),
-            })),
+            s => Failure::Fatal(
+                status_error(s, self.display()).unwrap_or(Error::HttpStatus {
+                    status: s,
+                    url: self.display(),
+                }),
+            ),
         }
     }
 
@@ -1568,13 +1687,7 @@ impl HttpFetcher {
         let end = (offset + len - 1).min(size.saturating_sub(1));
         let range = format!("bytes={offset}-{end}");
         self.client.retrying(&self.url, || {
-            let resp = self.client.send_once(
-                "GET",
-                &self.url,
-                &[("Range", range.as_str())],
-                None,
-                true,
-            )?;
+            let resp = self.ask(&range, true)?;
             let status = resp.status().as_u16();
             if status != 206 {
                 return Err(self.refused(status, retry_after(&resp)));
@@ -1640,7 +1753,7 @@ impl HttpFetcher {
                         retry_after(&resp),
                     ));
                 }
-                if let Some(e) = status_error(status, &self.url) {
+                if let Some(e) = status_error(status, self.display()) {
                     return Err(Failure::Fatal(e));
                 }
                 Ok(resp)
@@ -1757,7 +1870,7 @@ fn ask(client: &HttpClient, url: &str, bs: u64, whole: bool) -> Result<(Probe, S
     if whole {
         headers.push(("getcontentFeatures.dlna.org", "1"));
     }
-    let display = redact(url);
+    let display = client.opts.shown(url);
     client.retrying(url, || {
         let resp = client.send_once("GET", url, &headers, None, true)?;
         let at = resp.get_uri().to_string();
@@ -1812,7 +1925,7 @@ fn ask(client: &HttpClient, url: &str, bs: u64, whole: bool) -> Result<(Probe, S
                 },
                 retry_after(&resp),
             )),
-            s => Err(Failure::Fatal(status_error(s, url).unwrap_or(
+            s => Err(Failure::Fatal(status_error(s, display.clone()).unwrap_or(
                 Error::HttpStatus {
                     status: s,
                     url: display.clone(),
@@ -1825,7 +1938,7 @@ fn ask(client: &HttpClient, url: &str, bs: u64, whole: bool) -> Result<(Probe, S
 /// The rest of [`probe`].
 fn probed(client: &HttpClient, url: &str, bs: u64, probe: Probe) -> Result<(HttpFetcher, Vec<u8>)> {
     let url = url.to_string();
-    let display = redact(&url);
+    let display = client.opts.shown(&url);
     Ok(match probe {
         Probe::Ranged(size, first) => (
             HttpFetcher {
@@ -1834,6 +1947,7 @@ fn probed(client: &HttpClient, url: &str, bs: u64, probe: Probe) -> Result<(Http
                 size,
                 ranges: true,
                 stream: Mutex::new(None),
+                sent_to: Mutex::default(),
             },
             first,
         ),
@@ -1861,6 +1975,7 @@ fn probed(client: &HttpClient, url: &str, bs: u64, probe: Probe) -> Result<(Http
                     size,
                     ranges: false,
                     stream: Mutex::new(Some(Stream { reader, pos })),
+                    sent_to: Mutex::default(),
                 },
                 first,
             )
@@ -2206,11 +2321,17 @@ mod tests {
 
     #[test]
     fn statuses() {
-        assert!(status_error(204, "u").is_none());
-        assert!(matches!(status_error(401, "u"), Some(Error::Auth(_))));
-        assert!(matches!(status_error(404, "u"), Some(Error::NotFound(_))));
+        assert!(status_error(204, "u".into()).is_none());
         assert!(matches!(
-            status_error(500, "u"),
+            status_error(401, "u".into()),
+            Some(Error::Auth(_))
+        ));
+        assert!(matches!(
+            status_error(404, "u".into()),
+            Some(Error::NotFound(_))
+        ));
+        assert!(matches!(
+            status_error(500, "u".into()),
             Some(Error::HttpStatus { status: 500, .. })
         ));
         assert!(is_transient_status(503));

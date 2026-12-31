@@ -33,10 +33,15 @@ fn pending_sql(thumbnails: bool) -> String {
         "m.probed = 0"
     };
     format!(
-        "m.missing = 0 AND m.probe_error IS NULL AND {wanted}{}",
+        "m.missing = 0 AND m.probe_error IS NULL AND {wanted} AND {ASKED_FOR}{}",
         on_inserted_cards()
     )
 }
+
+/// Doesn't hold for media `m` of an add-on that was never played. Where such
+/// a video is, its add-on asks a service, which may count each time.
+const ASKED_FOR: &str =
+    "(m.last_played IS NOT NULL OR m.location NOT GLOB 'source://source/*/add-on-*')";
 
 /// Holds for media `m` in a file on this device or one of its cards.
 pub(crate) const ON_THIS_DEVICE: &str = "(m.location LIKE '/%' OR m.location LIKE 'volume:%'
@@ -1007,6 +1012,20 @@ impl Library {
         })
     }
 
+    /// The videos of `source_id` that were watched or marked as watched, the
+    /// last played first.
+    pub fn watched_of(&self, source_id: &str) -> Result<Vec<MediaRecord>> {
+        self.with(|c| {
+            query_records(
+                c,
+                "WHERE m.source_id = ?1 AND (m.last_played IS NOT NULL
+                     OR m.play_count > 0 OR m.resume_position > 0)
+                 ORDER BY m.last_played DESC, m.id DESC",
+                [source_id],
+            )
+        })
+    }
+
     /// Newest videos first, missing ones excluded.
     pub fn recently_added(&self, limit: usize) -> Result<Vec<MediaRecord>> {
         let (hide, mut args) = self.hidden_and();
@@ -1499,6 +1518,33 @@ impl Library {
         })
     }
 
+    /// Marks videos as watched to the end, or as never watched. Neither says
+    /// when, so none of them enters the watch history.
+    pub fn set_watched(&self, ids: &[MediaId], watched: bool) -> Result<()> {
+        self.in_tx(|c| {
+            let mut mark = c.prepare_cached(
+                "UPDATE media SET resume_position = 0,
+                     play_count = CASE WHEN ?2 THEN MAX(play_count, 1) ELSE 0 END
+                 WHERE id = ?1",
+            )?;
+            for id in ids {
+                mark.execute(params![id.0, watched])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Keeps which of the versions its source has of a video plays now.
+    pub fn set_version(&self, id: MediaId, version: &str) -> Result<()> {
+        self.with(|c| {
+            let n = c.execute(
+                "UPDATE media SET version = ?2 WHERE id = ?1",
+                params![id.0, version],
+            )?;
+            affected(n, id)
+        })
+    }
+
     /// Takes a video out of the watch history: its sessions, last playback,
     /// resume position and play count go. Ratings, favourites, tags,
     /// bookmarks and adjustments are kept.
@@ -1506,7 +1552,7 @@ impl Library {
         self.in_tx(|c| {
             let n = c.execute(
                 "UPDATE media SET last_played = NULL, resume_position = 0, play_count = 0,
-                     played_offline = 0 WHERE id = ?1",
+                     played_offline = 0, version = NULL WHERE id = ?1",
                 [id.0],
             )?;
             affected(n, id)?;
@@ -1538,7 +1584,7 @@ impl Library {
             c.execute("DELETE FROM history", [])?;
             c.execute(
                 "UPDATE media SET last_played = NULL, resume_position = 0, play_count = 0,
-                     played_offline = 0",
+                     played_offline = 0, version = NULL",
                 [],
             )?;
             Ok(())
@@ -2653,9 +2699,11 @@ mod tests {
             lib.update_playback(s, 40.0, false).unwrap();
         }
         lib.set_rating(a, 4).unwrap();
+        lib.set_version(a, "4K").unwrap();
         lib.remove_from_history(a).unwrap();
         let r = lib.get(a).unwrap().unwrap();
         assert_eq!((r.last_played, r.resume_position, r.rating), (None, 0.0, 4));
+        assert_eq!(r.version, None);
         let watched: Vec<MediaId> = lib
             .search(&crate::Query {
                 watched_only: true,
@@ -2668,6 +2716,36 @@ mod tests {
         assert_eq!(watched, vec![b]);
         assert!(lib.history(10).unwrap().iter().all(|h| h.media_id == b));
         assert!(lib.remove_from_history(MediaId(999)).is_err());
+    }
+
+    #[test]
+    fn what_was_watched_of_a_source() {
+        let lib = lib();
+        let up = |loc: &str, src: &str| lib.upsert(&MediaUpsert::new(loc, src)).unwrap().id;
+        let [seen, marked, _never] = ["a", "b", "c"].map(|l| up(l, "films"));
+        let other = up("d", "nas");
+        for id in [seen, other] {
+            let s = lib.start_playback(id).unwrap();
+            lib.update_playback(s, 40.0, false).unwrap();
+        }
+        lib.set_version(seen, "4K").unwrap();
+        lib.set_watched(&[marked], true).unwrap();
+        let watched = || {
+            let rows = lib.watched_of("films").unwrap();
+            rows.into_iter()
+                .map(|r| (r.id, r.play_count, r.resume_position, r.version))
+                .collect::<Vec<_>>()
+        };
+        let four_k = Some("4K".to_string());
+        assert_eq!(
+            watched(),
+            [(seen, 0, 40.0, four_k.clone()), (marked, 1, 0.0, None)]
+        );
+        // A mark is no visit.
+        assert_eq!(lib.history(10).unwrap().len(), 2);
+        lib.set_watched(&[seen], true).unwrap();
+        lib.set_watched(&[marked], false).unwrap();
+        assert_eq!(watched(), [(seen, 1, 0.0, four_k)]);
     }
 
     #[test]
@@ -2949,6 +3027,22 @@ mod tests {
         let left =
             [waiting, pictured, favorite, elsewhere].map(|id| lib.get(id).unwrap().is_some());
         assert_eq!(left, [false, true, true, true]);
+    }
+
+    #[test]
+    fn an_add_ons_videos_are_probed_only_once_played() {
+        let lib = lib();
+        let [played, marked] = ["a", "b"].map(|key| {
+            let location = format!("source://source/films/add-on-item-id/{key}");
+            lib.upsert(&MediaUpsert::new(&location, "films"))
+                .unwrap()
+                .id
+        });
+        lib.set_watched(&[played, marked], true).unwrap();
+        assert_eq!(lib.pending_metadata_count(true).unwrap(), 0);
+        lib.start_playback(played).unwrap();
+        let pending = lib.pending_metadata(10, true).unwrap();
+        assert_eq!(pending.iter().map(|r| r.id).collect::<Vec<_>>(), [played]);
     }
 
     #[test]

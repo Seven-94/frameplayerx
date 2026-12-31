@@ -298,6 +298,7 @@ then open it from Home.
 | [Jellyfin and Emby](#jellyfin-and-emby) | Jellyfin and Emby media servers | On the server |
 | [Plex](#plex) | Plex Media Server | On the server |
 | [DeoVR feeds and HereSphere APIs](#deovr-feeds-and-heresphere-apis) | Any server with a DeoVR feed or HereSphere API | HereSphere: on the server. DeoVR: on the headset |
+| [Add-ons](#add-ons) | Whatever the add-on's maker built it for | On the headset |
 
 **Watch state** is how far you watched, what you have watched and your
 favorites. Ratings stay on the headset, except on a HereSphere API that takes
@@ -612,6 +613,47 @@ chapters. When the server keeps more than one file, such as 8K and 4K, a
 A DeoVR feed takes none of these, so they stay on the headset.
 
 The server may also offer heights it [transcodes](#server-transcoding) to.
+
+### Add-ons
+
+An add-on is a zip file that someone made to give FramePlayerX another kind of
+source. FramePlayerX comes without any.
+
+- **Add it:** download the zip on the headset, then Sources › Add source ›
+  **Add-on**. Press **Browse** and choose the zip. Fill in what the add-on asks
+  for and press **Save**.
+- **If it says that something is wrong**, correct what you filled in. **Save
+  anyway** keeps the source as it is, such as while its server is off.
+- **Use it again:** an add-on you chose before is listed beside **Browse**. You
+  can add several sources with the same one, such as for two servers.
+- **Update it:** add-ons don't update themselves. Download the newer zip, press
+  the pencil next to the source and choose the zip with **Browse**. Your
+  settings and history stay.
+
+**Use only add-ons you trust.** Other people make them, and FramePlayerX doesn't
+check them. Before you save, you see which sites it connects to, and who made it
+if it says so. Its videos and pictures can come from other sites too. It can't
+open your files or see your other sources, but its maker decides what happens
+with what you type into its settings.
+
+**Browsing.** Some add-ons show folders. Others look like
+[a media server](#browsing-a-media-server), with a row for each list, where
+**View all** opens the whole list, and a page for each film and series.
+*Continue watching* is there too, from the history on the headset.
+
+**Streams**, on the page of a film or an episode, lists what it can be played
+from, if the add-on has more than one. Play takes the one you played last, or
+else the first. The next episode plays from the same kind.
+
+**Play the first stream**, where you add or edit the source, skips that page:
+selecting a film or an episode plays it at once, and the ⋯ on it opens the
+page.
+
+An add-on's videos can't be downloaded.
+
+If you'd like to make one, see
+[Making an add-on](DEVELOPMENT.md#making-an-add-on). It has two examples to
+try.
 
 ### Editing and removing a source
 
@@ -1972,9 +2014,9 @@ and start it from there, so that Steam passes the gamepad on.
   `sudo dnf install google-noto-sans-cjk-fonts`.
 
 On Windows, settings and sources are in `%APPDATA%\frameplayerx`, and watch
-history, downloads, thumbnails and the log in `%LOCALAPPDATA%\frameplayerx`. On
-Linux they are in the same folders as on the headset. The headset's own copy of
-the app has its own.
+history, downloads, thumbnails, add-ons and the log in
+`%LOCALAPPDATA%\frameplayerx`. On Linux they are in the same folders as on the
+headset. The headset's own copy of the app has its own.
 
 ## Haptics
 
@@ -2122,4 +2164,5 @@ On Windows [they are elsewhere](#whats-different-on-a-pc).
 | `~/.local/share/frameplayerx/frameplayerx.log` | The log of this run. `frameplayerx.log.old` is the run before, the one to look at after a crash |
 | `~/.config/frameplayerx/settings.json` | Your settings. Delete it to start afresh |
 | `~/.config/frameplayerx/sources.json` | Your sources and their passwords, readable only by you |
+| `~/.local/share/frameplayerx/add-ons` | The zips of your [add-ons](#add-ons), for every profile |
 | `~/.config/frameplayerx/profile.json` | The first profile's name, colour and PIN. Every other profile has a folder of its own in `profiles`, here and beside the history and thumbnails |

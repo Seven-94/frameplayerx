@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "id": "peertube",
+  "name": "PeerTube",
+  "version": "1.0.0",
+  "kind": "media",
+  "search": true,
+  "versions": true,
+  "settings": [
+    {
+      "id": "server",
+      "type": "address",
+      "label": "%server%",
+      "help": "%server-help%",
+      "default": "https://video.blender.org",
+      "required": true
+    }
+  ]
+}
