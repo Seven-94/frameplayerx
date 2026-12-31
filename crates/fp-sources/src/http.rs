@@ -1561,7 +1561,10 @@ impl HttpFetcher {
         }
         let resp = send(&self.url)?;
         let at = resp.get_uri().to_string();
-        if resp.status().as_u16() == 206 && at != self.url {
+        // A user name and password in `url` are sent apart from it, so
+        // only another address says it was sent on.
+        let sent_on = split_credentials(&self.url).is_ok_and(|(asked, _)| at != asked);
+        if resp.status().as_u16() == 206 && sent_on {
             *lock(&self.sent_to) = Some(at);
         }
         Ok(resp)
@@ -2080,6 +2083,32 @@ mod tests {
     use crate::test_server::{TestServer, serve_bytes};
     use std::collections::VecDeque;
     use std::time::Instant;
+
+    #[test]
+    fn a_login_in_the_address_goes_with_every_read() {
+        let server = TestServer::start(|r| match r.header("Authorization") {
+            Some(_) => serve_bytes(r, &vec![7; 300_000], true),
+            None => crate::test_server::resp(401, "", &[]),
+        });
+        let opts = HttpOptions {
+            read_where_sent: true,
+            cache: CacheOptions {
+                block_size: 1 << 16,
+                read_ahead: false,
+                ..CacheOptions::default()
+            },
+            ..HttpOptions::default()
+        };
+        let login = format!("http://bea:{}@", std::process::id());
+        let url = server.url("/v.mkv").replace("http://", &login);
+        let file = HttpClient::new(opts, None).open(&url).unwrap();
+        let mut buf = [0; 4];
+        for at in [200_000, 100_000] {
+            assert_eq!(file.read_at(at, &mut buf).unwrap(), 4);
+        }
+        assert_eq!(server.count(|r| r.header("Authorization").is_none()), 0);
+        assert_eq!(server.requests().len(), 3);
+    }
 
     #[test]
     fn fingerprints_only_two_ranges_and_skips_sequential_http() {
