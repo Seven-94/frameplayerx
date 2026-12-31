@@ -1794,12 +1794,38 @@ pub fn carousel(
     title: &str,
     count: Option<usize>,
     n: usize,
-    mut add: impl FnMut(&mut egui::Ui, usize),
+    add: impl FnMut(&mut egui::Ui, usize),
 ) {
     if n == 0 {
         return;
     }
     section_title(ui, title, count);
+    strip(ui, title, n, add);
+}
+
+/// [`section_title`] with a button to all of what its row starts; whether
+/// that was pressed.
+pub fn section_title_of_more(ui: &mut egui::Ui, title: &str) -> bool {
+    let pressed = ui
+        .horizontal(|ui| {
+            let height = 36.0;
+            ui.set_min_height(height);
+            let room = ui.available_width() - 140.0;
+            let font = theme::font(Weight::SemiBold, 22.0);
+            widgets::title_line(ui, title, font, theme::TEXT, room);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let label = tr!("catalog-view-all");
+                widgets::button_sized(ui, None, label, widgets::Kind::Secondary, height).clicked()
+            })
+            .inner
+        })
+        .inner;
+    ui.add_space(6.0);
+    pressed
+}
+
+/// A row of `n` items that scrolls sideways, told from others by `name`.
+pub fn strip(ui: &mut egui::Ui, name: &str, n: usize, mut add: impl FnMut(&mut egui::Ui, usize)) {
     // Room for a pointed-at card, as in `scroll`, and above it for its lift.
     egui::Frame::new()
         .outer_margin(egui::Margin {
@@ -1810,7 +1836,7 @@ pub fn carousel(
         })
         .show(ui, |ui| {
             egui::ScrollArea::horizontal()
-                .id_salt(title)
+                .id_salt(name)
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .show_rail(ui, |ui| {
                     egui::Frame::new()

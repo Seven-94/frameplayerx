@@ -14,6 +14,8 @@ using the app, see the [user guide](USER-GUIDE.md).
   [Sound and subtitles](#sound-and-subtitles),
   [Sources and library](#sources-and-library),
   [Steam Frame notes](#steam-frame-notes)
+- **Extend it**: [Making an add-on](#making-an-add-on), which needs none of the
+  above
 - **Ship it**: [Releasing](#releasing),
   [Website and crash reports](#website-and-crash-reports),
   [Artwork](#artwork)
@@ -168,7 +170,7 @@ cargo run -p frameplayerx
 | `fp-xr` | OpenXR: the session and swapchains, controller input, passthrough |
 | `fp-xr-loader` | Finds the active OpenXR runtime and loads it directly (shared with `frame-probe`) |
 | `fp-library` | The SQLite database: folder scanning, the metadata and thumbnail worker, search, watch history |
-| `fp-sources` | Sources: local folders, HTTP, WebDAV, DLNA, SMB, SFTP, NFS, DeoVR and HereSphere feeds, Jellyfin, Emby and Plex |
+| `fp-sources` | Sources: local folders, HTTP, WebDAV, DLNA, SMB, SFTP, NFS, DeoVR and HereSphere feeds, Jellyfin, Emby, Plex and add-ons |
 | `fp-haptics` | Funscripts, the sync engine, and TCode, Buttplug and Handy devices |
 | `fp-remote` | The DeoVR remote API, the phone web remote, and the DLNA receiver other devices cast to |
 | `fp-updater` | Signed update manifests, download, install and rollback; the `fp-release` maintainer tool |
@@ -178,7 +180,7 @@ cargo run -p frameplayerx
 | Folder | What's in it |
 |---|---|
 | `assets/` | The logo, the Steam library artwork made from it, and the README's pictures and buttons |
-| `docs/` | The user guide and this one, which the [website](#the-website) shows too |
+| `docs/` | The user guide and this one, which the [website](#the-website) shows too, and the example [add-ons](#making-an-add-on) |
 | `packaging/` | What goes in the release zip besides the binary: the launcher, a README and the licences |
 | `site/` | The [website](#the-website) at frameplayerx.org.uk |
 | `tools/` | Build, package, preview and test scripts |
@@ -868,6 +870,7 @@ A saved reference to a network video looks like this
 | Jellyfin, Emby | Item and version IDs |
 | DLNA | Object IDs |
 | Feeds | The scene's published ID, else its URLs exactly as published |
+| Add-ons | The ID the script gave |
 
 - **Plex** has its own form, `plex://source/<source-id>/<machine-id>/...`,
   which holds no tokens.
@@ -912,6 +915,27 @@ Jellyfin, Emby and Plex implement `fp_sources::Catalog`.
   Audio language setting isn't followed here.
 - **Filters.** Genres use facet IDs. Studios use names with `studio==...`,
   encoded once, as Plex may already have encoded them.
+
+### Add-ons
+
+`fp-sources/src/addon/` reads the zips in the add-ons folder and runs their
+scripts with QuickJS (`rquickjs`). What a script can do is under
+[Making an add-on](#making-an-add-on).
+
+- `package.rs` reads `addon.json`, `script.rs` runs the script, and `reach.rs`
+  says which servers the script and the player may contact. `media.rs` makes a
+  `Catalog` of the media server kind.
+- The app keeps the history of that kind itself: `services/catalog.rs` adds
+  Continue watching and the marks to what the script gave.
+- The `add-ons` cargo feature leaves all of it out when it's off.
+- `cargo test -p fp-sources --features add-ons --test addon` also runs the two
+  examples in `docs/add-ons/`, against a stand-in for their sites.
+- An add-on can be tried without the app:
+
+```sh
+cargo run -p fp-sources --features add-ons --example addon -- \
+    docs/add-ons nasa '{}' search=moon 0
+```
 
 ### Watch sync
 
@@ -996,6 +1020,397 @@ migrations in `fp-library/src/schema.rs`. The file is
   number. That version starts from a copy of the newest earlier file. Older
   versions that find a newer format open nothing, clean up nothing and ask to
   be updated.
+
+## Making an add-on
+
+An add-on gives FramePlayerX another kind of source. It is a zip with two
+files:
+
+- `addon.json` says what it is called, which sites it uses and what to ask the
+  person who adds it.
+- `source.js` is a script that says what there is to watch and where each video
+  is.
+
+The app draws every screen and plays the videos. The script only answers
+questions. If you want to, you can add [translations](#several-languages).
+
+This page describes format 1. There are two complete examples. Read them, or
+download one and add it to the app to see what it does:
+
+| Example | Kind | What it shows |
+| --- | --- | --- |
+| [NASA videos](add-ons/nasa) ([zip](https://frameplayerx.org.uk/add-ons/nasa.zip)) | Folders | [NASA's video library](https://images.nasa.gov), in about 30 lines: folders, search and subtitles |
+| [PeerTube](add-ons/peertube) ([zip](https://frameplayerx.org.uk/add-ons/peertube.zip)) | Media server | Any [PeerTube](https://joinpeertube.org) server, starting with the one that has Blender's open movies: lists, search, a page for each video, several versions, subtitles, a setting and translations |
+
+### Two kinds
+
+| | Folders | Media server |
+| --- | --- | --- |
+| In `addon.json` | `"kind": "folders"`, or nothing | `"kind": "media"` |
+| Good for | Cloud storage, a site with folders or channels | Films and series with posters |
+| The app shows | Folders and videos | A front page with a row for each list, pages for films and series, Continue watching |
+| The script needs | `list` and `play` | `lists`, `items`, `item` and `play` |
+
+Start with folders if you aren't sure. It takes far less to write.
+
+### A first add-on
+
+`addon.json`:
+
+```json
+{
+  "format": 1,
+  "id": "org.example.clips",
+  "name": "Example clips",
+  "sites": ["api.example.org"]
+}
+```
+
+`source.js`:
+
+```js
+async function list(folder) {
+  const inside = encodeURIComponent(folder ?? "");
+  const reply = await fetch(`https://api.example.org/list?in=${inside}`);
+  if (!reply.ok) throw new Error(`The site answered ${reply.status}`);
+  const found = await reply.json();
+  return found.map((f) => ({ id: f.id, title: f.name, folder: f.isFolder }));
+}
+
+const play = (id) => `https://api.example.org/video/${encodeURIComponent(id)}.mp4`;
+```
+
+### Trying it
+
+1. Make a folder called `add-ons` in the app's data folder:
+   `~/.local/share/frameplayerx` on the headset and Linux,
+   `%LOCALAPPDATA%\frameplayerx` on Windows.
+2. Put your two files in a folder of their own in there. While you write, it
+   doesn't have to be a zip.
+3. In the app, open **Sources › Add source** and pick yours under **Add-ons**.
+
+A changed file is read again the next time the app asks the script something.
+`console.log` writes to `frameplayerx.log` in the data folder.
+
+To give it to others, zip the files, either at the top of the zip or in one
+folder. People choose the zip with **From a zip**, and the app keeps a copy.
+Choosing a newer zip with the same `id` replaces it.
+
+### addon.json
+
+| Field | |
+| --- | --- |
+| `format` | `1` |
+| `id` | 3 to 64 characters of `a-z`, `0-9`, `.`, `-` and `_`, starting with a letter or digit. Keep it the same in every version |
+| `name` | What the app calls it |
+| `kind` | `"folders"` or `"media"` |
+| `author`, `version` | Shown when it is added |
+| `support` | A web address where people can get help with it |
+| `sites` | The sites the script contacts. The person sees this list before adding it |
+| `search` | `true` if the script has `search` |
+| `versions` | `true` if the script has `versions` (media server kind only) |
+| `playFirst` | `true` if selecting a video plays its first version. Without it, selecting a video opens its page. This is only how the switch **Play the first stream** starts: the person can change it |
+| `settings` | What to ask the person. See below |
+
+Only `format`, `id` and `name` are needed.
+
+#### Sites
+
+- `example.com` is that site only.
+- `*.example.com` is every site below it, but not `example.com` itself.
+- A program on the same device or in the home network needs its port:
+  `localhost:9000`.
+
+`fetch` is refused for any other site, except for addresses the person types
+into a setting of type `address`. A site you do name may send a request on to
+another one on the internet.
+
+This is only for the script. Videos, pictures and subtitles can be anywhere on
+the internet, without being in the list. They can be in the home network only
+if you name that address or the person types it in.
+
+#### Settings
+
+The app draws a field for each. What the person enters is in `settings` in the
+script, under the setting's `id`.
+
+```json
+"settings": [
+  { "id": "server", "type": "address", "label": "Server", "hint": "https://films.example.org", "required": true },
+  { "id": "key", "type": "password", "label": "API key", "help": "You find it on your account page." },
+  { "id": "quality", "type": "choice", "label": "Quality", "options": ["1080p", "720p"] }
+]
+```
+
+| Field | |
+| --- | --- |
+| `id` | Its name in `settings` |
+| `type` | `text`, `password`, `address`, `switch` or `choice` |
+| `label` | The name of the field |
+| `help` | A line of explanation |
+| `hint` | Shown in the field while it is empty |
+| `required` | It can't be left empty |
+| `many` | Takes several values, one to a row. The script gets an array. For `text`, `password` and `address` |
+| `options` | For `choice`: texts, or `{"value": "hd", "label": "High"}` |
+| `default` | What it starts with |
+
+A `switch` gives `true` or `false`, and the others give text. An `address`
+reaches the script as a complete web address (`https://films.example.org/`),
+with `https://` added if the person left it out, or `http://` for one in the
+home network.
+
+The settings are saved on the person's device, passwords too. Don't put a key
+of your own in the script: anybody can open the zip.
+
+### Functions of the folders kind
+
+All functions may be `async`. An `id` is whatever you like, as text or a
+number: the app only hands it back to you. Keep it the same from one day to the
+next, since the app remembers what was watched by it.
+
+#### list(folder)
+
+Gives what is in a folder, in the order to show it. `folder` is the `id` of the
+folder, and `null` for the top one.
+
+| Field | |
+| --- | --- |
+| `id`, `title` | Needed. An item without them is left out |
+| `folder` | `true` for a folder |
+| `picture` | Address of a picture |
+| `note` | A line below the title |
+| `date` | An ISO date (`2026-12-31`), or seconds since 1970 |
+| `length` | Seconds |
+| `size` | Bytes |
+| `file` | The name of the file, if the title doesn't say whether it is VR or 3D (`Reef_180_SBS.mp4`) |
+
+#### search(text)
+
+Gives the same kind of list. Needs `"search": true` in `addon.json`.
+
+#### play(id)
+
+Gives the address of a video, as text or with more about it:
+
+```js
+return {
+  url: "https://files.example.org/reef.mp4",
+  headers: { Authorization: "Bearer …" },
+  subtitles: [{ url: "https://files.example.org/reef.de.srt", name: "Deutsch", language: "de" }],
+};
+```
+
+| Field | |
+| --- | --- |
+| `url` | Needed. `http` or `https` |
+| `headers` | Sent with every request for the video |
+| `subtitles` | `url`, `name` and `language` of each |
+| `title`, `description`, `picture` | If you know better than the list did |
+| `length`, `size`, `file` | As in `list` |
+
+Give `null` if the video is gone.
+
+The address is used for up to five minutes, then the script is asked again. If
+an address stops working while the video is open, the script is asked for a new
+one and playback goes on. A link that runs out is therefore no problem.
+
+The file has to be one FramePlayerX can play, and its server should be able to
+send parts of it, or skipping doesn't work. HLS works too.
+
+#### check()
+
+Optional, for both kinds. The app calls it when the person saves the source.
+Throw an error if the settings can't work, such as for a wrong key. Without it,
+the app tries the first page.
+
+### Functions of the media server kind
+
+#### lists()
+
+Gives the lists. Each is a row on the front page, with **View all** for its own
+page.
+
+| Field | |
+| --- | --- |
+| `id`, `title` | Needed |
+| `genres` | Names of genres the list can be filtered by |
+| `search` | `true` if the list can be searched |
+| `kind` | `"video"` for a list of videos with wide pictures, rather than films or series with posters |
+
+#### items({ list, genre, search, from })
+
+Gives what is in the list with the `id` in `list`. `genre` and `search` are
+`null` unless the person chose one.
+
+Give everything at once as an array, or a page at a time:
+
+```js
+return { items: page, next: 60 };
+```
+
+When the person scrolls on, the function is called again with your `next` as
+`from`. It can be anything but `null`, which means there is no more. On the
+first call, `from` is `null`.
+
+| Field | |
+| --- | --- |
+| `id`, `title` | Needed |
+| `kind` | `"film"` or `"series"`. Anything else is a video |
+| `poster` | An upright picture |
+| `picture` | A wide picture |
+| `year` | |
+| `file` | As in `list` of the folders kind |
+
+The fields of `item` can be given here as well, but aren't needed.
+
+#### item(id)
+
+Gives everything there is to say about one, with the fields above and these:
+
+| Field | |
+| --- | --- |
+| `plot` | |
+| `backdrop` | A large picture for behind the page |
+| `length` | Seconds |
+| `rating` | Up to 10 |
+| `age` | The age rating, as text |
+| `genres`, `studios` | Arrays of names |
+| `people` | Names, or `{name, role}` |
+| `date` | When it came out |
+| `episodes` | For a series. See below |
+
+`episodes` is an array of all of them. Each has `id`, `title`, `season` and
+`episode` (both numbers), and can have `plot`, `picture`, `length`, `date` and
+`rating`. The app sorts them and makes the seasons. Season 0 is for specials
+and comes last. An episode with a `date` in the future isn't shown yet.
+
+#### versions(id)
+
+Optional, with `"versions": true` in `addon.json`. Gives what a film or an
+episode can be played from, with the best first: the app plays that one unless
+the person picks another.
+
+| Field | |
+| --- | --- |
+| `id`, `title` | Needed |
+| `note` | More about it, over several lines if needed |
+| `height` | Lines of the picture, such as `1080` |
+| `size` | Bytes |
+| `file` | As in `list` of the folders kind |
+| `group` | The same text for versions of the same sort. The next episode then plays from the same group |
+
+#### play(id, version)
+
+As in the folders kind. `version` is the `id` of a version, and isn't given
+without `"versions": true`. Give `null` if that version is gone: the app then
+asks for the versions again and takes the most similar one.
+
+#### search(text)
+
+Gives films, series and videos from everywhere, as `items` does. Needs
+`"search": true`.
+
+### Saying that something is missing
+
+Throw an error to say why something didn't work. The person sees its text:
+
+```js
+if (reply.status === 401) throw new Error("Wrong user name or password");
+```
+
+If some of it worked, give what you have with a notice, which is shown above
+it. `list`, `lists`, `search` and `versions` can do this:
+
+```js
+return { items: found, notice: "One of the two servers didn't answer" };
+```
+
+Web addresses in both are cut down to the server, as the rest might hold
+somebody's key.
+
+### Several languages
+
+An add-on can be in one language, whichever you like: write its texts straight
+into the two files. This is for one that should speak several.
+
+Put a folder `translations` beside `addon.json`, with a file for each language.
+Each text has a key, the same in every file:
+
+```text
+addon.json
+source.js
+translations/en.json
+translations/de.json
+```
+
+```json
+{
+  "key-help": "You find it on your account page.",
+  "newest": "New",
+  "answered": "The site answered {status}"
+}
+```
+
+In `addon.json`, write the key between percent signs. This works for `name`,
+and for the `label`, `help`, `hint` and `options` of a setting:
+
+```json
+{ "id": "key", "type": "password", "label": "API key", "help": "%key-help%" }
+```
+
+In the script, `t` gives the text, with your values in place of the names in
+curly brackets:
+
+```js
+const lists = () => [{ id: "new", title: t("newest") }];
+
+throw new Error(t("answered", { status: reply.status }));
+```
+
+The app is in `en`, `de`, `es`, `fr`, `ja`, `pl`, `zh-CN` and `zh-TW`. You
+don't need all of them. If a text isn't there in the app's language, the
+English one is shown, or else one from another of your files.
+
+### What a script can use
+
+The script is ordinary modern JavaScript, but it doesn't run in a browser.
+There are no pages, files or timers, and no `URL`, `import` or `require`.
+Besides the language itself it has:
+
+| | |
+| --- | --- |
+| `settings` | What the person entered |
+| `app.language` | The language the app is in, such as `en` or `zh-TW` |
+| `t(key, values)` | A text from your [translations](#several-languages) |
+| `app.format` | `1` |
+| `fetch(url, options)` | `options` can have `method`, `headers`, `body` (text) and `timeout` in seconds. The reply has `status`, `ok`, `url`, `headers.get(name)`, `text()` and `json()` |
+| `cache.get(key)`, `cache.set(key, value, seconds)` | Keeps anything that can be JSON, for 10 minutes if you don't say. `get` gives `undefined` if there is nothing. It is emptied when the app closes |
+| `console.log(…)` | Writes to the app's log |
+| `atob`, `btoa` | Base64 |
+
+The script starts afresh for every call, so a variable doesn't last from one to
+the next. Use `cache` for that, and also to keep from asking a site the same
+thing twice.
+
+Requests go out as `FramePlayerX` with its version. Some sites want to know
+whom to write to about an add-on. Send your own `User-Agent` in the `headers`
+of `fetch` and `play` to tell them.
+
+#### Limits
+
+| | |
+| --- | --- |
+| Time for a call | 40 seconds, of which 5 can be spent computing |
+| Time for a request | 15 seconds if you don't say, and 60 at most |
+| Requests | 8 at the same time, the rest wait. 500 in a call |
+| Size of a reply | 16 MB |
+| Memory | 192 MB |
+| `cache` | 16 MB |
+| Items in a folder or list | 5000 |
+| The zip | 16 MB, and 4 MB for each file in it |
+
+A script can't start other programs. If you need one, run it as a server on the
+device or in the home network, and have the script talk to it.
 
 ## Steam Frame notes
 
@@ -1231,7 +1646,7 @@ npx --yes wrangler@4.161.0 dev --config tools/crash-relay/wrangler.toml
 ```
 
 - The build script writes `dist/website/`: the pages, the logo, the app's font,
-  `install.sh` and `sitemap.xml`.
+  `install.sh`, a zip of each example add-on and `sitemap.xml`.
 - The header and footer are in `site/parts/`, and the build script puts them on
   every page.
 - The privacy page (`site/privacy.html`) lists everything the app connects to,

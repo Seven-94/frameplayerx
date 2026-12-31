@@ -159,6 +159,7 @@ impl PlexSource {
                         num(p, "size").map(|n| sum.saturating_add(n.max(0.0) as u64))
                     }),
                     format: path.as_deref().and_then(detect_from_name),
+                    note: None,
                 })
             })
             .collect();
@@ -319,7 +320,12 @@ impl PlexSource {
         let total = num(c, "totalSize")
             .map(|n| n.max(0.0) as usize)
             .unwrap_or_else(|| offset.saturating_add(raw.len()));
-        Ok((CatalogPage { items, total }, raw.len()))
+        let page = CatalogPage {
+            items,
+            total,
+            more: false,
+        };
+        Ok((page, raw.len()))
     }
 
     /// Up to `query.limit` items from `query.start`, over as many requests as
@@ -352,6 +358,7 @@ impl PlexSource {
                 return Ok(CatalogPage {
                     items,
                     total: page.total,
+                    more: false,
                 });
             }
         }
@@ -638,6 +645,7 @@ impl Catalog for PlexSource {
             // It calls 5K and 6K videos 4k.
             widths: &[1280, 3840, 7680],
             tags: false,
+            ..CatalogCapabilities::default()
         }
     }
 
@@ -661,8 +669,8 @@ impl Catalog for PlexSource {
         Ok(CatalogHome {
             resume: self.continue_watching(),
             libraries: self.with_playlists_and_folders(libraries),
-            next_up: Vec::new(),
             latest,
+            ..CatalogHome::default()
         })
     }
 
@@ -754,6 +762,7 @@ impl Catalog for PlexSource {
             return Ok(CatalogPage {
                 total: items.len(),
                 items,
+                more: false,
             });
         }
         self.listing(query)

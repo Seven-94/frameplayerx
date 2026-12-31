@@ -144,6 +144,9 @@ pub struct MediaRecord {
     /// The title the viewer made the disc image's main one, and so the one
     /// this is. `None` while the player chooses it, and on any other title.
     pub main_title: Option<String>,
+    /// Which of the versions its source has of it played last, in the
+    /// source's own words, where that is kept here.
+    pub version: Option<String>,
     /// Which configured source produced this row (`"local"`, a share id...).
     pub source_id: String,
     /// Display title (file stem unless the source gave one).
@@ -409,7 +412,7 @@ pub(crate) const MEDIA_COLUMNS: &str = "m.id, m.location, m.source_id, m.title, 
     m.user_format, m.view_settings, m.rating, m.favorite, m.play_count,
     m.last_played, m.resume_position, m.added_at, m.missing, m.thumbnail, m.resume_thumbnail,
     m.thumbnail_url, m.probed, m.probe_error, m.scripts, m.subtitles, m.description, m.tracks,
-    m.main_title,
+    m.main_title, m.version,
     (SELECT json_group_array(t.name ORDER BY t.name COLLATE NOCASE)
        FROM media_tags mt JOIN tags t ON t.id = mt.tag_id WHERE mt.media_id = m.id)";
 
@@ -502,7 +505,8 @@ pub(crate) fn media_from_row(row: &Row<'_>) -> rusqlite::Result<MediaRecord> {
         description: row.get(28)?,
         tracks: json_opt(row, 29)?.unwrap_or_default(),
         main_title: row.get(30)?,
-        tags: json_col(row, 31)?,
+        version: row.get(31)?,
+        tags: json_col(row, 32)?,
     })
 }
 

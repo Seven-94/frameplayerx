@@ -802,20 +802,33 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         .inner
 }
 
-/// Tiles two to a row, each an icon, a title and a web address under it,
-/// the whole tile one target; returns the index of the one clicked.
+/// [`icon_tiles`] two to a row, with a web address under each title.
 pub fn link_tiles(ui: &mut Ui, tiles: &[(&str, &str, &str)]) -> Option<usize> {
+    let address = (theme::font(Weight::Medium, 15.0), theme::ACCENT_HOVER);
+    icon_tiles(ui, 2, address, tiles)
+}
+
+/// Tiles `columns` to a row, each an icon, a title and a line under it in
+/// the font and color of `under`, the whole tile one target; returns the
+/// index of the one clicked.
+pub fn icon_tiles(
+    ui: &mut Ui,
+    columns: usize,
+    under: (egui::FontId, Color32),
+    tiles: &[(&str, &str, &str)],
+) -> Option<usize> {
     const GAP: f32 = 12.0;
     const PAD: Vec2 = Vec2::new(16.0, 10.0);
     const ICON: f32 = 44.0;
     const ICON_GAP: f32 = 14.0;
-    let w = ((ui.available_width() - GAP) / 2.0).floor();
+    let gaps = GAP * (columns - 1) as f32;
+    let w = ((ui.available_width() - gaps) / columns as f32).floor();
     let text_w = w - 2.0 * PAD.x - ICON - ICON_GAP;
     let mut clicked = None;
-    for (r, pair) in tiles.chunks(2).enumerate() {
-        let laid: Vec<_> = pair
+    for (r, across) in tiles.chunks(columns).enumerate() {
+        let laid: Vec<_> = across
             .iter()
-            .map(|&(_, title, address)| {
+            .map(|&(_, title, line)| {
                 let p = ui.painter();
                 (
                     p.layout(
@@ -824,16 +837,11 @@ pub fn link_tiles(ui: &mut Ui, tiles: &[(&str, &str, &str)]) -> Option<usize> {
                         theme::TEXT,
                         text_w,
                     ),
-                    p.layout(
-                        address.to_string(),
-                        theme::font(Weight::Medium, 15.0),
-                        theme::ACCENT_HOVER,
-                        text_w,
-                    ),
+                    p.layout(line.to_string(), under.0.clone(), under.1, text_w),
                 )
             })
             .collect();
-        // Both tiles in a row as tall as the taller one's text.
+        // The tiles in a row as tall as the tallest one's text.
         let text_h = laid
             .iter()
             .map(|(t, a)| t.size().y + 2.0 + a.size().y)
@@ -842,14 +850,15 @@ pub fn link_tiles(ui: &mut Ui, tiles: &[(&str, &str, &str)]) -> Option<usize> {
             Vec2::new(ui.available_width(), text_h + 2.0 * PAD.y),
             Sense::hover(),
         );
-        for (i, (&(icon, _, _), (title_g, address_g))) in pair.iter().zip(laid).enumerate() {
+        for (i, (&(icon, _, _), (title_g, line_g))) in across.iter().zip(laid).enumerate() {
+            let n = r * columns + i;
             let rect = Rect::from_min_size(
                 row.min + Vec2::new(i as f32 * (w + GAP), 0.0),
                 Vec2::new(w, row.height()),
             );
-            let resp = ui.interact(rect, ui.id().with(("link-tile", r * 2 + i)), Sense::click());
+            let resp = ui.interact(rect, ui.id().with(("icon-tile", n)), Sense::click());
             if resp.clicked() {
-                clicked = Some(r * 2 + i);
+                clicked = Some(n);
             }
             if !ui.is_rect_visible(rect) {
                 continue;
@@ -900,7 +909,7 @@ pub fn link_tiles(ui: &mut Ui, tiles: &[(&str, &str, &str)]) -> Option<usize> {
                 theme::ACCENT_HOVER,
             );
             let x = icon_rect.right() + ICON_GAP;
-            let h = title_g.size().y + 2.0 + address_g.size().y;
+            let h = title_g.size().y + 2.0 + line_g.size().y;
             let y = face.center().y - h / 2.0;
             let title_h = title_g.size().y;
             p.galley_with_override_text_color(
@@ -908,13 +917,9 @@ pub fn link_tiles(ui: &mut Ui, tiles: &[(&str, &str, &str)]) -> Option<usize> {
                 title_g,
                 mix(theme::TEXT, Color32::WHITE, t),
             );
-            p.galley(
-                Pos2::new(x, y + title_h + 2.0),
-                address_g,
-                theme::ACCENT_HOVER,
-            );
+            p.galley(Pos2::new(x, y + title_h + 2.0), line_g, under.1);
         }
-        if r * 2 + 2 < tiles.len() {
+        if (r + 1) * columns < tiles.len() {
             // The same gap between rows as between columns.
             ui.add_space((GAP - ui.spacing().item_spacing.y).max(0.0));
         }

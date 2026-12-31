@@ -1,0 +1,8 @@
+{
+  "server": "Serveur",
+  "server-help": "N'importe quel serveur PeerTube. Celui-ci contient les films libres de Blender.",
+  "newest": "Nouveautés",
+  "most-watched": "Les plus vus",
+  "answered": "Le serveur a répondu {status}",
+  "not-peertube": "Il n'y a pas de serveur PeerTube à cette adresse"
+}

@@ -526,7 +526,7 @@ code {
 
 .specs {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 1.5rem clamp(1.25rem, 2.25vw, 2rem);
   padding-block: clamp(0.5rem, 2vw, 1.5rem);
 }
@@ -1589,18 +1589,10 @@ html:not(:lang(en)) :is(main, .footer-links) a[hreflang="en"]:not([lang])::after
   }
 }
 
-/* Three and two, as five side by side get too narrow. */
+/* Two rows, as six side by side get too narrow. */
 @media (max-width: 68rem) {
   .specs {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-
-  .specs div {
-    grid-column: span 2;
-  }
-
-  .specs div:nth-child(n + 4) {
-    grid-column: span 3;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -1619,14 +1611,6 @@ html:not(:lang(en)) :is(main, .footer-links) a[hreflang="en"]:not([lang])::after
 
   .specs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .specs div, .specs div:nth-child(n + 4) {
-    grid-column: auto;
-  }
-
-  .specs div:last-child {
-    grid-column: 1 / -1;
   }
 
   /* A guide's sections above the page instead of beside it. */

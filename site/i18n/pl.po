@@ -332,7 +332,6 @@ msgid "The Frame's own video decoder plays 8-bit and 10-bit HEVC, MV-HEVC, H.264
 msgstr "Własny dekoder wideo Frame’a odtwarza 8- i 10-bitowe HEVC, MV-HEVC, H.264 i AV1 aż do 8K. Działa dalej, gdy część pliku jest uszkodzona. Inne filmy są dekodowane programowo, a pasek sterowania mówi dlaczego."
 
 #: site/features.html
-#: site/index.html
 #: tools/crash-relay/changelog.mjs
 msgid "Performance"
 msgstr "Wydajność"
@@ -550,21 +549,12 @@ msgid "SMB shares from Windows, Samba and most NAS devices, and NFS shares. Seve
 msgstr "Udziały SMB z Windows, Samby i większości serwerów NAS oraz udziały NFS. Używanych jest kilka połączeń naraz, więc duże filmy 8K rzadziej się buforują."
 
 #: site/features.html
-msgid "SFTP, WebDAV and web folders"
-msgstr "SFTP, WebDAV i foldery WWW"
+msgid "SFTP, WebDAV, DLNA and web folders"
+msgstr "SFTP, WebDAV, DLNA i foldery WWW"
 
 #: site/features.html
-msgid "Any computer you can sign in to with SSH, Nextcloud and other WebDAV servers, and folders listed by a web server."
-msgstr "Każdy komputer, na który możesz się zalogować przez SSH, Nextcloud i inne serwery WebDAV oraz foldery wyświetlane przez serwer WWW."
-
-#: site/features.html
-#: docs/USER-GUIDE.md
-msgid "DLNA servers"
-msgstr "Serwery DLNA"
-
-#: site/features.html
-msgid "Browse and play videos from DLNA servers on your network."
-msgstr "Przeglądaj i odtwarzaj filmy z serwerów DLNA w swojej sieci."
+msgid "Any computer you can sign in to with SSH, Nextcloud and other WebDAV servers, DLNA servers on your network, and folders listed by a web server."
+msgstr "Każdy komputer, na który możesz się zalogować przez SSH, Nextcloud i inne serwery WebDAV, serwery DLNA w Twojej sieci oraz foldery wyświetlane przez serwer WWW."
 
 #: site/features.html
 #: docs/USER-GUIDE.md
@@ -593,6 +583,16 @@ msgstr "Kanały DeoVR i API HereSphere"
 #: site/features.html
 msgid "Connect to any server with a DeoVR feed or HereSphere API. Transcoding works if the server offers it, HereSphere APIs sync your watch progress, and DeoVR feeds show seek previews."
 msgstr "Połącz się z dowolnym serwerem z kanałem DeoVR lub API HereSphere. Transkodowanie działa, jeśli serwer je oferuje, API HereSphere synchronizuje postęp oglądania, a kanały DeoVR pokazują podgląd przy przewijaniu."
+
+#: site/features.html
+#: site/privacy.html
+#: docs/USER-GUIDE.md
+msgid "Add-ons"
+msgstr "Dodatki"
+
+#: site/features.html
+msgid "Other people can make add-ons for sources FramePlayerX doesn't have, and so can you. <a href=\"/developers/making-an-add-on\">Making an add-on</a>"
+msgstr "Inni mogą tworzyć dodatki do źródeł, których FramePlayerX nie ma, i Ty też możesz. <a href=\"/developers/making-an-add-on\">Making an add-on</a>"
 
 #: site/features.html
 msgid "Downloads"
@@ -898,6 +898,10 @@ msgid "Play the film"
 msgstr "Odtwórz film"
 
 #: site/index.html
+msgid "Main features"
+msgstr "Główne funkcje"
+
+#: site/index.html
 msgid "8K at 60 fps"
 msgstr "8K przy 60 kl./s"
 
@@ -938,6 +942,14 @@ msgstr "Dźwięk przestrzenny"
 #: site/index.html
 msgid "5.1, 7.1 and 360° audio stays in place around you as you turn your head"
 msgstr "dźwięk 5.1, 7.1 i 360° zostaje na swoim miejscu wokół ciebie, gdy obracasz głowę"
+
+#: site/index.html
+msgid "Many sources, plus add-ons"
+msgstr "Wiele źródeł i dodatki"
+
+#: site/index.html
+msgid "Jellyfin, Emby, Plex, DLNA and network shares, and add-ons that anyone can make"
+msgstr "Jellyfin, Emby, Plex, DLNA i udziały sieciowe oraz dodatki, które może tworzyć każdy"
 
 #: site/index.html
 msgid "Made for watching in VR"
@@ -1234,6 +1246,14 @@ msgstr "Gdy je dodajesz i z nich korzystasz"
 #: site/privacy.html
 msgid "Your sign-in and what you browse and play, and on servers that keep them, your watch progress, favorites and ratings"
 msgstr "Twoje dane logowania i to, co przeglądasz i odtwarzasz, a na serwerach, które to przechowują, postęp oglądania, ulubione i oceny"
+
+#: site/privacy.html
+msgid "If you add a source with one"
+msgstr "Jeśli dodasz źródło z dodatkiem"
+
+#: site/privacy.html
+msgid "What its maker had it send to the sites it names and the addresses you type in, such as your searches and what you typed into its settings"
+msgstr "To, co autor dodatku kazał mu wysyłać do podanych przez niego stron i wpisanych przez ciebie adresów, na przykład twoje wyszukiwania i to, co wpisano w jego ustawieniach"
 
 #: site/privacy.html
 msgid "If you link your Plex account"
@@ -1893,6 +1913,14 @@ msgid "HereSphere: on the server. DeoVR: on the headset"
 msgstr "HereSphere: na serwerze. DeoVR: na goglach"
 
 #: docs/USER-GUIDE.md
+msgid "[Add-ons](#add-ons)"
+msgstr "[Dodatki](#add-ons)"
+
+#: docs/USER-GUIDE.md
+msgid "Whatever the add-on's maker built it for"
+msgstr "To, do czego autor stworzył dodatek"
+
+#: docs/USER-GUIDE.md
 msgid "**Watch state** is how far you watched, what you have watched and your favorites. Ratings stay on the headset, except on a HereSphere API that takes them."
 msgstr "**Stan oglądania** to miejsce przerwania, to, co obejrzane, i twoje ulubione. Oceny zostają na goglach, chyba że API HereSphere je przyjmuje."
 
@@ -2115,6 +2143,10 @@ msgstr "Strona, którą serwer WWW pokazuje dla folderu z plikami, przeglądana 
 #: docs/USER-GUIDE.md
 msgid "**Add it:** Sources › Add source › **HTTP**, with the folder's address, such as `http://192.168.1.10:8080/videos/`."
 msgstr "**Dodawanie:** Źródła › Dodaj źródło › **HTTP**, z adresem folderu, na przykład `http://192.168.1.10:8080/videos/`."
+
+#: docs/USER-GUIDE.md
+msgid "DLNA servers"
+msgstr "Serwery DLNA"
 
 #: docs/USER-GUIDE.md
 msgid "Media servers on your network that speak DLNA: Serviio, and Plex, Jellyfin or Emby with DLNA turned on. You browse the server's folders and files like [on this device](#on-this-device)."
@@ -2367,6 +2399,50 @@ msgstr "Kanał DeoVR nic z tego nie przyjmuje, więc wszystko zostaje na goglach
 #: docs/USER-GUIDE.md
 msgid "The server may also offer heights it [transcodes](#server-transcoding) to."
 msgstr "Serwer może też oferować wysokości, do których [transkoduje](#server-transcoding)."
+
+#: docs/USER-GUIDE.md
+msgid "An add-on is a zip file that someone made to give FramePlayerX another kind of source. FramePlayerX comes without any."
+msgstr "Dodatek to plik zip, który ktoś przygotował, aby dać FramePlayerX kolejny rodzaj źródła. FramePlayerX sam nie zawiera żadnych."
+
+#: docs/USER-GUIDE.md
+msgid "**Add it:** download the zip on the headset, then Sources › Add source › **From a zip**, and choose it. Fill in what the add-on asks for and press **Save**."
+msgstr "**Dodawanie:** pobierz plik zip na goglach, potem Źródła › Dodaj źródło › **Z pliku zip** i wybierz go. Wypełnij to, o co prosi dodatek, i naciśnij **Zapisz**."
+
+#: docs/USER-GUIDE.md
+msgid "**If it says that something is wrong**, correct what you filled in. **Save anyway** keeps the source as it is, such as while its server is off."
+msgstr "**Jeśli zgłosi, że coś jest nie tak**, popraw wpisane dane. **Zapisz mimo to** zachowuje źródło w takiej postaci, na przykład gdy jego serwer jest wyłączony."
+
+#: docs/USER-GUIDE.md
+msgid "**Use it again:** an add-on you chose before is listed next to **From a zip**. You can add several sources with the same one, such as for two servers."
+msgstr "**Ponowne użycie:** wybrany wcześniej dodatek jest obok **Z pliku zip**. Z tym samym dodatkiem możesz dodać kilka źródeł, na przykład dla dwóch serwerów."
+
+#: docs/USER-GUIDE.md
+msgid "**Update it:** add-ons don't update themselves. Download the newer zip, press the pencil next to the source and choose the zip under **Update from a zip**. Your settings and history stay."
+msgstr "**Aktualizacja:** dodatki nie aktualizują się same. Pobierz nowszy plik zip, naciśnij ołówek obok źródła i wybierz plik zip w wierszu **Zaktualizuj z pliku zip**. Ustawienia i historia zostają."
+
+#: docs/USER-GUIDE.md
+msgid "**Use only add-ons you trust.** Other people make them, and FramePlayerX doesn't check them. Before you save, you see which sites it connects to, and who made it if it says so. Its videos and pictures can come from other sites too. It can't open your files or see your other sources, but its maker decides what happens with what you type into its settings."
+msgstr "**Używaj tylko dodatków, którym ufasz.** Tworzą je inne osoby, a FramePlayerX ich nie sprawdza. Przed zapisaniem widzisz, z jakimi stronami dodatek się łączy, i kto go stworzył, jeśli to podaje. Jego filmy i obrazy mogą pochodzić także z innych stron. Nie może otwierać twoich plików ani widzieć innych źródeł, ale to jego autor decyduje, co się dzieje z tym, co wpiszesz w jego ustawieniach."
+
+#: docs/USER-GUIDE.md
+msgid "**Browsing.** Some add-ons show folders. Others look like [a media server](#browsing-a-media-server), with a row for each list, where **View all** opens the whole list, and a page for each film and series. *Continue watching* is there too, from the history on the headset."
+msgstr "**Przeglądanie.** Niektóre dodatki pokazują foldery. Inne wyglądają jak [serwer multimediów](#browsing-a-media-server): mają rząd dla każdej listy, w którym **Pokaż wszystko** otwiera całą listę, i stronę dla każdego filmu i serialu. Jest tam też *Oglądaj dalej*, na podstawie historii na goglach."
+
+#: docs/USER-GUIDE.md
+msgid "**Streams**, on the page of a film or an episode, lists what it can be played from, if the add-on has more than one. Play takes the one you played last, or else the first. The next episode plays from the same kind."
+msgstr "**Strumienie** na stronie filmu lub odcinka pokazują, z czego można go odtworzyć, jeśli dodatek ma ich więcej niż jeden. Odtwórz bierze ten odtwarzany ostatnio, a jeśli go nie ma, pierwszy. Następny odcinek odtwarza się z tego samego rodzaju."
+
+#: docs/USER-GUIDE.md
+msgid "**Play the first stream**, where you add or edit the source, skips that page: selecting a film or an episode plays it at once, and the ⋯ on it opens the page."
+msgstr "**Odtwarzaj pierwszy strumień**, tam gdzie dodajesz lub edytujesz źródło, pomija tę stronę: wybrany film lub odcinek odtwarza się od razu, a przycisk ⋯ na nim otwiera stronę."
+
+#: docs/USER-GUIDE.md
+msgid "An add-on's videos can't be downloaded."
+msgstr "Filmów z dodatku nie można pobierać."
+
+#: docs/USER-GUIDE.md
+msgid "If you'd like to make one, see [Making an add-on](DEVELOPMENT.md#making-an-add-on). It has two examples to try."
+msgstr "Jeśli chcesz stworzyć własny, zobacz [Making an add-on](DEVELOPMENT.md#making-an-add-on). Są tam dwa przykłady do wypróbowania."
 
 #: docs/USER-GUIDE.md
 msgid "Editing and removing a source"
@@ -5077,8 +5153,8 @@ msgid "**Chinese, Japanese and Korean text** on Linux needs the Noto Sans CJK fo
 msgstr "**Tekst chiński, japoński i koreański** w Linuksie wymaga czcionek Noto Sans CJK. Te z Fedory pokazują cienkie litery. Aby mieć zwykłe, uruchom `sudo dnf install google-noto-sans-cjk-fonts`."
 
 #: docs/USER-GUIDE.md
-msgid "On Windows, settings and sources are in `%APPDATA%\\frameplayerx`, and watch history, downloads, thumbnails and the log in `%LOCALAPPDATA%\\frameplayerx`. On Linux they are in the same folders as on the headset. The headset's own copy of the app has its own."
-msgstr "W Windows ustawienia i źródła są w `%APPDATA%\\frameplayerx`, a historia oglądania, pobrane pliki, miniatury i dziennik w `%LOCALAPPDATA%\\frameplayerx`. W Linuksie są w tych samych folderach co na goglach. Kopia aplikacji na goglach ma własne."
+msgid "On Windows, settings and sources are in `%APPDATA%\\frameplayerx`, and watch history, downloads, thumbnails, add-ons and the log in `%LOCALAPPDATA%\\frameplayerx`. On Linux they are in the same folders as on the headset. The headset's own copy of the app has its own."
+msgstr "W Windows ustawienia i źródła są w `%APPDATA%\\frameplayerx`, a historia oglądania, pobrane pliki, miniatury, dodatki i dziennik w `%LOCALAPPDATA%\\frameplayerx`. W Linuksie są w tych samych folderach co na goglach. Kopia aplikacji na goglach ma własne."
 
 #: docs/USER-GUIDE.md
 msgid "Haptics are off until you turn on **Settings › General › Haptic devices**. Add your device in **Settings › Haptics**: Intiface Central, a TCode device (OSR2/SR6 over USB serial, TCP or UDP), or The Handy (with its connection key)."
@@ -5379,6 +5455,10 @@ msgstr "Twoje ustawienia. Usuń go, aby zacząć od nowa"
 #: docs/USER-GUIDE.md
 msgid "Your sources and their passwords, readable only by you"
 msgstr "Twoje źródła i ich hasła, do których odczytu masz prawo tylko ty"
+
+#: docs/USER-GUIDE.md
+msgid "The zips of your [add-ons](#add-ons), for every profile"
+msgstr "Pliki zip twoich [dodatków](#add-ons), dla wszystkich profili"
 
 #: docs/USER-GUIDE.md
 msgid "The first profile's name, colour and PIN. Every other profile has a folder of its own in `profiles`, here and beside the history and thumbnails"

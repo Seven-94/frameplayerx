@@ -5,7 +5,7 @@ use super::Context;
 use crate::playback::request::OpenRequest;
 use crate::services::OpenError;
 use crate::settings::Settings;
-use fp_core::source::{Entry, EntryKind};
+use fp_core::source::{Entry, EntryKind, Version};
 use fp_library::{Download, Library, MediaId, MediaRecord, PickedTracks};
 use fp_sources::Source;
 use fp_sources::urlutil::last_segment;
@@ -36,7 +36,7 @@ impl Video {
                 e.location = location;
                 (Some(e), Some(download))
             }
-            None => (details(req, source.as_deref(), &name)?, None),
+            None => (details(req, source.as_deref(), &name, cx.library)?, None),
         };
         if let Some(entry) = &entry
             && fp_sources::is_source_location(&entry.location)
@@ -88,11 +88,12 @@ fn details(
     req: &OpenRequest,
     source: Option<&dyn Source>,
     name: &str,
+    library: &Library,
 ) -> Result<Option<Entry>, OpenError> {
     let Some(source) = source else {
         return Ok(req.entry.clone());
     };
-    let entry = match &req.entry {
+    let mut entry = match &req.entry {
         Some(e) => e.clone(),
         None if fp_sources::is_source_location(&req.location)
             || source.canonical_location(&req.location).is_some()
@@ -102,12 +103,31 @@ fn details(
         }
         None => return Ok(None),
     };
+    if entry.version.is_none() {
+        entry.version = version_before(library, source, &entry.location);
+    }
     match source.details(&entry) {
         Ok(e) => Ok(Some(e)),
         // Only its source can open it.
         Err(e) if fp_sources::is_source_location(&entry.location) => Err(OpenError::Source(e)),
         Err(_) => Ok(req.entry.clone()),
     }
+}
+
+/// Which of its versions a video played from last, or else what another
+/// episode of its series did, for a source that leaves it to be kept here.
+fn version_before(library: &Library, source: &dyn Source, location: &str) -> Option<Version> {
+    let catalog = source.as_catalog().filter(|c| !c.capabilities().history)?;
+    let location = source.canonical_location(location)?;
+    let mut watched = library.watched_of(source.id()).ok()?;
+    watched.retain(|r| r.version.is_some());
+    if let Some(own) = watched.iter().find(|r| r.location == location) {
+        return own.version.clone().map(Version::Again);
+    }
+    let series = catalog.series_of(&location)?;
+    let of_series = |r: &MediaRecord| catalog.series_of(&r.location).as_ref() == Some(&series);
+    let last = watched.into_iter().find(of_series)?;
+    last.version.map(Version::Like)
 }
 
 /// What the library knows of the video.
@@ -316,4 +336,34 @@ pub(super) fn resume_point(
     server
         .or(local.filter(|_| settings.watch_history))
         .filter(|p| settings.resume && *p > 1.0)
+}
+
+#[cfg(all(test, feature = "add-ons"))]
+mod tests {
+    use super::*;
+    use crate::services::catalog::tests::{films, item, watch};
+    use fp_sources::CatalogItem;
+
+    #[test]
+    fn an_episode_starts_from_what_the_last_one_did() {
+        let (_folder, source, library) = films();
+        let [one, two] = ["e11", "e12"].map(|id| item(&source, id));
+        let film = item(&source, "f");
+        let before = |i: &CatalogItem| version_before(&library, &source, &i.location);
+        assert_eq!(before(&one), None);
+        library
+            .set_version(watch(&library, &one, 20.0), "4K")
+            .unwrap();
+        assert_eq!(before(&one), Some(Version::Again("4K".into())));
+        assert_eq!(before(&two), Some(Version::Like("4K".into())));
+        library
+            .set_version(watch(&library, &two, 20.0), "HD")
+            .unwrap();
+        assert_eq!(before(&two), Some(Version::Again("HD".into())));
+        assert_eq!(
+            before(&item(&source, "e21")),
+            Some(Version::Like("HD".into()))
+        );
+        assert_eq!(before(&film), None);
+    }
 }

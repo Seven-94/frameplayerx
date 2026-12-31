@@ -152,6 +152,7 @@ pub fn set_language(code: &str) {
     }
     lock(&CACHE).clear();
     *lock(&CURRENT) = code;
+    fp_sources::addon::set_language(id);
 }
 
 /// The language shown, one of [`LANGUAGES`] or [`PSEUDO`].

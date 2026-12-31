@@ -1,0 +1,8 @@
+{
+  "server": "Server",
+  "server-help": "Any PeerTube server. This one has Blender's open movies.",
+  "newest": "New",
+  "most-watched": "Most watched",
+  "answered": "The server answered {status}",
+  "not-peertube": "There is no PeerTube server at this address"
+}

@@ -453,7 +453,10 @@ mod tests {
                     ..Default::default()
                 })
                 .collect();
-            Ok(CatalogPage { items, total: 0 })
+            Ok(CatalogPage {
+                items,
+                ..Default::default()
+            })
         }
         fn home(&self) -> fp_sources::Result<CatalogHome> {
             unimplemented!()

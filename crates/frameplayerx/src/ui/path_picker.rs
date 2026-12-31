@@ -12,7 +12,7 @@ use crate::services::libraries::{self, FolderError};
 use egui::RichText;
 use fp_core::source::{Entry, EntryKind};
 use fp_core::volume;
-use fp_sources::LocalSource;
+use fp_sources::{LocalSource, SourceKind};
 use std::path::{Path, PathBuf};
 
 /// What is being chosen.
@@ -22,6 +22,8 @@ pub enum Pick {
     Folder,
     /// An SFTP source's private key.
     KeyFile,
+    /// An add-on's zip.
+    AddOn,
 }
 
 impl Pick {
@@ -32,11 +34,12 @@ impl Pick {
         entries.retain(|e| match e.kind {
             EntryKind::Directory => true,
             EntryKind::Video => self == Pick::Folder,
-            EntryKind::Other => {
-                self == Pick::KeyFile
-                    && volume::resolve(&e.location)
-                        .is_some_and(|p| fp_sources::sftp::is_key_file(Path::new(&*p)))
-            }
+            EntryKind::Other => match self {
+                Pick::Folder => false,
+                Pick::KeyFile => volume::resolve(&e.location)
+                    .is_some_and(|p| fp_sources::sftp::is_key_file(Path::new(&*p))),
+                Pick::AddOn => is_zip(&e.name),
+            },
         });
     }
 
@@ -44,8 +47,13 @@ impl Pick {
         match self {
             Pick::Folder => tr!("sources-folder"),
             Pick::KeyFile => tr!("source-key-file"),
+            Pick::AddOn => tr!("source-kind-add-on"),
         }
     }
+}
+
+pub(super) fn is_zip(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".zip")
 }
 
 /// The page to choose on, over the form.
@@ -63,6 +71,7 @@ impl PathPicker {
         let folder = match what {
             Pick::Folder => Some(path),
             Pick::KeyFile => path.parent(),
+            Pick::AddOn => None,
         };
         let found = folder
             .filter(|p| p.is_absolute() && p.is_dir())
@@ -208,6 +217,11 @@ pub(super) fn page(ui: &mut egui::Ui, v: &mut View) {
         match picker.what {
             Pick::Folder => f.address = path,
             Pick::KeyFile => f.key_file = path,
+            Pick::AddOn => {
+                if f.add_on.install(&path, f.editing.as_ref()) {
+                    f.fill_in(SourceKind::AddOn);
+                }
+            }
         }
         return;
     }
@@ -278,12 +292,13 @@ fn folder(
                 let text = match what {
                     Pick::Folder => tr!("picker-no-folders"),
                     Pick::KeyFile => tr!("picker-no-keys"),
+                    Pick::AddOn => tr!("picker-no-add-ons"),
                 };
                 ui.label(RichText::new(text).color(theme::TEXT_2));
             });
         }
         for e in &rows {
-            if !folders::row(ui, v, e).0 {
+            if !folders::row(ui, v, e, false).0 {
                 continue;
             }
             if e.kind == EntryKind::Directory {
@@ -308,13 +323,15 @@ mod tests {
     use crate::ui::SourceForm;
     use crate::ui::sources::State;
 
-    /// A place whose folder holds folders, a film, a key and a note.
+    /// A place whose folder holds folders, a film, a key, an add-on and a
+    /// note.
     fn place(name: &str) -> Place {
         let root =
             std::env::temp_dir().join(format!("fp-path-picker-{name}-{}", std::process::id()));
         std::fs::create_dir_all(root.join("a").join("b")).unwrap();
         std::fs::write(root.join("a").join("film.mkv"), "x").unwrap();
         std::fs::write(root.join("note.txt"), "x").unwrap();
+        std::fs::write(root.join("films.ZIP"), "x").unwrap();
         let head = "PuTTY-User-Key-File-3: ssh-ed25519";
         std::fs::write(root.join("mine.ppk"), head).unwrap();
         Place {
@@ -346,7 +363,8 @@ mod tests {
         assert!(top.names.is_empty() && top.location.is_none());
         assert!(way_to(places[0].root.parent().unwrap(), &places).is_none());
 
-        // Back up the folders, to the places, to the form, and out of it.
+        // Back up the folders, to the places, to the form, to the types of
+        // source, and out.
         let mut s = State::default();
         s.form = Some(SourceForm {
             picker: Some(PathPicker {
@@ -361,7 +379,8 @@ mod tests {
         assert!(s.back_in_form().is_none() && s.folder_mut().is_none());
         assert!(s.picker().is_some(), "the places");
         assert!(s.back_in_form().is_none() && s.picker().is_none());
-        assert!(s.form.is_some());
+        assert!(s.form.as_ref().is_some_and(|f| !f.choosing));
+        assert!(s.back_in_form().is_none() && s.form.as_ref().is_some_and(|f| f.choosing));
         assert!(s.back_in_form().is_none() && s.form.is_none());
         let _ = std::fs::remove_dir_all(&places[0].root);
     }
@@ -383,6 +402,7 @@ mod tests {
         let a = source.list(None).unwrap()[0].location.clone();
         assert_eq!(names(Pick::Folder, None), ["a"]);
         assert_eq!(names(Pick::KeyFile, None), ["a", "mine.ppk"]);
+        assert_eq!(names(Pick::AddOn, None), ["a", "films.ZIP"]);
         assert_eq!(names(Pick::Folder, Some(&a)), ["b", "film.mkv"]);
         assert_eq!(names(Pick::KeyFile, Some(&a)), ["b"]);
         let _ = std::fs::remove_dir_all(&place.root);

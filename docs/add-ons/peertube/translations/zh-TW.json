@@ -1,0 +1,8 @@
+{
+  "server": "伺服器",
+  "server-help": "任何 PeerTube 伺服器。這個伺服器上有 Blender 的開放電影。",
+  "newest": "最新",
+  "most-watched": "觀看最多",
+  "answered": "伺服器回應了 {status}",
+  "not-peertube": "此位址沒有 PeerTube 伺服器"
+}

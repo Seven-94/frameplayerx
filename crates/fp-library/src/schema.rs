@@ -184,9 +184,13 @@ const V9: &str = "ALTER TABLE media ADD COLUMN mounted_from TEXT;";
 /// that to the player.
 const V10: &str = "ALTER TABLE media ADD COLUMN main_title TEXT;";
 
+/// Version 11: which of the versions its source has of a video played last
+/// ([`Library::set_version`](crate::Library::set_version)).
+const V11: &str = "ALTER TABLE media ADD COLUMN version TEXT;";
+
 /// All migrations, oldest first. The schema version equals the number of
 /// migrations applied.
-pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11];
 
 /// Schema version this build writes.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;

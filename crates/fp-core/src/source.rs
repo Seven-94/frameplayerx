@@ -295,6 +295,21 @@ pub struct Entry {
     /// new ones.
     #[serde(skip)]
     pub rating: Option<u8>,
+    /// Which of the versions its source has of it to play, for a source that
+    /// leaves that to be kept here; by its details, the one that plays.
+    #[serde(skip)]
+    pub version: Option<Version>,
+}
+
+/// One of the versions a source has of a video, in the source's own words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Version {
+    /// This one, and no other.
+    This(String),
+    /// The one it played from last, or else the nearest there is now.
+    Again(String),
+    /// The nearest to this one, which another episode played from.
+    Like(String),
 }
 
 /// What a video's server says of showing it that neither its file nor a
@@ -417,6 +432,7 @@ impl Entry {
             segments: Vec::new(),
             ids: Vec::new(),
             rating: None,
+            version: None,
         }
     }
 }

@@ -345,6 +345,8 @@ panel main playlist
 screen sources
 panel main sources
 # Adding a library (a suggestion for Downloads), and editing one.
+add-source
+panel main source-add
 add-source library
 panel main source-add-library
 edit-source videos

@@ -3,7 +3,6 @@
 //! again.
 
 use crate::http::HttpClient;
-use crate::urlutil::redact;
 use fp_core::ByteSource;
 use std::collections::VecDeque;
 use std::io::{self, Read};
@@ -115,7 +114,7 @@ impl Converted {
             if tries >= TRIES {
                 return Err(end);
             }
-            log::debug!("{}: broke off, asking again: {end}", redact(&self.url));
+            log::debug!("{}: broke off, asking again: {end}", self.describe());
         }
     }
 
@@ -210,7 +209,7 @@ impl ByteSource for Converted {
     }
 
     fn describe(&self) -> String {
-        redact(&self.url)
+        self.client.shown(&self.url)
     }
 
     fn remote(&self) -> bool {

@@ -929,8 +929,6 @@ profiles-error-open = Couldn't open { $name }: { $error }
 profiles-sign-in = Sign in to { $name } to use it in your profile
 # On the phone remote, while the headset shows "Who's watching?".
 remote-choose-profile = Choose who's watching in the headset.
-# A heading: the kind of source.
-source-type = Type
 source-name = Name
 source-name-desc-folder = Optional; the folder's name otherwise.
 sources-folder = Folder
@@ -1048,16 +1046,18 @@ sources-unlocked = Unlocked
 pin-unlock-title = Unlock { $name }
 pin-lock-title = Lock { $name } with a PIN
 pin-change-title = Change the PIN of { $name }
-source-kind-library-desc = A folder on this device, a microSD card or a USB drive: its videos are found, with thumbnails, filters and sorting, and it gets its own place on Home
-# In place of the line above on a PC.
-source-kind-library-desc-pc = A folder or drive on your PC: its videos are found, with thumbnails, filters and sorting, and it gets its own place on Home
-source-kind-jellyfin-desc = Jellyfin / Emby server URL, e.g. http://192.168.1.10:8096
-source-kind-deovr-desc = The URL of any server's DeoVR feed, e.g. http://192.168.1.10:9999/deovr
-source-kind-heresphere-desc = The URL of any server's HereSphere API, e.g. http://192.168.1.10:9999/heresphere
-source-kind-webdav-desc = WebDAV share URL (Nextcloud, NAS), e.g. https://nas.local/dav/videos/
-source-kind-http-desc = Web server folder listing, e.g. http://192.168.1.10:8080/videos/
-source-kind-smb-desc = Windows / Samba server or share, e.g. smb://nas.local/ or smb://nas.local/videos
-source-kind-sftp-desc = A folder on any computer with SSH (Linux, macOS, many NAS), e.g. sftp://pc.local/~/Videos
+# Headings over types of source, on the page that adds one.
+source-group-servers = Media servers
+source-group-add-ons = Add-ons
+# Short, at most 38 letters: what each type of source is for, on one line under its name.
+source-kind-library-desc = This device, a card or a USB drive
+source-kind-jellyfin-desc = Videos from your Jellyfin or Emby server
+source-kind-deovr-desc = VR videos from any DeoVR feed
+source-kind-heresphere-desc = VR videos from any HereSphere API
+source-kind-webdav-desc = Nextcloud and other WebDAV servers
+source-kind-http-desc = A web server that lists its files
+source-kind-smb-desc = Shared folders on Windows and NAS
+source-kind-sftp-desc = Any computer you sign in to with SSH
 # A question on an SFTP source's page: the server shows another identity key than the one trusted for it.
 source-new-key = The server's key has changed
 source-new-key-desc = This is normal after the server was reinstalled or given new keys. If neither happened, another machine may be answering in its place, and it would be sent your sign-in.
@@ -1065,8 +1065,35 @@ source-new-key-desc = This is normal after the server was reinstalled or given n
 source-new-key-print = New key: { $key }
 # Short: a button.
 source-new-key-trust = Trust new key
-source-kind-nfs-desc = Linux / NAS NFS export, e.g. nfs://nas.local or nfs://nas.local/volume1/videos
-source-kind-dlna-desc = DLNA media server on your network (Plex, Jellyfin, Emby, Serviio)
+source-kind-nfs-desc = Shared folders on Linux and NAS
+source-kind-dlna-desc = Finds the media servers on your network
+# Short: a source type. An add-on is a file made by someone else that gives the app another kind of source.
+source-kind-add-on = Add-on
+# { $sites }: one or more site names, such as example.com, archive.org.
+add-on-contacts = Connects to { $sites }
+# { $address }: such as localhost:9000.
+add-on-needs-program = Needs another program running on this device, at { $address }
+add-on-unchecked = Add-ons are made by other people, and FramePlayerX doesn’t check them. Use only those you trust.
+# For a zip chosen while editing a source.
+add-on-other = That zip is a different add-on. Add a new source to use it.
+# Short: beside the add-ons, to choose the zip file of another one.
+add-on-from-zip = From a zip
+add-on-from-zip-desc = An add-on you downloaded
+# In a source's settings, beside a Browse button that chooses a newer zip of its add-on.
+add-on-update = Update from a zip
+add-on-update-desc = Add-ons don't update themselves. Your settings and history stay.
+# { $field }: the name of a field, such as Password.
+add-on-required = Fill in { $field }
+# Short: a button that adds an empty field to a list of them.
+add-on-add-another = Add another
+# Short: a button on one of several fields.
+add-on-move-up = Move up
+add-on-checking = Checking…
+# A switch in the settings of a source, for an add-on that has several streams of a video, with the description below it.
+add-on-play-first = Play the first stream
+add-on-play-first-desc = Selecting a video plays its first stream, or the one you played last. The ⋯ on it opens its page, with all of them.
+# Short: a button, once an add-on said it can't work with these settings.
+add-on-save-anyway = Save anyway
 # A name field's hint.
 source-name-hint-jellyfin = Optional (e.g. Jellyfin)
 source-name-hint-deovr = Optional (e.g. DeoVR feed)
@@ -1078,6 +1105,8 @@ source-name-hint-sftp = Optional (e.g. Desktop PC)
 source-name-hint-library = Optional (e.g. Movies)
 source-name-hint = Optional
 source-edit-title = Edit { $name }
+# The title of a form. { $name }: a type of source, such as SMB share or Plex.
+source-add-title = Add { $name }
 # $other is another library's name.
 source-library-overlap = This folder is in { $other }, or holds it
 # On the form that adds a library; Library is the switch named source-kind-library.
@@ -1294,6 +1323,23 @@ jf-time-left = { $time } left
 jf-resume-from = Resume from { $time }
 # Short: a chip, the server picks the version.
 jf-version-automatic = Automatic
+# Short: a button beside a row's title, to all of what the row starts.
+catalog-view-all = View all
+catalog-no-lists = This add-on has no lists
+catalog-list-empty = Nothing in this list.
+# { $source }: the name of a source.
+catalog-nothing-found-desc = Nothing in { $source } matches “{ $text }”.
+# What an add-on has a film or episode in, to choose from, over the list of them.
+catalog-streams = Streams
+catalog-streams-asking = Looking for streams…
+catalog-no-streams = No streams found.
+# Short: on the stream that was played last.
+catalog-stream-last = Played last
+jf-no-episodes = No episodes yet.
+jf-season = Season { $number }
+# The season of a series' special episodes.
+jf-specials = Specials
+jf-episode = Episode { $number }
 
 ## Home, history, video details, controller actions, toasts
 
@@ -1601,12 +1647,19 @@ sort-oldest = Oldest
 sort-largest = Largest
 # Short: a sort.
 sort-smallest = Smallest
+# Short: a sort. The order the source itself gives.
+sort-as-listed = As listed
 folders-empty = No videos or folders here.
 folders-no-match = Nothing here matches.
+# A button. { $source } is the name of a source, { $text } what was typed.
+folders-search-all = Search { $source } for “{ $text }”
+# The name of the page of results. { $text } is what was typed.
+folders-found = “{ $text }”
 # Short: the button on the page for choosing a folder.
 picker-use-folder = Use this folder
 picker-no-folders = No folders in here.
 picker-no-keys = No folders or private keys in here.
+picker-no-add-ons = No folders or zip files in here.
 # On a Linux PC, a place to choose a folder from: everything, from /.
 picker-all-folders = All folders
 # Short: a chip beside Queue all in a folder.
@@ -1971,6 +2024,14 @@ error-key-passphrase = { $file } is password-protected and the saved passphrase 
 error-nfs = NFS error: { $error }
 error-nfs-unavailable = NFS unavailable: { $error }
 error-config = invalid source configuration: { $error }
+# { $name }: a source.
+error-add-on-missing = The add-on { $name } uses is no longer on this device. Edit the source and choose its zip again.
+error-add-on-slow = { $name } took too long to answer. Try again in a moment.
+error-add-on-gone = That stream is no longer there. Choose another on the video’s page.
+# { $name }: a source.
+error-add-on-nothing = { $name } found nothing to play for this.
+# { $file }: a file's name.
+error-add-on-file = { $file } can’t be used as an add-on: { $error }
 # $context is what FFmpeg was doing, in English.
 error-ffmpeg = { $context }: { $error }
 error-no-video = no video stream
@@ -2080,7 +2141,7 @@ keyboard-failed = That keyboard couldn't start, so it is in English
 
 ## Plex source setup
 
-source-kind-plex-desc = Plex Media Server
+source-kind-plex-desc = Videos from your Plex server
 # Short: selects account linking with a code entered on a phone or computer.
 plex-sign-in = Link with code
 plex-link-desc = Get a code, then enter it at plex.tv/link on your phone or computer.
