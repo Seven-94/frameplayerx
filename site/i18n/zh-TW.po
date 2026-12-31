@@ -3989,8 +3989,8 @@ msgid "Files"
 msgstr "檔案"
 
 #: docs/USER-GUIDE.md
-msgid "MP4, M4V, MOV, MKV, WebM, AVI, Windows Media (`.wmv`), MPEG (`.mpg`, `.mpeg`), transport streams (`.ts`, `.m2ts`, `.mts`), Blu-ray `.ssif` files and `.iso` images, FLV and OGV"
-msgstr "MP4、M4V、MOV、MKV、WebM、AVI、Windows Media（`.wmv`）、MPEG（`.mpg`、`.mpeg`）、傳輸串流（`.ts`、`.m2ts`、`.mts`）、藍光 `.ssif` 檔案和 `.iso` 映像檔、FLV 和 OGV"
+msgid "MP4, M4V, MOV, MKV and 3D MKV (`.mk3d`), WebM, AVI (`.avi`, `.divx`), Windows Media (`.wmv`, `.asf`), MPEG (`.mpg`, `.mpeg`), DVD `.vob` files, transport streams (`.ts`, `.m2ts`, `.mts`, `.m2t`, `.tp`, `.trp`), Blu-ray `.ssif` files and `.iso` images, FLV, F4V and OGV"
+msgstr "MP4、M4V、MOV、MKV 和 3D MKV（`.mk3d`）、WebM、AVI（`.avi`、`.divx`）、Windows Media（`.wmv`、`.asf`）、MPEG（`.mpg`、`.mpeg`）、DVD `.vob` 檔案、傳輸串流（`.ts`、`.m2ts`、`.mts`、`.m2t`、`.tp`、`.trp`）、藍光 `.ssif` 檔案和 `.iso` 映像檔、FLV、F4V 和 OGV"
 
 #: docs/USER-GUIDE.md
 msgid "Video"

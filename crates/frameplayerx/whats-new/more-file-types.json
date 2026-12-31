@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "More kinds of video files show up in your folders and play: 3D MKV (.mk3d), DVD (.vob), DivX (.divx), Windows Media (.asf), F4V (.f4v) and TV recordings (.m2t, .tp, .trp).",
+  "de": "Mehr Arten von Videodateien erscheinen in Ihren Ordnern und lassen sich abspielen: 3D-MKV (.mk3d), DVD (.vob), DivX (.divx), Windows Media (.asf), F4V (.f4v) und TV-Aufnahmen (.m2t, .tp, .trp).",
+  "es": "Más tipos de archivos de vídeo aparecen en tus carpetas y se reproducen: MKV 3D (.mk3d), DVD (.vob), DivX (.divx), Windows Media (.asf), F4V (.f4v) y grabaciones de TV (.m2t, .tp, .trp).",
+  "fr": "Davantage de types de fichiers vidéo apparaissent dans vos dossiers et se lisent : MKV 3D (.mk3d), DVD (.vob), DivX (.divx), Windows Media (.asf), F4V (.f4v) et enregistrements TV (.m2t, .tp, .trp).",
+  "pl": "Więcej rodzajów plików wideo pojawia się w folderach i daje się odtworzyć: MKV 3D (.mk3d), DVD (.vob), DivX (.divx), Windows Media (.asf), F4V (.f4v) i nagrania z telewizji (.m2t, .tp, .trp).",
+  "ja": "より多くの種類の動画ファイルがフォルダーに表示され、再生できるようになりました：3D MKV（.mk3d）、DVD（.vob）、DivX（.divx）、Windows Media（.asf）、F4V（.f4v）、テレビの録画（.m2t、.tp、.trp）。",
+  "zh-CN": "更多类型的视频文件会显示在文件夹中并可播放：3D MKV（.mk3d）、DVD（.vob）、DivX（.divx）、Windows Media（.asf）、F4V（.f4v）以及电视录像（.m2t、.tp、.trp）。",
+  "zh-TW": "更多類型的影片檔會顯示在資料夾中並可播放：3D MKV（.mk3d）、DVD（.vob）、DivX（.divx）、Windows Media（.asf）、F4V（.f4v）以及電視錄影（.m2t、.tp、.trp）。"
+}

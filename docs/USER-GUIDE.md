@@ -1421,7 +1421,7 @@ video starts with.
 
 | Kind | What plays |
 |---|---|
-| Files | MP4, M4V, MOV, MKV, WebM, AVI, Windows Media (`.wmv`), MPEG (`.mpg`, `.mpeg`), transport streams (`.ts`, `.m2ts`, `.mts`), Blu-ray `.ssif` files and `.iso` images, FLV and OGV |
+| Files | MP4, M4V, MOV, MKV and 3D MKV (`.mk3d`), WebM, AVI (`.avi`, `.divx`), Windows Media (`.wmv`, `.asf`), MPEG (`.mpg`, `.mpeg`), DVD `.vob` files, transport streams (`.ts`, `.m2ts`, `.mts`, `.m2t`, `.tp`, `.trp`), Blu-ray `.ssif` files and `.iso` images, FLV, F4V and OGV |
 | Video | H.264, HEVC (8- and 10-bit, and MV-HEVC 3D), AV1, VP9, VP8, VC-1, WMV, MPEG-4, MPEG-2, MPEG-1 and ProRes |
 | HDR | HDR10, HLG and Dolby Vision |
 | Audio | AAC, AC-3 and E-AC-3, Opus, Vorbis, FLAC, MP3, DTS, TrueHD, WMA, PCM, and spatial (ambisonic) audio that follows your head |
