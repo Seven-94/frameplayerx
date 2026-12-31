@@ -87,10 +87,7 @@ impl App {
             e.location = fp_core::volume::stable(&e.location).into_owned();
         }
         self.cast_opens(&mut req);
-        if let Some(source) = self.locked_source_of(&req) {
-            let name = self.source_name(&source);
-            self.ui.toast(tr!("source-is-locked", name = name));
-            self.ask_pin(&source);
+        if self.asks_pin_for(&req) {
             self.cast_opened(false);
             return;
         }

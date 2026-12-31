@@ -2721,8 +2721,8 @@ msgid "**⏮** and **⏭** beside the play button, or X and Y on the right contr
 msgstr "播放按鈕旁的 **⏮** 和 **⏭**，或右控制器上的 X 和 Y，可在清單中前後切換。"
 
 #: docs/USER-GUIDE.md
-msgid "On the Up next page you can pick a video to play, move videos up or down, take them out, *Clear* the list or press **Save as playlist**."
-msgstr "在「接下來播放」頁面上，可以選擇要播放的影片、上下移動影片、移除影片、*清除*清單，或按**儲存為播放清單**。"
+msgid "On the Up next page you can pick a video to play, move videos up or down, take them out, *Clear* the list or press **Save as playlist**. The ⋯ on a video opens its details. If you [delete its file](#deleting-a-file) there, it leaves the list too, and if it was playing, the next one starts."
+msgstr "在「接下來播放」頁面上，可以選擇要播放的影片、上下移動影片、移除影片、*清除*清單，或按**儲存為播放清單**。影片上的 ⋯ 會開啟它的詳細資料。如果在那裡[刪除它的檔案](#deleting-a-file)，它也會從清單中消失；如果它正在播放，就會開始播放下一部。"
 
 #: docs/USER-GUIDE.md
 msgid "Autoplay, loop and shuffle"
@@ -2809,8 +2809,8 @@ msgid "An episode opened from Jellyfin, Emby or Plex is followed by the series' 
 msgstr "從 Jellyfin、Emby 或 Plex 開啟的一集播完後，會接著播放影集的下一集，一季的最後一集之後則是下一季的第一集。⏭ 和「自動播放」會沿著影集繼續。沒有連線時，已下載的一集之後會播放您[已下載](#downloading-a-video)的下一集。"
 
 #: docs/USER-GUIDE.md
-msgid "**Playlists**, a tab beside Watch history, holds your own playlists, with videos from any source. Make one there, or with *Add to playlist* on a video's details. A playlist's page plays it from the top or from the video you pick, and moves videos, takes them out, and renames or deletes the playlist."
-msgstr "觀看記錄旁的**播放清單**分頁中有您自己的播放清單，可以包含任何來源的影片。可以在那裡建立，或使用影片詳細資料中的*加入播放清單*。在播放清單的頁面上，可以從頭播放或從選擇的影片開始播放，移動或移除影片，以及重新命名或刪除播放清單。"
+msgid "**Playlists**, a tab beside Watch history, holds your own playlists, with videos from any source. Make one there, or with *Add to playlist* on a video's details. A playlist's page plays it from the top or from the video you pick, and moves videos, takes them out, and renames or deletes the playlist. The ⋯ on a video opens its details."
+msgstr "觀看記錄旁的**播放清單**分頁中有您自己的播放清單，可以包含任何來源的影片。可以在那裡建立，或使用影片詳細資料中的*加入播放清單*。在播放清單的頁面上，可以從頭播放或從選擇的影片開始播放，移動或移除影片，以及重新命名或刪除播放清單。影片上的 ⋯ 會開啟它的詳細資料。"
 
 #: docs/USER-GUIDE.md
 msgid "Videos of a source locked with a PIN are left out until you unlock it."

@@ -509,6 +509,23 @@ pub(crate) fn open_record(r: &MediaRecord) -> QueueAction {
     QueueAction::Play(OpenRequest::of_record(r))
 }
 
+/// Plays `r` from its details, from `start_at` or where it was left. Those
+/// opened in Up next or a playlist play it in its place there, as its row
+/// does; any others, alone.
+fn play_from_details(v: &mut View, r: &MediaRecord, start_at: Option<f64>) -> QueueAction {
+    let in_its_place = match v.state.screen {
+        Screen::UpNext => (v.queue.place_of(r)).map(|i| QueueAction::JumpFrom(i, start_at)),
+        Screen::Playlists => super::playlists::play_from(v, r.id, start_at),
+        _ => None,
+    };
+    in_its_place.unwrap_or_else(|| {
+        QueueAction::Play(OpenRequest {
+            start_at,
+            ..OpenRequest::of_record(r)
+        })
+    })
+}
+
 /// Every video of `g`'s search and filters, in its order, for Play all.
 pub(super) fn play_all(v: &View, g: &LibraryGrid) -> Vec<OpenRequest> {
     let q = Query {
@@ -1181,7 +1198,8 @@ fn details_side(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) {
             tr!("player-play").to_string()
         };
         if widgets::button(ui, Some(icons::PLAY), &label, Kind::Primary).clicked() {
-            v.actions.push(open_record(r));
+            let play = play_from_details(v, r, None);
+            v.actions.push(play);
         }
         if resume
             && widgets::button(
@@ -1191,10 +1209,9 @@ fn details_side(ui: &mut egui::Ui, v: &mut View, r: &MediaRecord) {
                 Kind::Secondary,
             )
             .clicked()
-            && let QueueAction::Play(mut req) = open_record(r)
         {
-            req.start_at = Some(0.0);
-            v.actions.push(QueueAction::Play(req));
+            let play = play_from_details(v, r, Some(0.0));
+            v.actions.push(play);
         }
         let heart = if r.favorite {
             tr!("feed-favorite")

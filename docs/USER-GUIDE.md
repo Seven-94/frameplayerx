@@ -877,7 +877,9 @@ on the control bar shows it over the video.
   go back and forward through it.
 
 On the Up next page you can pick a video to play, move videos up or down, take
-them out, *Clear* the list or press **Save as playlist**.
+them out, *Clear* the list or press **Save as playlist**. The ⋯ on a video opens
+its details. If you [delete its file](#deleting-a-file) there, it leaves the
+list too, and if it was playing, the next one starts.
 
 ### Autoplay, loop and shuffle
 
@@ -915,7 +917,8 @@ followed by the next one you have [downloaded](#downloading-a-video).
 **Playlists**, a tab beside Watch history, holds your own playlists, with
 videos from any source. Make one there, or with *Add to playlist* on a video's
 details. A playlist's page plays it from the top or from the video you pick,
-and moves videos, takes them out, and renames or deletes the playlist.
+and moves videos, takes them out, and renames or deletes the playlist. The ⋯ on
+a video opens its details.
 
 Videos of a source locked with a PIN are left out until you unlock it.
 

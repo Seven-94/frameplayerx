@@ -2721,8 +2721,8 @@ msgid "**⏮** and **⏭** beside the play button, or X and Y on the right contr
 msgstr "再生ボタンの横の **⏮** と **⏭**、または右コントローラーの X と Y で、前後に移動します。"
 
 #: docs/USER-GUIDE.md
-msgid "On the Up next page you can pick a video to play, move videos up or down, take them out, *Clear* the list or press **Save as playlist**."
-msgstr "「次に再生」のページでは、再生する映像を選ぶ、映像を上下に動かす、取り除く、一覧を*クリア*する、**プレイリストとして保存**することができます。"
+msgid "On the Up next page you can pick a video to play, move videos up or down, take them out, *Clear* the list or press **Save as playlist**. The ⋯ on a video opens its details. If you [delete its file](#deleting-a-file) there, it leaves the list too, and if it was playing, the next one starts."
+msgstr "「次に再生」のページでは、再生する映像を選ぶ、映像を上下に動かす、取り除く、一覧を*クリア*する、**プレイリストとして保存**することができます。映像の ⋯ で詳細が開きます。そこで[ファイルを削除](#deleting-a-file)すると一覧からも消え、再生中だった場合は次の映像が始まります。"
 
 #: docs/USER-GUIDE.md
 msgid "Autoplay, loop and shuffle"
@@ -2809,8 +2809,8 @@ msgid "An episode opened from Jellyfin, Emby or Plex is followed by the series' 
 msgstr "Jellyfin、Emby、Plex から開いたエピソードの後には、シリーズの次のエピソードが続き、シーズンの最後のエピソードの後には、次のシーズンの最初のエピソードが続きます。⏭ と自動再生は、シリーズの中を進みます。接続がないときは、ダウンロードしたエピソードの後に、次に[ダウンロード](#downloading-a-video)してあるエピソードが続きます。"
 
 #: docs/USER-GUIDE.md
-msgid "**Playlists**, a tab beside Watch history, holds your own playlists, with videos from any source. Make one there, or with *Add to playlist* on a video's details. A playlist's page plays it from the top or from the video you pick, and moves videos, takes them out, and renames or deletes the playlist."
-msgstr "視聴履歴の横のタブ**プレイリスト**には、どのソースの映像でも入れられる自分のプレイリストがあります。そこで作るか、映像の詳細の*プレイリストに追加*で作ります。プレイリストのページでは、最初から、または選んだ映像から再生し、映像を動かす、取り除く、プレイリストの名前を変える、削除することができます。"
+msgid "**Playlists**, a tab beside Watch history, holds your own playlists, with videos from any source. Make one there, or with *Add to playlist* on a video's details. A playlist's page plays it from the top or from the video you pick, and moves videos, takes them out, and renames or deletes the playlist. The ⋯ on a video opens its details."
+msgstr "視聴履歴の横のタブ**プレイリスト**には、どのソースの映像でも入れられる自分のプレイリストがあります。そこで作るか、映像の詳細の*プレイリストに追加*で作ります。プレイリストのページでは、最初から、または選んだ映像から再生し、映像を動かす、取り除く、プレイリストの名前を変える、削除することができます。映像の ⋯ で詳細が開きます。"
 
 #: docs/USER-GUIDE.md
 msgid "Videos of a source locked with a PIN are left out until you unlock it."
