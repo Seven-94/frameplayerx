@@ -12,7 +12,7 @@ use crate::services::libraries::{self, FolderError};
 use egui::RichText;
 use fp_core::source::{Entry, EntryKind};
 use fp_core::volume;
-use fp_sources::LocalSource;
+use fp_sources::{LocalSource, SourceKind};
 use std::path::{Path, PathBuf};
 
 /// What is being chosen.
@@ -217,7 +217,11 @@ pub(super) fn page(ui: &mut egui::Ui, v: &mut View) {
         match picker.what {
             Pick::Folder => f.address = path,
             Pick::KeyFile => f.key_file = path,
-            Pick::AddOn => f.add_on.install(&path, f.editing.as_ref()),
+            Pick::AddOn => {
+                if f.add_on.install(&path, f.editing.as_ref()) {
+                    f.fill_in(SourceKind::AddOn);
+                }
+            }
         }
         return;
     }
@@ -359,7 +363,8 @@ mod tests {
         assert!(top.names.is_empty() && top.location.is_none());
         assert!(way_to(places[0].root.parent().unwrap(), &places).is_none());
 
-        // Back up the folders, to the places, to the form, and out of it.
+        // Back up the folders, to the places, to the form, to the types of
+        // source, and out.
         let mut s = State::default();
         s.form = Some(SourceForm {
             picker: Some(PathPicker {
@@ -374,7 +379,8 @@ mod tests {
         assert!(s.back_in_form().is_none() && s.folder_mut().is_none());
         assert!(s.picker().is_some(), "the places");
         assert!(s.back_in_form().is_none() && s.picker().is_none());
-        assert!(s.form.is_some());
+        assert!(s.form.as_ref().is_some_and(|f| !f.choosing));
+        assert!(s.back_in_form().is_none() && s.form.as_ref().is_some_and(|f| f.choosing));
         assert!(s.back_in_form().is_none() && s.form.is_none());
         let _ = std::fs::remove_dir_all(&places[0].root);
     }

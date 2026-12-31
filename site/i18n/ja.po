@@ -2405,20 +2405,20 @@ msgid "An add-on is a zip file that someone made to give FramePlayerX another ki
 msgstr "アドオンは、FramePlayerX に別の種類のソースを加えるために、誰かが作った zip ファイルです。FramePlayerX には、アドオンは付属していません。"
 
 #: docs/USER-GUIDE.md
-msgid "**Add it:** download the zip on the headset, then Sources › Add source › **Add-on**. Press **Browse** and choose the zip. Fill in what the add-on asks for and press **Save**."
-msgstr "**追加**：ヘッドセットで zip をダウンロードし、ソース › ソースを追加 › **アドオン** を開きます。**閲覧**を押して zip を選びます。アドオンが求める項目を入力し、**保存**を押します。"
+msgid "**Add it:** download the zip on the headset, then Sources › Add source › **From a zip**, and choose it. Fill in what the add-on asks for and press **Save**."
+msgstr "**追加**：ヘッドセットで zip をダウンロードし、ソース › ソースを追加 › **zip から** を開いて、その zip を選びます。アドオンが求める項目を入力し、**保存**を押します。"
 
 #: docs/USER-GUIDE.md
 msgid "**If it says that something is wrong**, correct what you filled in. **Save anyway** keeps the source as it is, such as while its server is off."
 msgstr "**問題があると表示されたら**、入力した内容を直します。サーバーが止まっている間などは、**このまま保存**でそのまま残せます。"
 
 #: docs/USER-GUIDE.md
-msgid "**Use it again:** an add-on you chose before is listed beside **Browse**. You can add several sources with the same one, such as for two servers."
-msgstr "**もう一度使う**：以前に選んだアドオンは、**閲覧**の横に並びます。サーバーが 2 台あるときなど、同じアドオンでソースをいくつも追加できます。"
+msgid "**Use it again:** an add-on you chose before is listed next to **From a zip**. You can add several sources with the same one, such as for two servers."
+msgstr "**もう一度使う**：以前に選んだアドオンは、**zip から**の横に並びます。サーバーが 2 台あるときなど、同じアドオンでソースをいくつも追加できます。"
 
 #: docs/USER-GUIDE.md
-msgid "**Update it:** add-ons don't update themselves. Download the newer zip, press the pencil next to the source and choose the zip with **Browse**. Your settings and history stay."
-msgstr "**更新**：アドオンは自動では更新されません。新しい zip をダウンロードし、ソースの横の鉛筆を押して、**閲覧**で zip を選びます。設定と履歴は残ります。"
+msgid "**Update it:** add-ons don't update themselves. Download the newer zip, press the pencil next to the source and choose the zip under **Update from a zip**. Your settings and history stay."
+msgstr "**更新**：アドオンは自動では更新されません。新しい zip をダウンロードし、ソースの横の鉛筆を押して、**zip から更新**で zip を選びます。設定と履歴は残ります。"
 
 #: docs/USER-GUIDE.md
 msgid "**Use only add-ons you trust.** Other people make them, and FramePlayerX doesn't check them. Before you save, you see which sites it connects to, and who made it if it says so. Its videos and pictures can come from other sites too. It can't open your files or see your other sources, but its maker decides what happens with what you type into its settings."

@@ -2405,20 +2405,20 @@ msgid "An add-on is a zip file that someone made to give FramePlayerX another ki
 msgstr "Une extension est un fichier zip créé par quelqu’un pour donner à FramePlayerX un autre type de source. FramePlayerX n’en contient aucune."
 
 #: docs/USER-GUIDE.md
-msgid "**Add it:** download the zip on the headset, then Sources › Add source › **Add-on**. Press **Browse** and choose the zip. Fill in what the add-on asks for and press **Save**."
-msgstr "**L’ajouter :** téléchargez le zip sur le casque, puis Sources › Ajouter une source › **Extension**. Appuyez sur **Parcourir** et choisissez le zip. Remplissez ce que l’extension demande et appuyez sur **Enregistrer**."
+msgid "**Add it:** download the zip on the headset, then Sources › Add source › **From a zip**, and choose it. Fill in what the add-on asks for and press **Save**."
+msgstr "**L’ajouter :** téléchargez le zip sur le casque, puis Sources › Ajouter une source › **Depuis un zip**, et choisissez-le. Remplissez ce que l’extension demande et appuyez sur **Enregistrer**."
 
 #: docs/USER-GUIDE.md
 msgid "**If it says that something is wrong**, correct what you filled in. **Save anyway** keeps the source as it is, such as while its server is off."
 msgstr "**Si elle signale un problème**, corrigez ce que vous avez rempli. **Enregistrer quand même** garde la source telle quelle, par exemple tant que son serveur est éteint."
 
 #: docs/USER-GUIDE.md
-msgid "**Use it again:** an add-on you chose before is listed beside **Browse**. You can add several sources with the same one, such as for two servers."
-msgstr "**La réutiliser :** une extension déjà choisie figure à côté de **Parcourir**. Vous pouvez ajouter plusieurs sources avec la même, par exemple pour deux serveurs."
+msgid "**Use it again:** an add-on you chose before is listed next to **From a zip**. You can add several sources with the same one, such as for two servers."
+msgstr "**La réutiliser :** une extension déjà choisie figure à côté de **Depuis un zip**. Vous pouvez ajouter plusieurs sources avec la même, par exemple pour deux serveurs."
 
 #: docs/USER-GUIDE.md
-msgid "**Update it:** add-ons don't update themselves. Download the newer zip, press the pencil next to the source and choose the zip with **Browse**. Your settings and history stay."
-msgstr "**La mettre à jour :** les extensions ne se mettent pas à jour toutes seules. Téléchargez le zip plus récent, appuyez sur le crayon à côté de la source et choisissez le zip avec **Parcourir**. Vos réglages et votre historique sont conservés."
+msgid "**Update it:** add-ons don't update themselves. Download the newer zip, press the pencil next to the source and choose the zip under **Update from a zip**. Your settings and history stay."
+msgstr "**La mettre à jour :** les extensions ne se mettent pas à jour toutes seules. Téléchargez le zip plus récent, appuyez sur le crayon à côté de la source et choisissez le zip sous **Mettre à jour depuis un zip**. Vos réglages et votre historique sont conservés."
 
 #: docs/USER-GUIDE.md
 msgid "**Use only add-ons you trust.** Other people make them, and FramePlayerX doesn't check them. Before you save, you see which sites it connects to, and who made it if it says so. Its videos and pictures can come from other sites too. It can't open your files or see your other sources, but its maker decides what happens with what you type into its settings."

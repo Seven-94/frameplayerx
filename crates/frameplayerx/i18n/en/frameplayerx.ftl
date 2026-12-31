@@ -929,8 +929,6 @@ profiles-error-open = Couldn't open { $name }: { $error }
 profiles-sign-in = Sign in to { $name } to use it in your profile
 # On the phone remote, while the headset shows "Who's watching?".
 remote-choose-profile = Choose who's watching in the headset.
-# A heading: the kind of source.
-source-type = Type
 source-name = Name
 source-name-desc-folder = Optional; the folder's name otherwise.
 sources-folder = Folder
@@ -1048,16 +1046,18 @@ sources-unlocked = Unlocked
 pin-unlock-title = Unlock { $name }
 pin-lock-title = Lock { $name } with a PIN
 pin-change-title = Change the PIN of { $name }
-source-kind-library-desc = A folder on this device, a microSD card or a USB drive: its videos are found, with thumbnails, filters and sorting, and it gets its own place on Home
-# In place of the line above on a PC.
-source-kind-library-desc-pc = A folder or drive on your PC: its videos are found, with thumbnails, filters and sorting, and it gets its own place on Home
-source-kind-jellyfin-desc = Jellyfin / Emby server URL, e.g. http://192.168.1.10:8096
-source-kind-deovr-desc = The URL of any server's DeoVR feed, e.g. http://192.168.1.10:9999/deovr
-source-kind-heresphere-desc = The URL of any server's HereSphere API, e.g. http://192.168.1.10:9999/heresphere
-source-kind-webdav-desc = WebDAV share URL (Nextcloud, NAS), e.g. https://nas.local/dav/videos/
-source-kind-http-desc = Web server folder listing, e.g. http://192.168.1.10:8080/videos/
-source-kind-smb-desc = Windows / Samba server or share, e.g. smb://nas.local/ or smb://nas.local/videos
-source-kind-sftp-desc = A folder on any computer with SSH (Linux, macOS, many NAS), e.g. sftp://pc.local/~/Videos
+# Headings over types of source, on the page that adds one.
+source-group-servers = Media servers
+source-group-add-ons = Add-ons
+# Short, at most 38 letters: what each type of source is for, on one line under its name.
+source-kind-library-desc = This device, a card or a USB drive
+source-kind-jellyfin-desc = Videos from your Jellyfin or Emby server
+source-kind-deovr-desc = VR videos from any DeoVR feed
+source-kind-heresphere-desc = VR videos from any HereSphere API
+source-kind-webdav-desc = Nextcloud and other WebDAV servers
+source-kind-http-desc = A web server that lists its files
+source-kind-smb-desc = Shared folders on Windows and NAS
+source-kind-sftp-desc = Any computer you sign in to with SSH
 # A question on an SFTP source's page: the server shows another identity key than the one trusted for it.
 source-new-key = The server's key has changed
 source-new-key-desc = This is normal after the server was reinstalled or given new keys. If neither happened, another machine may be answering in its place, and it would be sent your sign-in.
@@ -1065,11 +1065,10 @@ source-new-key-desc = This is normal after the server was reinstalled or given n
 source-new-key-print = New key: { $key }
 # Short: a button.
 source-new-key-trust = Trust new key
-source-kind-nfs-desc = Linux / NAS NFS export, e.g. nfs://nas.local or nfs://nas.local/volume1/videos
-source-kind-dlna-desc = DLNA media server on your network (Plex, Jellyfin, Emby, Serviio)
+source-kind-nfs-desc = Shared folders on Linux and NAS
+source-kind-dlna-desc = Finds the media servers on your network
 # Short: a source type. An add-on is a file made by someone else that gives the app another kind of source.
 source-kind-add-on = Add-on
-source-kind-add-on-desc = A zip file someone made to give FramePlayerX another kind of source. Choose it with Browse; the ones chosen before are listed beside it.
 # { $sites }: one or more site names, such as example.com, archive.org.
 add-on-contacts = Connects to { $sites }
 # { $address }: such as localhost:9000.
@@ -1077,6 +1076,12 @@ add-on-needs-program = Needs another program running on this device, at { $addre
 add-on-unchecked = Add-ons are made by other people, and FramePlayerX doesn’t check them. Use only those you trust.
 # For a zip chosen while editing a source.
 add-on-other = That zip is a different add-on. Add a new source to use it.
+# Short: beside the add-ons, to choose the zip file of another one.
+add-on-from-zip = From a zip
+add-on-from-zip-desc = An add-on you downloaded
+# In a source's settings, beside a Browse button that chooses a newer zip of its add-on.
+add-on-update = Update from a zip
+add-on-update-desc = Add-ons don't update themselves. Your settings and history stay.
 # { $field }: the name of a field, such as Password.
 add-on-required = Fill in { $field }
 # Short: a button that adds an empty field to a list of them.
@@ -1100,6 +1105,8 @@ source-name-hint-sftp = Optional (e.g. Desktop PC)
 source-name-hint-library = Optional (e.g. Movies)
 source-name-hint = Optional
 source-edit-title = Edit { $name }
+# The title of a form. { $name }: a type of source, such as SMB share or Plex.
+source-add-title = Add { $name }
 # $other is another library's name.
 source-library-overlap = This folder is in { $other }, or holds it
 # On the form that adds a library; Library is the switch named source-kind-library.
@@ -2134,7 +2141,7 @@ keyboard-failed = That keyboard couldn't start, so it is in English
 
 ## Plex source setup
 
-source-kind-plex-desc = Plex Media Server
+source-kind-plex-desc = Videos from your Plex server
 # Short: selects account linking with a code entered on a phone or computer.
 plex-sign-in = Link with code
 plex-link-desc = Get a code, then enter it at plex.tv/link on your phone or computer.

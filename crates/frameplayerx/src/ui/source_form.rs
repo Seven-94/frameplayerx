@@ -18,6 +18,8 @@ pub struct SourceForm {
     /// The source being edited (its id and what the form doesn't show are
     /// kept); `None` when adding.
     pub editing: Option<SourceConfig>,
+    /// Which type of source to add is still being chosen.
+    pub choosing: bool,
     pub kind: SourceKind,
     pub name: String,
     pub address: String,
@@ -55,11 +57,59 @@ pub struct SourceForm {
 }
 
 impl SourceForm {
+    /// To add a source: its type first, then the form for that.
+    pub fn adding() -> SourceForm {
+        SourceForm {
+            choosing: true,
+            ..SourceForm::default()
+        }
+    }
+
+    /// Goes on to the form for a source of type `kind`.
+    pub(super) fn fill_in(&mut self, kind: SourceKind) {
+        self.kind = kind;
+        self.choosing = false;
+    }
+
+    /// One step back: to choosing another type, or out (`None`).
+    pub(super) fn back(mut self) -> Option<SourceForm> {
+        if self.choosing || self.editing.is_some() {
+            return None;
+        }
+        self.choosing = true;
+        // An add-on still being asked would be saved once it answers.
+        self.add_on.check = add_on_form::Check::Idle;
+        Some(self)
+    }
+
     pub(super) fn title(&self) -> String {
         match &self.editing {
             Some(c) => tr!("source-edit-title", name = c.name()),
-            None => tr!("sources-add-a-source").to_string(),
+            None if self.choosing => tr!("sources-add-a-source").to_string(),
+            None => tr!("source-add-title", name = self.kind_name()),
         }
+    }
+
+    /// The type of source; for an add-on, what that is called.
+    fn kind_name(&self) -> &str {
+        let add_on = match self.kind {
+            SourceKind::AddOn => self.add_on.name(),
+            _ => None,
+        };
+        add_on.unwrap_or(kind_label(self.kind))
+    }
+
+    /// What stands beside the title: the type of a source being edited, and
+    /// who made an add-on and which version of it this is.
+    fn about(&self) -> String {
+        let mut about = Vec::new();
+        if self.editing.is_some() {
+            about.push(self.kind_name());
+        }
+        if self.kind == SourceKind::AddOn {
+            about.extend(self.add_on.made());
+        }
+        about.join("  ·  ")
     }
 }
 
@@ -88,6 +138,7 @@ impl Default for SourceForm {
     fn default() -> Self {
         SourceForm {
             editing: None,
+            choosing: false,
             kind: SourceKind::MediaBrowser,
             name: String::new(),
             address: String::new(),
@@ -128,25 +179,36 @@ pub(super) fn edit(v: &mut View, id: &str) {
     }
 }
 
-fn kinds() -> [(SourceKind, &'static str); 12] {
+/// The types of source to add in the groups they are offered in, with what
+/// each is for. The add-ons come after them.
+fn kinds() -> [(&'static str, Vec<(SourceKind, &'static str)>); 2] {
     [
-        (SourceKind::Library, tr!("source-kind-library-desc")),
-        (SourceKind::MediaBrowser, tr!("source-kind-jellyfin-desc")),
-        (SourceKind::Plex, tr!("source-kind-plex-desc")),
-        (SourceKind::DeoVr, tr!("source-kind-deovr-desc")),
-        (SourceKind::HereSphere, tr!("source-kind-heresphere-desc")),
-        (SourceKind::WebDav, tr!("source-kind-webdav-desc")),
-        (SourceKind::Http, tr!("source-kind-http-desc")),
-        (SourceKind::Smb, tr!("source-kind-smb-desc")),
-        (SourceKind::Sftp, tr!("source-kind-sftp-desc")),
-        (SourceKind::Nfs, tr!("source-kind-nfs-desc")),
-        (SourceKind::Dlna, tr!("source-kind-dlna-desc")),
-        (SourceKind::AddOn, tr!("source-kind-add-on-desc")),
+        (
+            tr!("local-folders"),
+            vec![
+                (SourceKind::Library, tr!("source-kind-library-desc")),
+                (SourceKind::Smb, tr!("source-kind-smb-desc")),
+                (SourceKind::Nfs, tr!("source-kind-nfs-desc")),
+                (SourceKind::Sftp, tr!("source-kind-sftp-desc")),
+                (SourceKind::WebDav, tr!("source-kind-webdav-desc")),
+                (SourceKind::Http, tr!("source-kind-http-desc")),
+            ],
+        ),
+        (
+            tr!("source-group-servers"),
+            vec![
+                (SourceKind::MediaBrowser, tr!("source-kind-jellyfin-desc")),
+                (SourceKind::Plex, tr!("source-kind-plex-desc")),
+                (SourceKind::Dlna, tr!("source-kind-dlna-desc")),
+                (SourceKind::DeoVr, tr!("source-kind-deovr-desc")),
+                (SourceKind::HereSphere, tr!("source-kind-heresphere-desc")),
+            ],
+        ),
     ]
 }
 
-/// Compact names for the source-type chips; descriptions keep the full label.
-fn kind_chip_label(kind: SourceKind) -> &'static str {
+/// Compact names for the tiles; the form's title has the full label.
+fn kind_tile_label(kind: SourceKind) -> &'static str {
     match kind {
         SourceKind::DeoVr => "DeoVR",
         SourceKind::HereSphere => "HereSphere",
@@ -190,6 +252,45 @@ pub(super) fn name_hint(kind: SourceKind) -> &'static str {
     }
 }
 
+/// Choosing which type of source to add.
+pub(super) fn types_page(ui: &mut egui::Ui, v: &mut View) {
+    let Some(f) = v.state.sources.form.as_mut() else {
+        return;
+    };
+    let (back, _) = form_header(ui, f);
+    for (group, kinds) in kinds() {
+        let tiles: Vec<_> = kinds
+            .iter()
+            .map(|&(k, desc)| (kind_icon(k), kind_tile_label(k), desc))
+            .collect();
+        if let Some(i) = type_tiles(ui, group, &tiles) {
+            f.fill_in(kinds[i].0);
+        }
+    }
+    if fp_sources::addon::AVAILABLE {
+        add_on_form::offered(ui, f, v.actions);
+    }
+    if back {
+        v.state.sources.form = None;
+    }
+}
+
+/// A group of types of source to pick from; the one pressed.
+pub(super) fn type_tiles(
+    ui: &mut egui::Ui,
+    group: &str,
+    tiles: &[(&str, &str, &str)],
+) -> Option<usize> {
+    widgets::section_label(ui, group);
+    ui.add_space(4.0);
+    let line = (theme::font(Weight::Regular, 15.0), theme::TEXT_2);
+    let pressed = ui
+        .push_id(group, |ui| widgets::icon_tiles(ui, 3, line, tiles))
+        .inner;
+    ui.add_space(12.0);
+    pressed
+}
+
 pub(super) fn add_form(ui: &mut egui::Ui, v: &mut View) {
     let dlna_found = v.state.sources.dlna_found.clone();
     let searching = v.state.sources.dlna_searching;
@@ -199,7 +300,10 @@ pub(super) fn add_form(ui: &mut egui::Ui, v: &mut View) {
         return;
     };
     let editing = f.editing.clone();
-    let (cancel, remove) = form_header(ui, f, editing.as_ref());
+    if f.kind == SourceKind::AddOn {
+        f.add_on.load();
+    }
+    let (back, remove) = form_header(ui, f);
     if remove && let Some(old) = &editing {
         v.actions.push(SourceAction::Remove(old.id().to_string()));
         v.state.sources.form = None;
@@ -236,8 +340,9 @@ pub(super) fn add_form(ui: &mut egui::Ui, v: &mut View) {
             None => SourceAction::Add(cfg, limit),
         });
         v.state.sources.form = None;
-    } else if cancel {
-        v.state.sources.form = None;
+    } else if back {
+        let form = v.state.sources.form.take();
+        v.state.sources.form = form.and_then(SourceForm::back);
     }
 }
 
@@ -256,66 +361,42 @@ fn remove_button(ui: &mut egui::Ui, f: &mut SourceForm) -> bool {
     )
 }
 
-/// The form's title and its source type; whether it was cancelled, and
-/// whether Remove source was pressed again.
-fn form_header(
-    ui: &mut egui::Ui,
-    f: &mut SourceForm,
-    editing: Option<&SourceConfig>,
-) -> (bool, bool) {
-    let mut cancel = false;
+/// The form's title, with what there is to say about it; whether the back
+/// arrow was pressed, and whether Remove source was pressed again.
+fn form_header(ui: &mut egui::Ui, f: &mut SourceForm) -> (bool, bool) {
+    let mut back = false;
     let mut remove = false;
+    let first = f.choosing || f.editing.is_some();
     ui.add_space(12.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
-        if widgets::icon_button(ui, icons::ARROW_LEFT, 48.0, false)
-            .tip(tr!("common-cancel"))
-            .clicked()
-        {
-            cancel = true;
-        }
+        back = widgets::icon_button(ui, icons::ARROW_LEFT, 48.0, false)
+            .tip(if first {
+                tr!("common-cancel")
+            } else {
+                tr!("common-back")
+            })
+            .clicked();
         ui.label(
             RichText::new(f.title())
                 .font(theme::font(Weight::Bold, 30.0))
                 .color(theme::TEXT),
         );
-        if editing.is_some() {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if f.editing.is_some() {
                 remove = remove_button(ui, f);
-            });
-        }
-    });
-    ui.add_space(12.0);
-    widgets::section_label(ui, tr!("source-type"));
-    ui.add_space(4.0);
-    if editing.is_some() {
-        // A source keeps its type; add another for a different one.
-        ui.horizontal(|ui| {
-            widgets::chip_icon(ui, Some(kind_icon(f.kind)), kind_chip_label(f.kind), true);
-        });
-    } else {
-        ui.horizontal_wrapped(|ui| {
-            // Tight enough for every type to fit on one line in English.
-            ui.spacing_mut().item_spacing = Vec2::new(4.0, 8.0);
-            let offered = |k: &SourceKind| *k != SourceKind::AddOn || fp_sources::addon::AVAILABLE;
-            for k in kinds().map(|(k, _)| k).into_iter().filter(offered) {
-                if widgets::chip_icon(ui, Some(kind_icon(k)), kind_chip_label(k), f.kind == k)
-                    .clicked()
-                {
-                    f.kind = k;
-                }
+            }
+            if !f.choosing {
+                let room = ui.available_width();
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    let font = theme::font(Weight::Regular, 16.0);
+                    widgets::title_line(ui, &f.about(), font, theme::TEXT_2, room);
+                });
             }
         });
-    }
-    let help = kinds()
-        .iter()
-        .find(|(k, _)| *k == f.kind)
-        .map(|(_, h)| *h)
-        .unwrap_or("");
-    ui.add_space(4.0);
-    ui.label(RichText::new(help).color(theme::TEXT_2));
+    });
     ui.add_space(12.0);
-    (cancel, remove)
+    (back, remove)
 }
 
 fn supports_play_all_limit(kind: SourceKind) -> bool {

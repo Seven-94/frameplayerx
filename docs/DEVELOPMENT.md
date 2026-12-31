@@ -1087,13 +1087,13 @@ const play = (id) => `https://api.example.org/video/${encodeURIComponent(id)}.mp
    `%LOCALAPPDATA%\frameplayerx` on Windows.
 2. Put your two files in a folder of their own in there. While you write, it
    doesn't have to be a zip.
-3. In the app, open **Sources › Add source › Add-on** and pick yours.
+3. In the app, open **Sources › Add source** and pick yours under **Add-ons**.
 
 A changed file is read again the next time the app asks the script something.
 `console.log` writes to `frameplayerx.log` in the data folder.
 
 To give it to others, zip the files, either at the top of the zip or in one
-folder. People choose the zip with **Browse**, and the app keeps a copy.
+folder. People choose the zip with **From a zip**, and the app keeps a copy.
 Choosing a newer zip with the same `id` replaces it.
 
 ### addon.json

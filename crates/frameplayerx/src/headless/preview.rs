@@ -1440,18 +1440,18 @@ impl Sim {
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
-            // The form adding a source of a kind: `add-source library`.
+            // The types of source to add, or the form adding one:
+            // `add-source`, `add-source library`.
             Some("add-source") => {
-                let kind = parts.get(1).ok_or("add-source needs a kind")?;
-                let kind: fp_sources::SourceKind =
-                    serde_json::from_value(serde_json::Value::String(kind.to_string()))
+                let mut form = crate::ui::SourceForm::adding();
+                if let Some(kind) = parts.get(1) {
+                    form.choosing = false;
+                    form.kind = serde_json::from_value(serde_json::Value::String(kind.to_string()))
                         .map_err(|e| format!("no source kind {kind:?}: {e}"))?;
+                }
                 self.app.ui.screen = crate::ui::Screen::Sources;
                 self.app.ui.sources.open = None;
-                self.app.ui.sources.form = Some(crate::ui::SourceForm {
-                    kind,
-                    ..Default::default()
-                });
+                self.app.ui.sources.form = Some(form);
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }

@@ -2405,20 +2405,20 @@ msgid "An add-on is a zip file that someone made to give FramePlayerX another ki
 msgstr "Un complemento es un archivo zip que alguien ha creado para dar a FramePlayerX otro tipo de fuente. FramePlayerX no incluye ninguno."
 
 #: docs/USER-GUIDE.md
-msgid "**Add it:** download the zip on the headset, then Sources › Add source › **Add-on**. Press **Browse** and choose the zip. Fill in what the add-on asks for and press **Save**."
-msgstr "**Para añadirlo:** descarga el zip en el visor y ve a Fuentes › Añadir fuente › **Complemento**. Pulsa **Explorar** y elige el zip. Rellena lo que pida el complemento y pulsa **Guardar**."
+msgid "**Add it:** download the zip on the headset, then Sources › Add source › **From a zip**, and choose it. Fill in what the add-on asks for and press **Save**."
+msgstr "**Para añadirlo:** descarga el zip en el visor, ve a Fuentes › Añadir fuente › **Desde un zip** y elígelo. Rellena lo que pida el complemento y pulsa **Guardar**."
 
 #: docs/USER-GUIDE.md
 msgid "**If it says that something is wrong**, correct what you filled in. **Save anyway** keeps the source as it is, such as while its server is off."
 msgstr "**Si dice que algo no está bien**, corrige lo que rellenaste. **Guardar igualmente** deja la fuente como está, por ejemplo mientras su servidor está apagado."
 
 #: docs/USER-GUIDE.md
-msgid "**Use it again:** an add-on you chose before is listed beside **Browse**. You can add several sources with the same one, such as for two servers."
-msgstr "**Para volver a usarlo:** un complemento que ya elegiste aparece junto a **Explorar**. Puedes añadir varias fuentes con el mismo, por ejemplo para dos servidores."
+msgid "**Use it again:** an add-on you chose before is listed next to **From a zip**. You can add several sources with the same one, such as for two servers."
+msgstr "**Para volver a usarlo:** un complemento que ya elegiste aparece junto a **Desde un zip**. Puedes añadir varias fuentes con el mismo, por ejemplo para dos servidores."
 
 #: docs/USER-GUIDE.md
-msgid "**Update it:** add-ons don't update themselves. Download the newer zip, press the pencil next to the source and choose the zip with **Browse**. Your settings and history stay."
-msgstr "**Para actualizarlo:** los complementos no se actualizan solos. Descarga el zip más reciente, pulsa el lápiz junto a la fuente y elige el zip con **Explorar**. Tus ajustes y tu historial se conservan."
+msgid "**Update it:** add-ons don't update themselves. Download the newer zip, press the pencil next to the source and choose the zip under **Update from a zip**. Your settings and history stay."
+msgstr "**Para actualizarlo:** los complementos no se actualizan solos. Descarga el zip más reciente, pulsa el lápiz junto a la fuente y elige el zip en **Actualizar desde un zip**. Tus ajustes y tu historial se conservan."
 
 #: docs/USER-GUIDE.md
 msgid "**Use only add-ons you trust.** Other people make them, and FramePlayerX doesn't check them. Before you save, you see which sites it connects to, and who made it if it says so. Its videos and pictures can come from other sites too. It can't open your files or see your other sources, but its maker decides what happens with what you type into its settings."

@@ -3,7 +3,7 @@
 use super::folders::Browse;
 use super::page::{self, Card, Go};
 use super::path_picker::{self, PathPicker};
-use super::source_form::{SourceForm, add_form, edit};
+use super::source_form::{SourceForm, add_form, edit, types_page};
 use super::source_pin::{Lock, PinForm, lock_of, lock_source, pin_form};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
@@ -119,11 +119,11 @@ impl State {
         self.form.as_mut()?.picker.as_mut()
     }
 
-    /// One step back in the form: in its folder browser, else out of the
-    /// form. Returns what must list again.
+    /// One step back in the form: in its folder browser, else to choosing
+    /// another type or out of the form. Returns what must list again.
     pub fn back_in_form(&mut self) -> Option<FolderAction> {
         let Some(picker) = self.picker() else {
-            self.form = None;
+            self.form = self.form.take().and_then(SourceForm::back);
             return None;
         };
         match picker.back() {
@@ -517,12 +517,14 @@ pub fn sources(ui: &mut egui::Ui, v: &mut View) {
         path_picker::page(ui, v);
         return;
     }
-    if v.state.sources.form.is_some() {
-        // Editing adds the PIN rows: taller than the panel.
+    if let Some(f) = &v.state.sources.form {
+        let page = if f.choosing { types_page } else { add_form };
+        // Editing adds the PIN rows: taller than the panel. Each form
+        // scrolls on its own, so none opens where another was left.
         egui::ScrollArea::vertical()
-            .id_salt("source-form")
+            .id_salt(("source-form", f.title()))
             .auto_shrink(false)
-            .show_list(ui, |ui| add_form(ui, v));
+            .show_list(ui, |ui| page(ui, v));
         return;
     }
     if v.state.sources.open.is_some() {
@@ -536,7 +538,7 @@ pub fn sources(ui: &mut egui::Ui, v: &mut View) {
     };
     page_header(ui, tr!("nav-sources"), Some(desc), |ui| {
         if widgets::button(ui, Some(icons::PLUS), tr!("sources-add"), Kind::Primary).clicked() {
-            v.state.sources.form = Some(SourceForm::default());
+            v.state.sources.form = Some(SourceForm::adding());
         }
     });
     egui::ScrollArea::vertical()
@@ -703,7 +705,7 @@ pub fn source_row(ui: &mut egui::Ui, v: &mut View, grid: bool) {
             if c.open {
                 v.state.screen = Screen::Sources;
                 v.state.sources.open = None;
-                v.state.sources.form = Some(SourceForm::default());
+                v.state.sources.form = Some(SourceForm::adding());
             }
             return;
         };

@@ -620,15 +620,15 @@ An add-on is a zip file that someone made to give FramePlayerX another kind of
 source. FramePlayerX comes without any.
 
 - **Add it:** download the zip on the headset, then Sources › Add source ›
-  **Add-on**. Press **Browse** and choose the zip. Fill in what the add-on asks
-  for and press **Save**.
+  **From a zip**, and choose it. Fill in what the add-on asks for and press
+  **Save**.
 - **If it says that something is wrong**, correct what you filled in. **Save
   anyway** keeps the source as it is, such as while its server is off.
-- **Use it again:** an add-on you chose before is listed beside **Browse**. You
-  can add several sources with the same one, such as for two servers.
+- **Use it again:** an add-on you chose before is listed next to **From a zip**.
+  You can add several sources with the same one, such as for two servers.
 - **Update it:** add-ons don't update themselves. Download the newer zip, press
-  the pencil next to the source and choose the zip with **Browse**. Your
-  settings and history stay.
+  the pencil next to the source and choose the zip under **Update from a zip**.
+  Your settings and history stay.
 
 **Use only add-ons you trust.** Other people make them, and FramePlayerX doesn't
 check them. Before you save, you see which sites it connects to, and who made it

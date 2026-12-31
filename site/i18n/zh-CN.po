@@ -2405,20 +2405,20 @@ msgid "An add-on is a zip file that someone made to give FramePlayerX another ki
 msgstr "插件是他人制作的 zip 文件，可为 FramePlayerX 增加一种新的来源。FramePlayerX 本身不附带任何插件。"
 
 #: docs/USER-GUIDE.md
-msgid "**Add it:** download the zip on the headset, then Sources › Add source › **Add-on**. Press **Browse** and choose the zip. Fill in what the add-on asks for and press **Save**."
-msgstr "**添加**：在头显上下载 zip，然后打开来源 › 添加来源 › **插件**。按**浏览**并选择该 zip。填写插件要求的内容，再按**保存**。"
+msgid "**Add it:** download the zip on the headset, then Sources › Add source › **From a zip**, and choose it. Fill in what the add-on asks for and press **Save**."
+msgstr "**添加**：在头显上下载 zip，然后打开来源 › 添加来源 › **从 zip 添加**，选择该 zip。填写插件要求的内容，再按**保存**。"
 
 #: docs/USER-GUIDE.md
 msgid "**If it says that something is wrong**, correct what you filled in. **Save anyway** keeps the source as it is, such as while its server is off."
 msgstr "**如果它提示有问题**，请更正你填写的内容。**仍然保存**会按原样保留该来源，例如在它的服务器关闭时。"
 
 #: docs/USER-GUIDE.md
-msgid "**Use it again:** an add-on you chose before is listed beside **Browse**. You can add several sources with the same one, such as for two servers."
-msgstr "**再次使用**：以前选过的插件会列在**浏览**旁边。你可以用同一个插件添加多个来源，例如用于两台服务器。"
+msgid "**Use it again:** an add-on you chose before is listed next to **From a zip**. You can add several sources with the same one, such as for two servers."
+msgstr "**再次使用**：以前选过的插件会列在**从 zip 添加**旁边。你可以用同一个插件添加多个来源，例如用于两台服务器。"
 
 #: docs/USER-GUIDE.md
-msgid "**Update it:** add-ons don't update themselves. Download the newer zip, press the pencil next to the source and choose the zip with **Browse**. Your settings and history stay."
-msgstr "**更新**：插件不会自动更新。请下载较新的 zip，按来源旁边的铅笔，再用**浏览**选择该 zip。你的设置和观看记录会保留。"
+msgid "**Update it:** add-ons don't update themselves. Download the newer zip, press the pencil next to the source and choose the zip under **Update from a zip**. Your settings and history stay."
+msgstr "**更新**：插件不会自动更新。请下载较新的 zip，按来源旁边的铅笔，再在**从 zip 更新**处选择该 zip。你的设置和观看记录会保留。"
 
 #: docs/USER-GUIDE.md
 msgid "**Use only add-ons you trust.** Other people make them, and FramePlayerX doesn't check them. Before you save, you see which sites it connects to, and who made it if it says so. Its videos and pictures can come from other sites too. It can't open your files or see your other sources, but its maker decides what happens with what you type into its settings."

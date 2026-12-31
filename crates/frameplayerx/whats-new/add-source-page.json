@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Add source starts with a page of all the types, each with a line on what it's for. Pick one, and its form has the whole page.",
+  "de": "„Quelle hinzufügen“ beginnt mit einer Seite aller Arten, jede mit einer Zeile dazu, wofür sie da ist. Wählen Sie eine aus, und ihr Formular bekommt die ganze Seite.",
+  "es": "Añadir fuente empieza con una página de todos los tipos, cada uno con una línea sobre para qué sirve. Elige uno y su formulario ocupa toda la página.",
+  "fr": "Ajouter une source commence par une page de tous les types, chacun avec une ligne sur son usage. Choisissez-en un, et son formulaire occupe toute la page.",
+  "pl": "„Dodaj źródło” zaczyna się od strony ze wszystkimi typami, każdy z krótkim opisem, do czego służy. Wybierz jeden, a jego formularz zajmie całą stronę.",
+  "ja": "「ソースを追加」は、すべての種類が並ぶページから始まるようになりました。それぞれに、何のためのものかが 1 行で書かれています。選ぶと、その入力画面がページ全体に表示されます。",
+  "zh-CN": "“添加来源”现在从一个列出所有类型的页面开始，每种类型都有一行用途说明。选择一种后，它的表单会占满整个页面。",
+  "zh-TW": "「新增來源」現在從一個列出所有類型的頁面開始，每種類型都有一行用途說明。選擇一種後，它的表單會佔滿整個頁面。"
+}
