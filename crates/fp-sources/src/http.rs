@@ -703,11 +703,7 @@ impl HttpClient {
         &self.opts
     }
 
-    fn retrying<T>(
-        &self,
-        url: &str,
-        mut op: impl FnMut() -> std::result::Result<T, Failure>,
-    ) -> Result<T> {
+    fn retrying<T>(&self, mut op: impl FnMut() -> std::result::Result<T, Failure>) -> Result<T> {
         let mut attempt = 0;
         loop {
             match op() {
@@ -723,8 +719,7 @@ impl HttpClient {
                         .saturating_mul(1 << attempt.min(8))
                         .min(Duration::from_secs(5));
                     let delay = after.unwrap_or(backoff).min(Duration::from_secs(10));
-                    let url = self.opts.shown(url);
-                    log::debug!("retrying {url} in {delay:?} after: {e}");
+                    log::debug!("retrying in {delay:?} after: {e}");
                     std::thread::sleep(delay);
                     attempt += 1;
                 }
@@ -964,7 +959,7 @@ impl HttpClient {
         retry_status: bool,
         want_body: impl Fn(&HttpReply) -> bool,
     ) -> Result<(HttpReply, bool)> {
-        self.retrying(url, || {
+        self.retrying(|| {
             let resp = self.send_once(method, url, headers, body, false)?;
             let status = resp.status().as_u16();
             let retry_after = retry_after(&resp);
@@ -1180,7 +1175,7 @@ impl HttpClient {
     /// The body at `url` (at most `limit` bytes), and the address it came
     /// from after redirects.
     pub(crate) fn get_page(&self, url: &str, limit: u64) -> Result<(String, Vec<u8>)> {
-        self.retrying(url, || {
+        self.retrying(|| {
             let resp = self.send_once("GET", url, &[], None, false)?;
             let resp = answered(resp, self.opts.shown(url))?;
             let at = resp.get_uri().to_string();
@@ -1213,7 +1208,7 @@ impl HttpClient {
             None => (start > 0).then(|| format!("bytes={start}-")),
         };
         let headers: Vec<_> = range.iter().map(|r| ("Range", r.as_str())).collect();
-        let resp = self.retrying(url, || {
+        let resp = self.retrying(|| {
             let resp = self.send_once("GET", url, &headers, None, true)?;
             answered(resp, self.opts.shown(url))
         })?;
@@ -1429,7 +1424,7 @@ impl HttpClient {
     /// cache: a server's live transcode, which sends no faster than it
     /// encodes. A read waits only for the next bytes the server sends.
     pub fn get_stream(&self, url: &str) -> Result<Box<dyn Read + Send>> {
-        let resp = self.retrying(url, || {
+        let resp = self.retrying(|| {
             let resp = self.send_once("GET", url, &[], None, true)?;
             answered(resp, self.opts.shown(url))
         })?;
@@ -1586,7 +1581,7 @@ impl HttpFetcher {
         }
         let range = format!("bytes={offset}-{end}");
         let want = (end - offset + 1) as usize;
-        self.client.retrying(&self.url, || {
+        self.client.retrying(|| {
             let resp = self.ask(&range, false)?;
             let status = resp.status().as_u16();
             let cr = resp
@@ -1686,7 +1681,7 @@ impl HttpFetcher {
             .ok_or_else(|| Error::Unsupported(format!("{}: size unknown", self.display())))?;
         let end = (offset + len - 1).min(size.saturating_sub(1));
         let range = format!("bytes={offset}-{end}");
-        self.client.retrying(&self.url, || {
+        self.client.retrying(|| {
             let resp = self.ask(&range, true)?;
             let status = resp.status().as_u16();
             if status != 206 {
@@ -1741,7 +1736,7 @@ impl HttpFetcher {
                 "{}: no range support, restarting stream to reach byte {offset}",
                 self.display()
             );
-            let resp = self.client.retrying(&self.url, || {
+            let resp = self.client.retrying(|| {
                 let resp = self.client.send_once("GET", &self.url, &[], None, true)?;
                 let status = resp.status().as_u16();
                 if is_transient_status(status) {
@@ -1871,7 +1866,7 @@ fn ask(client: &HttpClient, url: &str, bs: u64, whole: bool) -> Result<(Probe, S
         headers.push(("getcontentFeatures.dlna.org", "1"));
     }
     let display = client.opts.shown(url);
-    client.retrying(url, || {
+    client.retrying(|| {
         let resp = client.send_once("GET", url, &headers, None, true)?;
         let at = resp.get_uri().to_string();
         let status = resp.status().as_u16();
