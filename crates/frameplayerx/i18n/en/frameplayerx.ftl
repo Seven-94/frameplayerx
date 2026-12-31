@@ -1857,6 +1857,10 @@ queue-steps-round = { $at } of { $of } · X and Y step round the list
 queue-now-playing = Now playing
 # A button that turns on and off: Up next starts again from the first video after the last.
 queue-loop = Loop
+# Short: the tips of three buttons on a video in Up next or a playlist. This one takes it out of the list; its file stays.
+queue-take-out = Take out
+queue-move-up = Move up
+queue-move-down = Move down
 
 ## Libraries, the performance overlay, decoders, About
 

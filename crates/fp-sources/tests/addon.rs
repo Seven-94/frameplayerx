@@ -176,6 +176,8 @@ fn lists_and_plays_what_its_script_says() {
     assert_eq!(film.modified, Some(1_714_521_600));
     assert!(film.format.is_some());
     assert!(fp_core::source::location_names_no_file(&film.location));
+    assert_eq!(s.download_allowed(&film.location), Some(false));
+    assert!(!s.kind().offers_downloads());
 
     assert!(s.list(Some(&shelf.location)).unwrap().is_empty());
     assert_eq!(s.notice(Some(&shelf.location)), None);

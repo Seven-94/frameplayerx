@@ -2721,8 +2721,8 @@ msgid "**⏮** and **⏭** beside the play button, or X and Y on the right contr
 msgstr "**⏮** et **⏭** à côté du bouton de lecture, ou X et Y sur la manette droite, y reculent et y avancent."
 
 #: docs/USER-GUIDE.md
-msgid "On the Up next page you can pick a video to play, move videos up or down, take them out, *Clear* the list or press **Save as playlist**."
-msgstr "Sur la page À suivre, vous pouvez choisir une vidéo à lire, monter ou descendre des vidéos, les enlever, *Effacer* la liste ou appuyer sur **Enregistrer comme playlist**."
+msgid "On the Up next page you can pick a video to play, move videos up or down, take them out, *Clear* the list or press **Save as playlist**. The ⋯ on a video opens its details. If you [delete its file](#deleting-a-file) there, it leaves the list too, and if it was playing, the next one starts."
+msgstr "Sur la page À suivre, vous pouvez choisir une vidéo à lire, monter ou descendre des vidéos, les enlever, *Effacer* la liste ou appuyer sur **Enregistrer comme playlist**. Le ⋯ d’une vidéo ouvre ses détails. Si vous y [supprimez son fichier](#deleting-a-file), elle quitte aussi la liste, et si elle était en cours de lecture, la suivante démarre."
 
 #: docs/USER-GUIDE.md
 msgid "Autoplay, loop and shuffle"
@@ -2809,8 +2809,8 @@ msgid "An episode opened from Jellyfin, Emby or Plex is followed by the series' 
 msgstr "Un épisode ouvert depuis Jellyfin, Emby ou Plex est suivi de l’épisode suivant de la série, et le dernier d’une saison du premier de la suivante. ⏭ et Lecture automatique continuent dans la série. Sans connexion, un épisode téléchargé est suivi du prochain que vous avez [téléchargé](#downloading-a-video)."
 
 #: docs/USER-GUIDE.md
-msgid "**Playlists**, a tab beside Watch history, holds your own playlists, with videos from any source. Make one there, or with *Add to playlist* on a video's details. A playlist's page plays it from the top or from the video you pick, and moves videos, takes them out, and renames or deletes the playlist."
-msgstr "**Playlists**, un onglet à côté de Historique, contient vos propres playlists, avec des vidéos de n’importe quelle source. Créez-en une là, ou avec *À une playlist* dans les détails d’une vidéo. La page d’une playlist la lit depuis le début ou depuis la vidéo que vous choisissez, déplace des vidéos, les enlève, et renomme ou supprime la playlist."
+msgid "**Playlists**, a tab beside Watch history, holds your own playlists, with videos from any source. Make one there, or with *Add to playlist* on a video's details. A playlist's page plays it from the top or from the video you pick, and moves videos, takes them out, and renames or deletes the playlist. The ⋯ on a video opens its details."
+msgstr "**Playlists**, un onglet à côté de Historique, contient vos propres playlists, avec des vidéos de n’importe quelle source. Créez-en une là, ou avec *À une playlist* dans les détails d’une vidéo. La page d’une playlist la lit depuis le début ou depuis la vidéo que vous choisissez, déplace des vidéos, les enlève, et renomme ou supprime la playlist. Le ⋯ d’une vidéo ouvre ses détails."
 
 #: docs/USER-GUIDE.md
 msgid "Videos of a source locked with a PIN are left out until you unlock it."

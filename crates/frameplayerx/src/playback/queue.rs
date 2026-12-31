@@ -4,6 +4,7 @@
 //! on.
 
 use crate::playback::OpenRequest;
+use fp_library::MediaRecord;
 use fp_sources::SceneInfo;
 use std::collections::HashSet;
 
@@ -72,6 +73,13 @@ impl Queue {
         self.pos = i;
         self.version += 1;
         Some(req)
+    }
+
+    /// Where the library's video `r` is in the list.
+    pub fn place_of(&self, r: &MediaRecord) -> Option<usize> {
+        self.items.iter().position(|q| {
+            q.disc_title == r.disc_title && fp_core::volume::stable(&q.location) == r.location
+        })
     }
 
     /// The one `dir` steps from the current; past either end, round to
@@ -299,6 +307,25 @@ mod tests {
                     .to_string()
             })
             .collect()
+    }
+
+    #[test]
+    fn a_discs_titles_each_have_their_own_place() {
+        let library = fp_library::Library::open_in_memory().unwrap();
+        let upsert = fp_library::MediaUpsert::new("/v/disc.mp4", "local");
+        let id = library.upsert(&upsert).unwrap().id;
+        let disc = library.get(id).unwrap().unwrap();
+        let id = library.upsert_disc_title(&disc, "00801").unwrap().id;
+        let extra = library.get(id).unwrap().unwrap();
+        let mut q = Queue::default();
+        let queued = OpenRequest {
+            disc_title: Some("00801".into()),
+            ..req("disc")
+        };
+        q.set(vec![req("other"), queued, req("disc")], 0);
+        assert_eq!((q.place_of(&extra), q.place_of(&disc)), (Some(1), Some(2)));
+        q.remove(2);
+        assert_eq!(q.place_of(&disc), None);
     }
 
     #[test]

@@ -9,7 +9,7 @@ use super::{Action, DeleteAction, QueueAction, View, icons};
 use crate::playback::OpenRequest;
 use crate::wording::display_title;
 use egui::RichText;
-use fp_library::{MediaRecord, Playlist, PlaylistEntry, PlaylistId};
+use fp_library::{MediaId, MediaRecord, Playlist, PlaylistEntry, PlaylistId};
 
 /// Changes to playlists.
 #[derive(Clone, Debug)]
@@ -118,6 +118,46 @@ fn playlists(v: &mut View) -> Vec<Playlist> {
         .clone()
 }
 
+/// The videos of playlist `id`, read again after a change.
+fn entries(v: &mut View, id: PlaylistId) -> Vec<PlaylistEntry> {
+    if v.state
+        .playlists
+        .entries
+        .as_ref()
+        .is_none_or(|(i, _)| *i != id)
+    {
+        let items = v.services.library.playlist_items(id).unwrap_or_default();
+        v.state.playlists.entries = Some((id, items));
+    }
+    v.state
+        .playlists
+        .entries
+        .as_ref()
+        .map(|(_, e)| e.clone())
+        .unwrap_or_default()
+}
+
+fn requests(entries: &[PlaylistEntry]) -> Vec<OpenRequest> {
+    entries
+        .iter()
+        .map(|e| OpenRequest::of_record(&e.record))
+        .collect()
+}
+
+/// Plays the open playlist from `video`, as its row does, that one from
+/// `start_at` or where it was left.
+pub(super) fn play_from(
+    v: &mut View,
+    video: MediaId,
+    start_at: Option<f64>,
+) -> Option<QueueAction> {
+    let entries = entries(v, v.state.playlists.open?);
+    let at = entries.iter().position(|e| e.record.id == video)?;
+    let mut reqs = requests(&entries);
+    reqs[at].start_at = start_at;
+    Some(QueueAction::PlayAll(reqs, at))
+}
+
 /// A grid of playlists at `place`; the one clicked.
 fn cards(ui: &mut egui::Ui, v: &mut View, place: &str, lists: &[Playlist]) -> Option<PlaylistId> {
     let mut picked = None;
@@ -188,26 +228,8 @@ fn playlist(ui: &mut egui::Ui, v: &mut View, id: PlaylistId) {
         v.state.playlists.open = None;
         return;
     };
-    if v.state
-        .playlists
-        .entries
-        .as_ref()
-        .is_none_or(|(i, _)| *i != id)
-    {
-        let items = v.services.library.playlist_items(id).unwrap_or_default();
-        v.state.playlists.entries = Some((id, items));
-    }
-    let entries = v
-        .state
-        .playlists
-        .entries
-        .as_ref()
-        .map(|(_, e)| e.clone())
-        .unwrap_or_default();
-    let reqs: Vec<_> = entries
-        .iter()
-        .map(|e| OpenRequest::of_record(&e.record))
-        .collect();
+    let entries = entries(v, id);
+    let reqs = requests(&entries);
     let facts = tr!("count-videos", count = entries.len());
     let back = page::header(ui, &p.name, Some(&facts), |ui| {
         if v.state.playlists.deleting.button(
@@ -301,16 +323,22 @@ fn playlist(ui: &mut egui::Ui, v: &mut View, id: PlaylistId) {
             let resp = page::list_row(
                 ui,
                 v.thumbs,
-                thumb.as_deref(),
-                &display_title(&e.record.title),
-                &facts,
-                false,
-                (i == 0, i + 1 == n),
+                &page::ListRow {
+                    thumb: thumb.as_deref(),
+                    title: &display_title(&e.record.title),
+                    facts: &facts,
+                    current: false,
+                    first: i == 0,
+                    last: i + 1 == n,
+                    more: true,
+                },
             );
             // Positions count entries hidden by a lock, so a move lands
             // beside the neighbour shown.
             if resp.open {
                 v.actions.push(QueueAction::PlayAll(reqs.clone(), i));
+            } else if resp.more {
+                v.state.open_details(e.record.id);
             } else if resp.up {
                 v.actions.push(PlaylistAction::MoveVideo(
                     id,

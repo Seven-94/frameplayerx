@@ -118,6 +118,11 @@ impl SourceKind {
             && !matches!(self, SourceKind::Dlna | SourceKind::AddOn)
     }
 
+    /// Whether its videos can be downloaded, where the server allows it.
+    pub fn offers_downloads(self) -> bool {
+        !self.is_local() && self != SourceKind::AddOn
+    }
+
     /// Whether its listing has only the addresses of its scenes
     /// ([`crate::FeedScene::bare`]); the rest is asked for scene by scene.
     pub fn lists_bare_scenes(self) -> bool {
