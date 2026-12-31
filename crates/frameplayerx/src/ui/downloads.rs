@@ -1,7 +1,7 @@
-//! Downloads, a place in Sources and a tile on Home: every network source
-//! with how many of its videos are downloaded, a locked one only as locked,
-//! with Unlock. A source opens on its downloads and how each is going, a
-//! media server's episodes under their show. And the Download button on a
+//! Downloads, a place in Sources and a tile on Home: every source that offers
+//! them, with how many of its videos are downloaded, a locked one only as
+//! locked, with Unlock. A source opens on its downloads and how each is going,
+//! a media server's episodes under their show. And the Download button on a
 //! video's page, and on a season's.
 
 use super::confirm::Confirm;
@@ -98,11 +98,6 @@ struct Row {
     height: Cell<f32>,
 }
 
-/// Whether a source's videos can be downloaded: those on a network.
-pub fn network(c: &SourceConfig) -> bool {
-    !c.kind().is_local()
-}
-
 /// How many downloads each source not locked has.
 pub(super) fn counts(v: &mut View) -> HashMap<String, DownloadCount> {
     let generation = v.services.downloads.generation();
@@ -193,7 +188,7 @@ pub fn page(
         .services
         .source_configs
         .iter()
-        .filter(|c| network(c))
+        .filter(|c| c.kind().offers_downloads())
         .cloned()
         .collect();
     if configs.is_empty() {
