@@ -1,8 +1,10 @@
 //! The form that adds a source, or changes one.
 
+use super::add_on_form::{self, AddOnForm};
 use super::confirm::Confirm;
 use super::fields::{name_field, text_field};
 use super::keyboard::latin_field;
+use super::path_picker::{PathPicker, Pick};
 use super::source_pin::pin_rows;
 use super::sources::{kind_icon, kind_label};
 use super::theme::{self, Weight};
@@ -16,6 +18,8 @@ pub struct SourceForm {
     /// The source being edited (its id and what the form doesn't show are
     /// kept); `None` when adding.
     pub editing: Option<SourceConfig>,
+    /// Which type of source to add is still being chosen.
+    pub choosing: bool,
     pub kind: SourceKind,
     pub name: String,
     pub address: String,
@@ -46,7 +50,67 @@ pub struct SourceForm {
     pub use_quick_connect: bool,
     pub quick_connect: QuickConnect,
     pub plex: plex::Connect,
+    pub add_on: AddOnForm,
     pub removing: Confirm,
+    /// Choosing the folder or key file, in place of the form.
+    pub picker: Option<PathPicker>,
+}
+
+impl SourceForm {
+    /// To add a source: its type first, then the form for that.
+    pub fn adding() -> SourceForm {
+        SourceForm {
+            choosing: true,
+            ..SourceForm::default()
+        }
+    }
+
+    /// Goes on to the form for a source of type `kind`.
+    pub(super) fn fill_in(&mut self, kind: SourceKind) {
+        self.kind = kind;
+        self.choosing = false;
+    }
+
+    /// One step back: to choosing another type, or out (`None`).
+    pub(super) fn back(mut self) -> Option<SourceForm> {
+        if self.choosing || self.editing.is_some() {
+            return None;
+        }
+        self.choosing = true;
+        // An add-on still being asked would be saved once it answers.
+        self.add_on.check = add_on_form::Check::Idle;
+        Some(self)
+    }
+
+    pub(super) fn title(&self) -> String {
+        match &self.editing {
+            Some(c) => tr!("source-edit-title", name = c.name()),
+            None if self.choosing => tr!("sources-add-a-source").to_string(),
+            None => tr!("source-add-title", name = self.kind_name()),
+        }
+    }
+
+    /// The type of source; for an add-on, what that is called.
+    fn kind_name(&self) -> &str {
+        let add_on = match self.kind {
+            SourceKind::AddOn => self.add_on.name(),
+            _ => None,
+        };
+        add_on.unwrap_or(kind_label(self.kind))
+    }
+
+    /// What stands beside the title: the type of a source being edited, and
+    /// who made an add-on and which version of it this is.
+    fn about(&self) -> String {
+        let mut about = Vec::new();
+        if self.editing.is_some() {
+            about.push(self.kind_name());
+        }
+        if self.kind == SourceKind::AddOn {
+            about.extend(self.add_on.made());
+        }
+        about.join("  ·  ")
+    }
 }
 
 /// Signing in to a Jellyfin/Emby server with Quick Connect.
@@ -74,6 +138,7 @@ impl Default for SourceForm {
     fn default() -> Self {
         SourceForm {
             editing: None,
+            choosing: false,
             kind: SourceKind::MediaBrowser,
             name: String::new(),
             address: String::new(),
@@ -94,7 +159,9 @@ impl Default for SourceForm {
             use_quick_connect: true,
             quick_connect: QuickConnect::Idle,
             plex: plex::Connect::default(),
+            add_on: AddOnForm::default(),
             removing: Confirm::default(),
+            picker: None,
         }
     }
 }
@@ -112,24 +179,36 @@ pub(super) fn edit(v: &mut View, id: &str) {
     }
 }
 
-fn kinds() -> [(SourceKind, &'static str); 11] {
+/// The types of source to add in the groups they are offered in, with what
+/// each is for. The add-ons come after them.
+fn kinds() -> [(&'static str, Vec<(SourceKind, &'static str)>); 2] {
     [
-        (SourceKind::Library, tr!("source-kind-library-desc")),
-        (SourceKind::MediaBrowser, tr!("source-kind-jellyfin-desc")),
-        (SourceKind::Plex, tr!("source-kind-plex-desc")),
-        (SourceKind::DeoVr, tr!("source-kind-deovr-desc")),
-        (SourceKind::HereSphere, tr!("source-kind-heresphere-desc")),
-        (SourceKind::WebDav, tr!("source-kind-webdav-desc")),
-        (SourceKind::Http, tr!("source-kind-http-desc")),
-        (SourceKind::Smb, tr!("source-kind-smb-desc")),
-        (SourceKind::Sftp, tr!("source-kind-sftp-desc")),
-        (SourceKind::Nfs, tr!("source-kind-nfs-desc")),
-        (SourceKind::Dlna, tr!("source-kind-dlna-desc")),
+        (
+            tr!("local-folders"),
+            vec![
+                (SourceKind::Library, tr!("source-kind-library-desc")),
+                (SourceKind::Smb, tr!("source-kind-smb-desc")),
+                (SourceKind::Nfs, tr!("source-kind-nfs-desc")),
+                (SourceKind::Sftp, tr!("source-kind-sftp-desc")),
+                (SourceKind::WebDav, tr!("source-kind-webdav-desc")),
+                (SourceKind::Http, tr!("source-kind-http-desc")),
+            ],
+        ),
+        (
+            tr!("source-group-servers"),
+            vec![
+                (SourceKind::MediaBrowser, tr!("source-kind-jellyfin-desc")),
+                (SourceKind::Plex, tr!("source-kind-plex-desc")),
+                (SourceKind::Dlna, tr!("source-kind-dlna-desc")),
+                (SourceKind::DeoVr, tr!("source-kind-deovr-desc")),
+                (SourceKind::HereSphere, tr!("source-kind-heresphere-desc")),
+            ],
+        ),
     ]
 }
 
-/// Compact names for the source-type chips; descriptions keep the full label.
-fn kind_chip_label(kind: SourceKind) -> &'static str {
+/// Compact names for the tiles; the form's title has the full label.
+fn kind_tile_label(kind: SourceKind) -> &'static str {
     match kind {
         SourceKind::DeoVr => "DeoVR",
         SourceKind::HereSphere => "HereSphere",
@@ -154,7 +233,7 @@ pub(super) fn address_hint(kind: SourceKind) -> &'static str {
         SourceKind::Smb => "smb://nas.local/videos",
         SourceKind::Sftp => "sftp://pc.local/~/Videos",
         SourceKind::Nfs => "nfs://nas.local/volume1/videos",
-        SourceKind::Dlna => "",
+        SourceKind::Dlna | SourceKind::AddOn => "",
     }
 }
 
@@ -169,8 +248,47 @@ pub(super) fn name_hint(kind: SourceKind) -> &'static str {
         SourceKind::Smb | SourceKind::Nfs => tr!("source-name-hint-smb"),
         SourceKind::Sftp => tr!("source-name-hint-sftp"),
         SourceKind::Local | SourceKind::Library => tr!("source-name-hint-library"),
-        SourceKind::Dlna => tr!("source-name-hint"),
+        SourceKind::Dlna | SourceKind::AddOn => tr!("source-name-hint"),
     }
+}
+
+/// Choosing which type of source to add.
+pub(super) fn types_page(ui: &mut egui::Ui, v: &mut View) {
+    let Some(f) = v.state.sources.form.as_mut() else {
+        return;
+    };
+    let (back, _) = form_header(ui, f);
+    for (group, kinds) in kinds() {
+        let tiles: Vec<_> = kinds
+            .iter()
+            .map(|&(k, desc)| (kind_icon(k), kind_tile_label(k), desc))
+            .collect();
+        if let Some(i) = type_tiles(ui, group, &tiles) {
+            f.fill_in(kinds[i].0);
+        }
+    }
+    if fp_sources::addon::AVAILABLE {
+        add_on_form::offered(ui, f, v.actions);
+    }
+    if back {
+        v.state.sources.form = None;
+    }
+}
+
+/// A group of types of source to pick from; the one pressed.
+pub(super) fn type_tiles(
+    ui: &mut egui::Ui,
+    group: &str,
+    tiles: &[(&str, &str, &str)],
+) -> Option<usize> {
+    widgets::section_label(ui, group);
+    ui.add_space(4.0);
+    let line = (theme::font(Weight::Regular, 15.0), theme::TEXT_2);
+    let pressed = ui
+        .push_id(group, |ui| widgets::icon_tiles(ui, 3, line, tiles))
+        .inner;
+    ui.add_space(12.0);
+    pressed
 }
 
 pub(super) fn add_form(ui: &mut egui::Ui, v: &mut View) {
@@ -182,7 +300,10 @@ pub(super) fn add_form(ui: &mut egui::Ui, v: &mut View) {
         return;
     };
     let editing = f.editing.clone();
-    let (cancel, remove) = form_header(ui, f, editing.as_ref());
+    if f.kind == SourceKind::AddOn {
+        f.add_on.load();
+    }
+    let (back, remove) = form_header(ui, f);
     if remove && let Some(old) = &editing {
         v.actions.push(SourceAction::Remove(old.id().to_string()));
         v.state.sources.form = None;
@@ -198,6 +319,8 @@ pub(super) fn add_form(ui: &mut egui::Ui, v: &mut View) {
     };
     let save = if f.kind == SourceKind::Plex {
         plex::form(ui, f, id, v.actions)
+    } else if f.kind == SourceKind::AddOn {
+        add_on_form::form(ui, f, id, v.actions)
     } else if let Some(SourceConfig::Dlna(_)) = &editing {
         dlna_edit_form(ui, f, id)
     } else if f.kind == SourceKind::Dlna {
@@ -217,8 +340,9 @@ pub(super) fn add_form(ui: &mut egui::Ui, v: &mut View) {
             None => SourceAction::Add(cfg, limit),
         });
         v.state.sources.form = None;
-    } else if cancel {
-        v.state.sources.form = None;
+    } else if back {
+        let form = v.state.sources.form.take();
+        v.state.sources.form = form.and_then(SourceForm::back);
     }
 }
 
@@ -237,73 +361,46 @@ fn remove_button(ui: &mut egui::Ui, f: &mut SourceForm) -> bool {
     )
 }
 
-/// The form's title and its source type; whether it was cancelled, and
-/// whether Remove source was pressed again.
-fn form_header(
-    ui: &mut egui::Ui,
-    f: &mut SourceForm,
-    editing: Option<&SourceConfig>,
-) -> (bool, bool) {
-    let mut cancel = false;
+/// The form's title, with what there is to say about it; whether the back
+/// arrow was pressed, and whether Remove source was pressed again.
+fn form_header(ui: &mut egui::Ui, f: &mut SourceForm) -> (bool, bool) {
+    let mut back = false;
     let mut remove = false;
+    let first = f.choosing || f.editing.is_some();
     ui.add_space(12.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
-        if widgets::icon_button(ui, icons::ARROW_LEFT, 48.0, false)
-            .tip(tr!("common-cancel"))
-            .clicked()
-        {
-            cancel = true;
-        }
-        let title = match editing {
-            Some(c) => tr!("source-edit-title", name = c.name()),
-            None => tr!("sources-add-a-source").to_string(),
-        };
+        back = widgets::icon_button(ui, icons::ARROW_LEFT, 48.0, false)
+            .tip(if first {
+                tr!("common-cancel")
+            } else {
+                tr!("common-back")
+            })
+            .clicked();
         ui.label(
-            RichText::new(title)
+            RichText::new(f.title())
                 .font(theme::font(Weight::Bold, 30.0))
                 .color(theme::TEXT),
         );
-        if editing.is_some() {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if f.editing.is_some() {
                 remove = remove_button(ui, f);
-            });
-        }
-    });
-    ui.add_space(12.0);
-    widgets::section_label(ui, tr!("source-type"));
-    ui.add_space(4.0);
-    if editing.is_some() {
-        // A source keeps its type; add another for a different one.
-        ui.horizontal(|ui| {
-            widgets::chip_icon(ui, Some(kind_icon(f.kind)), kind_chip_label(f.kind), true);
-        });
-    } else {
-        ui.horizontal_wrapped(|ui| {
-            // Tight enough for every type to fit on one line in English.
-            ui.spacing_mut().item_spacing = Vec2::new(4.0, 8.0);
-            for (k, _) in kinds() {
-                if widgets::chip_icon(ui, Some(kind_icon(k)), kind_chip_label(k), f.kind == k)
-                    .clicked()
-                {
-                    f.kind = k;
-                }
+            }
+            if !f.choosing {
+                let room = ui.available_width();
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    let font = theme::font(Weight::Regular, 16.0);
+                    widgets::title_line(ui, &f.about(), font, theme::TEXT_2, room);
+                });
             }
         });
-    }
-    let help = kinds()
-        .iter()
-        .find(|(k, _)| *k == f.kind)
-        .map(|(_, h)| *h)
-        .unwrap_or("");
-    ui.add_space(4.0);
-    ui.label(RichText::new(help).color(theme::TEXT_2));
+    });
     ui.add_space(12.0);
-    (cancel, remove)
+    (back, remove)
 }
 
 fn supports_play_all_limit(kind: SourceKind) -> bool {
-    kind.browsing() == fp_sources::Browsing::Folders
+    kind.browsing() == fp_sources::Browsing::Folders && kind != SourceKind::AddOn
 }
 
 fn form_play_all_limit(form: &SourceForm) -> Result<Option<usize>, String> {
@@ -379,25 +476,8 @@ fn library_form(
             Some(tr!("source-name-desc-folder")),
             |ui| name_field(ui, &mut f.name, name_hint(f.kind)),
         );
-        r.row(tr!("sources-folder"), None, |ui| {
-            text_field(ui, &mut f.address, address_hint(f.kind), false);
-        });
-        let suggestions = crate::services::libraries::suggestions(configs);
-        if !suggestions.is_empty() {
-            r.content(|ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-                    for s in suggestions {
-                        let text = s.display().to_string();
-                        if widgets::chip_icon(ui, Some(icons::FOLDER_SIMPLE), &text, false)
-                            .clicked()
-                        {
-                            f.address = text;
-                        }
-                    }
-                });
-            });
-        }
+        let offered = crate::services::libraries::suggestions(configs);
+        folder_rows(r, f, &offered, actions);
         play_all_limit_row(r, f);
     });
     ui.add_space(12.0);
@@ -603,17 +683,13 @@ fn server_form(
             Some(tr!("source-name-desc-server")),
             |ui| name_field(ui, &mut f.name, name_hint(f.kind)),
         );
-        r.row(
-            if local {
-                tr!("sources-folder")
-            } else {
-                tr!("source-address")
-            },
-            None,
-            |ui| {
+        if local {
+            folder_rows(r, f, &[], actions);
+        } else {
+            r.row(tr!("source-address"), None, |ui| {
                 text_field(ui, &mut f.address, address_hint(f.kind), false);
-            },
-        );
+            });
+        }
         if is_mb {
             r.row(
                 tr!("source-sign-in-with"),
@@ -658,7 +734,7 @@ fn server_form(
                 });
             }
             if sftp {
-                key_rows(r, f);
+                key_rows(r, f, actions);
             }
             if !smb && !sftp {
                 r.switch(
@@ -849,6 +925,10 @@ pub fn edit_form(cfg: &SourceConfig) -> SourceForm {
             f.address = c.location.clone();
             f.parallel_downloads = c.parallel_downloads;
         }
+        SourceConfig::AddOn(c) => {
+            f.add_on = AddOnForm::of(c);
+            f.parallel_downloads = c.parallel_downloads;
+        }
         SourceConfig::Plex(c) => {
             f.address = c.url.clone();
             f.insecure_tls = c.insecure_tls;
@@ -940,9 +1020,67 @@ fn keep_hidden(mut new: SourceConfig, old: &SourceConfig) -> SourceConfig {
     new
 }
 
+/// A library's folder, to browse for, with `offered` to pick from.
+fn folder_rows(
+    r: &mut widgets::Rows,
+    f: &mut SourceForm,
+    offered: &[std::path::PathBuf],
+    actions: &mut Actions,
+) {
+    r.row(tr!("sources-folder"), None, |ui| {
+        text_field(ui, &mut f.address, address_hint(f.kind), false);
+    });
+    let browse = browse_row(r, |ui| {
+        for folder in offered {
+            let text = folder.display().to_string();
+            if widgets::chip_icon(ui, Some(icons::FOLDER_SIMPLE), &text, false).clicked() {
+                f.address = text;
+            }
+        }
+    });
+    if browse {
+        choose(f, Pick::Folder, actions);
+    }
+}
+
+/// Under a field for the path of a folder or file on the headset: a button
+/// to browse for it, then the ones `offered` puts there. Whether to browse.
+pub(super) fn browse_row(r: &mut widgets::Rows, offered: impl FnOnce(&mut egui::Ui)) -> bool {
+    r.content(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+            let browse = widgets::button_sized(
+                ui,
+                Some(icons::FOLDER_OPEN),
+                tr!("sources-browse"),
+                Kind::Secondary,
+                40.0,
+            )
+            .clicked();
+            offered(ui);
+            browse
+        })
+        .inner
+    })
+}
+
+/// Opens the folder browser over the form, for one of its fields.
+pub(super) fn choose(f: &mut SourceForm, what: Pick, actions: &mut Actions) {
+    let path = match what {
+        Pick::Folder => &f.address,
+        Pick::KeyFile => &f.key_file,
+        Pick::AddOn => "",
+    };
+    let (picker, list) = PathPicker::open(what, path);
+    f.picker = Some(picker);
+    if let Some(list) = list {
+        actions.push(list);
+    }
+}
+
 /// An SFTP source's private key file, with the key files found on the
 /// headset to pick from, and its passphrase.
-fn key_rows(r: &mut widgets::Rows, f: &mut SourceForm) {
+fn key_rows(r: &mut widgets::Rows, f: &mut SourceForm, actions: &mut Actions) {
     let found = f.key_files.get_or_insert_with(|| {
         fp_sources::sftp::key_files()
             .into_iter()
@@ -964,25 +1102,23 @@ fn key_rows(r: &mut widgets::Rows, f: &mut SourceForm) {
             text_field(ui, key_file, hint, false);
         },
     );
-    if !found.is_empty() {
-        r.content(|ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-                let home = fp_core::dirs::home()
-                    .map(|h| h.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                for path in found.iter() {
-                    let picked = *key_file == *path;
-                    let label = match path.strip_prefix(&home) {
-                        Some(rest) if !home.is_empty() => format!("~{rest}"),
-                        _ => path.clone(),
-                    };
-                    if widgets::chip_icon(ui, Some(icons::KEY), &label, picked).clicked() {
-                        *key_file = if picked { String::new() } else { path.clone() };
-                    }
-                }
-            });
-        });
+    let browse = browse_row(r, |ui| {
+        let home = fp_core::dirs::home()
+            .map(|h| h.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        for path in found.iter() {
+            let picked = *key_file == *path;
+            let label = match path.strip_prefix(&home) {
+                Some(rest) if !home.is_empty() => format!("~{rest}"),
+                _ => path.clone(),
+            };
+            if widgets::chip_icon(ui, Some(icons::KEY), &label, picked).clicked() {
+                *key_file = if picked { String::new() } else { path.clone() };
+            }
+        }
+    });
+    if browse {
+        choose(f, Pick::KeyFile, actions);
     }
     let path = f.key_file.trim();
     if f.key_locked
@@ -1020,6 +1156,9 @@ fn key_locked(f: &SourceForm) -> Option<bool> {
 /// Builds a source configuration from the form, validating the address.
 pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> {
     form_play_all_limit(f)?;
+    if f.kind == SourceKind::AddOn {
+        return add_on_form::build(f, id);
+    }
     if f.kind == SourceKind::Plex {
         return f
             .plex
@@ -1250,7 +1389,7 @@ pub fn build_config(f: &SourceForm, id: String) -> Result<SourceConfig, String> 
                 user_id,
             })
         }
-        SourceKind::Plex => return Err(tr!("plex-test-required").into()),
+        SourceKind::Plex | SourceKind::AddOn => return Err(tr!("plex-test-required").into()),
         SourceKind::Dlna => {
             let Some(SourceConfig::Dlna(old)) = &f.editing else {
                 return Err(tr!("source-error-pick-server").into());

@@ -104,8 +104,10 @@ impl App {
 
     fn add_bookmark(&mut self) {
         let Some(p) = &mut self.playback else { return };
+        let kept = p.record_id.is_some();
         match p.add_bookmark(&self.services.library) {
-            Ok(true) => self.ui.toast(tr!("toast-bookmark-added")),
+            Ok(true) if kept => self.ui.toast(tr!("toast-bookmark-added")),
+            Ok(true) => self.ui.toast(tr!("toast-bookmark-not-kept")),
             Ok(false) => self.ui.toast(tr!("toast-bookmark-exists")),
             Err(e) => self.not_saved(
                 "the bookmark",
@@ -133,7 +135,8 @@ impl App {
     /// no server, and a video once watched stays watched.
     pub(super) fn close_video(&mut self, p: Playback) {
         let location = p.request.location.clone();
-        let kept = p.reports_watching() || p.kept_in_history();
+        // A folder's file is its disc's main title.
+        let kept = (p.reports_watching() || p.kept_in_history()) && p.request.disc_title.is_none();
         let (at, length) = (p.player.position(), p.player.duration());
         let ended = p.player.state() == PlayerState::Ended;
         p.close(&self.services.library);
@@ -173,5 +176,34 @@ impl App {
         self.ui_visible = true;
         self.ui.invalidate();
         self.refresh_source();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::playback::tests::Clip;
+    use crate::settings::Settings;
+
+    #[test]
+    fn a_bookmark_that_wont_be_kept_says_so() {
+        let settings = Settings {
+            check_updates: false,
+            ..Default::default()
+        };
+        let clip = Clip::new("camera_clip.mp4");
+        let mut app = App::new(settings, clip.library.clone());
+        app.playback = Some(clip.play());
+        app.add_bookmark();
+        assert_eq!(app.ui.current_toast(), Some(tr!("toast-bookmark-added")));
+
+        // Not from a source.
+        let mut other = clip.play();
+        other.record_id = None;
+        other.markers.clear();
+        app.playback = Some(other);
+        app.add_bookmark();
+        assert_eq!(app.ui.current_toast(), Some(tr!("toast-bookmark-not-kept")));
+        assert_eq!(app.playback.as_ref().unwrap().markers.len(), 1);
     }
 }

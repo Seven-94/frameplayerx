@@ -60,7 +60,7 @@ pub use decode::{
     set_hevc_10bit_hardware, set_shared_frames, shared_frames,
 };
 pub use frame::{ColorInfo, PixelLayout, Q10cPicture, SharedPicture, VideoFrame};
-pub use info::{MediaInfo, StreamInfo, StreamKind};
+pub use info::{DiscPick, MediaInfo, StreamInfo, StreamKind};
 pub use player::{
     LastJump, Player, PlayerConfig, PlayerState, Restart, Stats, Stopped, Timeline, Tracks,
 };

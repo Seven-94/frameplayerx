@@ -68,6 +68,11 @@ impl LocalSource {
         Ok(Arc::new(file))
     }
 
+    /// The folder `location` on the headset or a card is in.
+    pub fn parent_of(location: &str) -> Option<String> {
+        parent_in(&volumes_for(location), location)
+    }
+
     /// Scripts and subtitles next to `location` on the headset or a card,
     /// for an open that carries no source (Home, History, Playlists or CLI).
     pub fn sidecars_at(location: &str) -> Result<crate::Sidecars> {
@@ -156,7 +161,7 @@ impl Source for LocalSource {
     }
 
     fn parent(&self, location: &str) -> Option<String> {
-        parent_in(&volumes_for(location), location)
+        Self::parent_of(location)
     }
 }
 

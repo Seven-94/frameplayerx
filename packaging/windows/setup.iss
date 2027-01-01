@@ -1,7 +1,7 @@
 ; FramePlayerX's setup program for Windows, made with Inno Setup 6.7
-; (https://jrsoftware.org/isinfo.php). tools/package-windows.sh runs it:
+; (https://jrsoftware.org/isinfo.php). tools/windows-setup.sh runs it:
 ;
-;   ISCC /DStage=<folder with the package> /DVersion=1.2.3 setup.iss
+;   ISCC /DStage=<folder with the package> /DVersion=1.2.3-beta.4 /DNumbers=1.2.3 setup.iss
 ;
 ; It installs for the current user, in a folder the in-app updates can write
 ; to. Those leave the uninstaller there alone.
@@ -19,7 +19,9 @@ AppVerName=FramePlayerX
 AppPublisher=FramePlayerX
 AppPublisherURL=https://frameplayerx.org.uk
 AppSupportURL=https://frameplayerx.org.uk/guide
-VersionInfoVersion={#Version}
+VersionInfoVersion={#Numbers}
+; The same as the programs', which SignPath asks for.
+VersionInfoProductTextVersion={#Version}
 DefaultDirName={autopf}\FramePlayerX
 PrivilegesRequired=lowest
 MinVersion=10.0
@@ -38,6 +40,9 @@ SetupIconFile=..\..\assets\windows\frameplayerx.ico
 UninstallDisplayIcon={app}\frameplayerx.exe
 UninstallDisplayName=FramePlayerX
 SolidCompression=yes
+; Packed on four threads, which takes half as long.
+LZMAUseSeparateProcess=yes
+LZMANumBlockThreads=4
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"

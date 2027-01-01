@@ -1,8 +1,7 @@
 name: Set up a build
 description: >-
-  Rust from rust-toolchain.toml, a cargo cache, the FFmpeg builds the ffmpeg
-  job left in the cache, and the Ubuntu packages and build tools a job asks
-  for.
+  Rust from rust-toolchain.toml, a cargo cache, FFmpeg, and the Ubuntu packages
+  and build tools a job asks for.
 
 inputs:
   cache:
@@ -14,7 +13,8 @@ inputs:
     description: Save the cargo cache at the end ('false' only restores it).
     default: 'true'
   apt:
-    description: Ubuntu packages to install, separated by spaces.
+    description: >-
+      Ubuntu packages to install that the runner lacks, separated by spaces.
     default: ''
   tools:
     description: Install tools/requirements.txt (zig, cargo-zigbuild, meson, git-cliff).
@@ -49,15 +49,36 @@ runs:
           target/
         key: cargo-${{ inputs.cache }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
         restore-keys: cargo-${{ inputs.cache }}-${{ hashFiles('rust-toolchain.toml') }}-
+    # Ubuntu's server can be so slow that 17 MB take 5 minutes, so what came
+    # from it is kept, until the runner has moved on and it no longer installs.
+    - name: Packages of an earlier run
+      if: inputs.apt != ''
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/packages/*.deb
+        key: packages-${{ inputs.apt }}-${{ github.run_id }}
+        restore-keys: packages-${{ inputs.apt }}-
     - name: Install packages
+      id: packages
       if: inputs.apt != ''
       shell: bash
       env:
         PACKAGES: ${{ inputs.apt }}
       run: |
-        sudo apt-get update
-        # shellcheck disable=SC2086 # one word per package
-        sudo apt-get install -y $PACKAGES
+        if ! sudo dpkg -i ~/packages/*.deb; then
+          rm -rf ~/packages
+          mkdir -p ~/packages/partial
+          sudo apt-get update
+          # shellcheck disable=SC2086 # one word per package
+          sudo apt-get install -y --fix-broken -o Dir::Cache::archives="$HOME/packages" $PACKAGES
+          echo "downloaded=true" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Keep the packages
+      if: steps.packages.outputs.downloaded == 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ~/packages/*.deb
+        key: packages-${{ inputs.apt }}-${{ github.run_id }}
     - name: Install build tools
       if: inputs.tools == 'true'
       shell: bash
@@ -65,9 +86,6 @@ runs:
         python3 -m venv "$RUNNER_TEMP/tools"
         "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
         echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
-    - name: FFmpeg builds
-      uses: actions/cache/restore@v6
+    - uses: ./.github/actions/library
       with:
-        path: third_party/ffmpeg
-        key: ffmpeg-${{ hashFiles('tools/build-ffmpeg.sh', 'tools/ffmpeg-vulkan.patch', 'tools/requirements.txt') }}
-        fail-on-cache-miss: true
+        name: ffmpeg-linux

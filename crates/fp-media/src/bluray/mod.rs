@@ -1,14 +1,21 @@
-//! Blu-ray disc images (`.iso`): the main title, played clip after clip
-//! straight out of the image. 3D titles play from their clips' SSIF files,
-//! which interleave both views. Menus and the other titles aren't offered.
+//! Blu-ray disc images (`.iso`): the main title, or another the viewer
+//! picks, played clip after clip straight out of the image. 3D titles play
+//! from their clips' SSIF files, which interleave both views. Menus aren't
+//! offered.
 
 pub(crate) mod mpls;
 pub(crate) mod udf;
 
-use crate::info::Chapter;
+use crate::info::{Chapter, DiscPick, DiscTitle};
 use crate::{Error, Result};
 use fp_core::ByteSource;
+use mpls::Playlist;
+use std::collections::HashSet;
 use std::sync::Arc;
+
+/// Seconds; titles shorter than this are logos and warnings, and not
+/// offered.
+const SHORTEST_OFFERED: f64 = 60.0;
 
 /// One clip of a title: its file in the image and the stretch of it played,
 /// in 90 kHz ticks of the clip's clock.
@@ -22,11 +29,31 @@ pub(crate) struct Clip {
 }
 
 pub(crate) struct Title {
+    /// Its [`DiscTitle::id`].
+    pub id: String,
+    /// The titles the disc has to pick from, this one among them.
+    pub offered: Vec<DiscTitle>,
     pub clips: Vec<Clip>,
     pub duration: f64,
     pub chapters: Vec<Chapter>,
     /// The audio and subtitle streams' languages by PID.
     pub languages: Vec<(u16, String)>,
+}
+
+impl Title {
+    /// Which of its first clip's `audio` streams (index, PID) to start with:
+    /// `best`, when its playlist lists that, else the first it does list.
+    pub(crate) fn own_audio(&self, audio: &[(usize, i32)], best: usize) -> usize {
+        let listed = |pid: i32| self.languages.iter().any(|(p, _)| i32::from(*p) == pid);
+        let own: Vec<usize> = (audio.iter())
+            .filter(|(_, pid)| listed(*pid))
+            .map(|(i, _)| *i)
+            .collect();
+        match own.first() {
+            Some(first) if !own.contains(&best) => *first,
+            _ => best,
+        }
+    }
 }
 
 /// Whether `name` is a disc image this module plays.
@@ -37,36 +64,91 @@ pub(crate) fn is_disc_image(name: &str) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("iso"))
 }
 
-/// The main title of the Blu-ray image in `src`: its longest playlist,
-/// preferring one that plays no clip twice (discs hide the real one among
-/// decoys that do).
-pub(crate) fn main_title(src: Arc<dyn ByteSource>) -> Result<Title> {
-    let fs = udf::Udf::open(src)?;
-    let playlists = fs
+/// The playlists of the disc that play something, each with its
+/// [`DiscTitle::id`].
+fn playlists(fs: &udf::Udf) -> Result<Vec<(String, Playlist)>> {
+    let files = fs
         .list("BDMV/PLAYLIST")
         .map_err(|_| Error::Disc("no BDMV/PLAYLIST: not a Blu-ray (a DVD?)".into()))?;
-    let mut best: Option<(mpls::Playlist, (u64, bool))> = None;
-    for (name, icb) in playlists {
-        if !name.to_ascii_lowercase().ends_with(".mpls") {
-            continue;
-        }
-        let Some(pl) = fs
-            .node(icb)
-            .and_then(|n| fs.read_file(&n))
-            .ok()
-            .and_then(|b| mpls::parse(&b))
-        else {
-            continue;
-        };
+    let read = |(name, icb): (String, udf::Icb)| {
+        let (id, _) = name
+            .rsplit_once('.')
+            .filter(|(_, e)| e.eq_ignore_ascii_case("mpls"))?;
+        let bytes = fs.node(icb).and_then(|n| fs.read_file(&n)).ok()?;
+        let pl = mpls::parse(&bytes).filter(|pl| pl.duration() > 0.0)?;
+        Some((id.to_string(), pl))
+    };
+    Ok(files.into_iter().filter_map(read).collect())
+}
+
+/// Which of the disc's playlists is its main title: the longest it has all
+/// clips of, with what it plays again counted only once, as a menu's
+/// background can loop for longer than the film. Of equals, to the second,
+/// one in 3D, then one that plays no clip twice (discs hide the real one
+/// among decoys that do). `stereo`: whether a title is in 3D; `None` when the
+/// disc lacks some of its clips.
+fn main_title(
+    playlists: &[(String, Playlist)],
+    stereo: impl Fn(&Playlist) -> Option<bool>,
+) -> Option<usize> {
+    let mut best = None;
+    for (i, (_, pl)) in playlists.iter().enumerate() {
         let mut clips: Vec<&str> = pl.items.iter().map(|i| i.clip.as_str()).collect();
         clips.sort_unstable();
         let unique = clips.windows(2).all(|w| w[0] != w[1]);
-        let rank = (pl.duration().round() as u64, unique);
-        if pl.duration() > 0.0 && best.as_ref().is_none_or(|(_, r)| rank > *r) {
-            best = Some((pl, rank));
+        let stereo = stereo(pl);
+        let length = pl.unrepeated().round() as u64;
+        let rank = (stereo.is_some(), length, stereo, unique);
+        if best.is_none_or(|(_, r)| rank > r) {
+            best = Some((i, rank));
         }
     }
-    let (pl, _) = best.ok_or_else(|| Error::Disc("no title to play".into()))?;
+    best.map(|(i, _)| i)
+}
+
+/// The titles to pick from, longest first: the `main` one, the one `playing`,
+/// and every other that is long enough, isn't mostly the same again (a menu's
+/// background), and doesn't play just what another does. Of those as long,
+/// the ones in 3D lead. `stereo` as in [`main_title`].
+fn offered(
+    playlists: &[(String, Playlist)],
+    main: usize,
+    playing: usize,
+    stereo: impl Fn(&Playlist) -> Option<bool>,
+) -> Vec<DiscTitle> {
+    let always = [main, playing];
+    let mut seen: HashSet<&[mpls::Item]> = always.map(|i| &playlists[i].1.items[..]).into();
+    let mut titles: Vec<DiscTitle> = playlists
+        .iter()
+        .enumerate()
+        .filter(|(i, (_, pl))| {
+            let length = pl.duration();
+            always.contains(i)
+                || (length >= SHORTEST_OFFERED
+                    && stereo(pl).is_some()
+                    && pl.unrepeated() * 2.0 >= length
+                    && seen.insert(&pl.items))
+        })
+        .map(|(i, (id, pl))| DiscTitle {
+            id: id.clone(),
+            duration: pl.duration(),
+            stereo: stereo(pl) == Some(true),
+            main: i == main,
+        })
+        .collect();
+    titles.sort_by(|a, b| {
+        (b.duration.round())
+            .total_cmp(&a.duration.round())
+            .then_with(|| b.stereo.cmp(&a.stereo))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    titles
+}
+
+/// The title of the Blu-ray image in `src` that `pick` says.
+pub(crate) fn title(src: Arc<dyn ByteSource>, pick: &DiscPick) -> Result<Title> {
+    let fs = udf::Udf::open(src)?;
+    let playlists = playlists(&fs)?;
     let streams = fs.list("BDMV/STREAM")?;
     let ssifs = fs.list("BDMV/STREAM/SSIF").unwrap_or_default();
     let find = |list: &[(String, udf::Icb)], name: &str| {
@@ -74,8 +156,30 @@ pub(crate) fn main_title(src: Arc<dyn ByteSource>) -> Result<Title> {
             .find(|(n, _)| n.eq_ignore_ascii_case(name))
             .map(|(_, icb)| *icb)
     };
-    let ssif = |clip: &str| find(&ssifs, &format!("{clip}.ssif"));
-    let stereo = pl.items.iter().all(|i| ssif(&i.clip).is_some());
+    let names = |list: &[(String, udf::Icb)]| -> HashSet<String> {
+        list.iter().map(|(n, _)| n.to_ascii_lowercase()).collect()
+    };
+    let (one_eye, both_eyes) = (names(&streams), names(&ssifs));
+    let has = |files: &HashSet<String>, pl: &Playlist, extension: &str| {
+        let file = |i: &mpls::Item| format!("{}.{extension}", i.clip).to_ascii_lowercase();
+        pl.items.iter().all(|i| files.contains(&file(i)))
+    };
+    let is_stereo = |pl: &Playlist| {
+        let stereo = has(&both_eyes, pl, "ssif");
+        (stereo || has(&one_eye, pl, "m2ts")).then_some(stereo)
+    };
+    let called = |id: &String| playlists.iter().position(|(i, _)| i == id);
+    let main = (pick.main.as_ref())
+        .and_then(called)
+        .filter(|&i| is_stereo(&playlists[i].1).is_some())
+        .or_else(|| main_title(&playlists, is_stereo))
+        .ok_or_else(|| Error::Disc("no title to play".into()))?;
+    let playing = match &pick.title {
+        Some(id) => called(id).ok_or_else(|| Error::Disc(format!("no title {id}")))?,
+        None => main,
+    };
+    let (id, pl) = &playlists[playing];
+    let stereo = is_stereo(pl) == Some(true);
     let mut clips = Vec::new();
     let mut start = 0.0;
     for item in &pl.items {
@@ -114,10 +218,12 @@ pub(crate) fn main_title(src: Arc<dyn ByteSource>) -> Result<Title> {
         })
         .collect();
     Ok(Title {
+        id: id.clone(),
+        offered: offered(&playlists, main, playing, is_stereo),
         clips,
         duration: start,
         chapters,
-        languages: pl.languages,
+        languages: pl.languages.clone(),
     })
 }
 
@@ -272,7 +378,8 @@ mod tests {
     }
 
     /// A disc whose main title plays A then B (2 s each), with chapters at
-    /// its start, 1 s in and B's start, beside a shorter playlist of A.
+    /// its start, 1 s in and B's start, beside a shorter playlist of A and a
+    /// menu that plays A's first second a hundred times over.
     fn disc() -> Arc<MemorySource> {
         let (a, b) = clips();
         let mut img = Image::new();
@@ -284,8 +391,14 @@ mod tests {
         let main = img.entry(false, main.len(), 1, &long(main.len(), at));
         let decoy = mpls::tests::playlist(&[("00001", 450_000, 500_000)], &[]);
         let decoy = img.file(&decoy);
+        let menu = mpls::tests::playlist(&[("00001", 450_000, 495_000); 100], &[]);
+        let menu = img.file(&menu);
         let playlists = img.dir(
-            &[("00000.mpls", main, false), ("00001.mpls", decoy, false)],
+            &[
+                ("00000.mpls", main, false),
+                ("00001.mpls", decoy, false),
+                ("00002.MPLS", menu, false),
+            ],
             false,
         );
         let a = img.file(&a);
@@ -315,6 +428,47 @@ mod tests {
         img.finish(root)
     }
 
+    /// Makes `tests/data/titles.iso`, the app's tests' disc: a menu that loops
+    /// for longer than the 3D film (00800), an extra (00801), and a title
+    /// whose clip the disc doesn't have (00802). Both clips are the same 2 s,
+    /// whatever the playlists say.
+    #[test]
+    #[ignore = "makes a fixture"]
+    fn makes_the_apps_disc() {
+        const SECOND: u32 = 45_000;
+        let mut img = Image::new();
+        let mut playlist = |name: &'static str, items: &[(&str, u32, u32)]| {
+            (name, img.file(&mpls::tests::playlist(items, &[])), false)
+        };
+        let from = |start: u32, seconds: u32| (start * SECOND, (start + seconds) * SECOND);
+        let (a_in, a_out) = from(10, 144);
+        let (b_in, b_out) = from(10, 7451);
+        let playlists = [
+            playlist("00001.mpls", &[("00001", a_in, a_in + 30 * SECOND); 300]),
+            playlist("00800.mpls", &[("00002", b_in, b_out)]),
+            playlist("00801.mpls", &[("00001", a_in, a_out)]),
+            playlist("00802.mpls", &[("00003", 0, 95 * SECOND)]),
+        ];
+        let playlists = img.dir(&playlists, false);
+        let clip = img.file(&clips().0);
+        let ssif = img.dir(&[("00002.ssif", clip, false)], false);
+        let stream = img.dir(
+            &[
+                ("00001.m2ts", clip, false),
+                ("00002.m2ts", clip, false),
+                ("SSIF", ssif, true),
+            ],
+            false,
+        );
+        let bdmv = img.dir(
+            &[("PLAYLIST", playlists, true), ("STREAM", stream, true)],
+            false,
+        );
+        let root = img.dir(&[("BDMV", bdmv, true)], false);
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/titles.iso");
+        std::fs::write(path, &img.finish(root).0).unwrap();
+    }
+
     #[test]
     fn reads_files_of_the_image() {
         let (a, b) = clips();
@@ -336,8 +490,9 @@ mod tests {
     }
 
     #[test]
-    fn picks_the_longest_playlist() {
-        let title = main_title(disc()).unwrap();
+    fn plays_the_longest_playlist_and_not_a_looping_menu() {
+        let title = title(disc(), &DiscPick::default()).unwrap();
+        assert_eq!(title.id, "00000");
         let names: Vec<_> = title.clips.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["00001.m2ts", "00002.m2ts"]);
         assert_eq!(title.duration, 4.0);
@@ -348,6 +503,129 @@ mod tests {
         let chapters: Vec<_> = title.chapters.iter().map(|c| (c.start, c.end)).collect();
         assert_eq!(chapters, [(0.0, 1.0), (1.0, 2.0), (2.0, 4.0)]);
         assert_eq!(title.languages[0], (0x1100, "eng".to_string()));
+    }
+
+    #[test]
+    fn starts_with_audio_the_title_offers() {
+        let mut title = title(disc(), &DiscPick::default()).unwrap();
+        let clip = [(1, 0x1100), (2, 0x1101), (3, 0x1102)];
+        assert_eq!(title.own_audio(&clip, 2), 2, "English and French");
+        title.languages.remove(0);
+        assert_eq!(title.own_audio(&clip, 1), 2, "French only");
+        assert_eq!(title.own_audio(&[(1, 0x1100)], 1), 1, "none it offers");
+    }
+
+    #[test]
+    fn plays_the_title_picked() {
+        let picked = |id: &str| DiscPick {
+            title: Some(id.into()),
+            main: None,
+        };
+        let menu = title(disc(), &picked("00002")).unwrap();
+        assert_eq!((menu.id.as_str(), menu.duration), ("00002", 100.0));
+        let ids: Vec<_> = menu.offered.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["00002", "00000"], "itself and the main title");
+        assert!(title(disc(), &picked("00800")).is_err(), "no such title");
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let input = Input::open_title(disc(), "Movie.iso", &picked("00001"), stop).unwrap();
+        let info = crate::info::read_info(&input);
+        assert_eq!(info.disc_title.as_deref(), Some("00001"));
+        assert!((info.duration - 50_000.0 / 45_000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn opens_with_the_title_made_the_main_one() {
+        let open = |picked: Option<&str>, main: &str| {
+            let pick = DiscPick {
+                title: picked.map(str::to_owned),
+                main: Some(main.into()),
+            };
+            let title = title(disc(), &pick).unwrap();
+            let main = title.offered.into_iter().find(|t| t.main).unwrap();
+            (title.id, main.id)
+        };
+        let ids = |playing: &str, main: &str| (playing.to_string(), main.to_string());
+        assert_eq!(open(None, "00001"), ids("00001", "00001"));
+        assert_eq!(open(Some("00000"), "00001"), ids("00000", "00001"));
+        // Of a disc that was replaced by another.
+        assert_eq!(open(None, "00900"), ids("00000", "00000"));
+    }
+
+    /// A playlist of these clips from their start, for so many seconds each.
+    fn plays(id: &str, clips: &[(&str, u32)]) -> (String, Playlist) {
+        let items = clips.iter().map(|&(clip, seconds)| mpls::Item {
+            clip: clip.into(),
+            in_time: 0,
+            out_time: seconds * 45_000,
+        });
+        let pl = Playlist {
+            items: items.collect(),
+            ..Default::default()
+        };
+        (id.into(), pl)
+    }
+
+    #[test]
+    fn the_3d_film_is_the_main_title_beside_a_2d_one_as_long() {
+        let flat = plays("00800", &[("00001", 7200)]);
+        let decoy = plays("00801", &[("00011", 7200), ("00011", 7200)]);
+        let film = plays("00802", &[("00012", 7200)]);
+        let longer = plays("00803", &[("00002", 7300)]);
+        let gone = plays("00804", &[("00099", 9000)]);
+        let stereo = |pl: &Playlist| match &*pl.items[0].clip {
+            "00099" => None,
+            clip => Some(clip.starts_with("0001")),
+        };
+        let main = |disc: &[(String, Playlist)]| {
+            let main = main_title(disc, stereo).unwrap();
+            let titles = offered(disc, main, main, stereo);
+            (disc[main].0.clone(), titles[0].id.clone())
+        };
+        let both = |id: &str| (id.to_string(), id.to_string());
+        let mut disc = vec![flat.clone(), film.clone()];
+        assert_eq!(main(&disc), both("00802"), "and it leads the list");
+        disc.reverse();
+        assert_eq!(main(&disc), both("00802"), "whichever comes first");
+        assert_eq!(main(&[flat.clone(), decoy, film.clone()]).0, "00802");
+        assert_eq!(main(&[film.clone(), longer]), both("00803"));
+        assert_eq!(main(&[flat, gone]), both("00800"), "one it can play");
+    }
+
+    #[test]
+    fn offers_the_titles_worth_picking() {
+        let disc = [
+            plays("00001", &[("00010", 15)]),
+            plays("00002", &[("00020", 40); 300]),
+            plays("00100", &[("00100", 600)]),
+            plays("00800", &[("00001", 3600), ("00002", 3600)]),
+            plays("00801", &[("00001", 3600), ("00002", 3600)]),
+            plays("00802", &[("00001", 3600), ("00003", 3600)]),
+            plays("00803", &[("00004", 3600)]),
+        ];
+        let stereo = |pl: &Playlist| {
+            let first = &*pl.items[0].clip;
+            (first != "00004").then_some(first == "00001")
+        };
+        let main = main_title(&disc, stereo).unwrap();
+        assert_eq!(disc[main].0, "00800");
+        let list = |playing| -> Vec<(String, bool)> {
+            let titles = offered(&disc, main, playing, stereo);
+            assert!(titles.iter().all(|t| t.main == (t.id == "00800")));
+            titles.into_iter().map(|t| (t.id, t.stereo)).collect()
+        };
+        let title = |id: &str, stereo| (id.to_string(), stereo);
+        // Not the warning, the looping menu, the film a second time, nor one
+        // whose clip isn't there.
+        let worth = [
+            title("00800", true),
+            title("00802", true),
+            title("00100", false),
+        ];
+        assert_eq!(list(main), worth);
+        // The one playing is always there.
+        let [film, other, extra] = worth;
+        assert_eq!(list(0), [film, other, extra, title("00001", false)]);
     }
 
     /// Times (title seconds) of the video packets read from here on.

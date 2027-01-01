@@ -24,6 +24,18 @@ impl App {
         });
     }
 
+    /// Asks for the PIN of the source a video belongs to when that is locked;
+    /// whether it did.
+    pub(super) fn asks_pin_for(&mut self, req: &OpenRequest) -> bool {
+        let Some(source) = self.locked_source_of(req) else {
+            return false;
+        };
+        let name = self.source_name(&source);
+        self.ui.toast(tr!("source-is-locked", name = name));
+        self.ask_pin(&source);
+        true
+    }
+
     /// The locked source a video belongs to, if any: the one it was opened
     /// from, else the one its library entry came from.
     pub(super) fn locked_source_of(&self, req: &OpenRequest) -> Option<String> {
@@ -139,7 +151,7 @@ fn request_source(library: &Library, req: &OpenRequest) -> Option<String> {
         .or_else(|| req.source_id.clone())
         .or_else(|| {
             library
-                .get_by_location(&req.location)
+                .get_by_location(&req.library_location(&req.location))
                 .ok()
                 .flatten()
                 .map(|r| r.source_id)

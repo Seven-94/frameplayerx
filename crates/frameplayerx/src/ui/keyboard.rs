@@ -15,13 +15,32 @@ const GAP: f32 = 7.0;
 /// Room over the keys for what is being composed and the characters it may
 /// stand for; nothing is there on a keyboard that doesn't compose.
 pub const STRIP: f32 = KEY_H + GAP;
+/// Room round a word on a key, its shadow's included.
+const WORD_PAD: f32 = 22.0;
 /// How long a key is held before its accented letters show, seconds.
 const HOLD: f64 = 0.4;
+/// Shift pressed twice within this long locks capitals, seconds.
+const DOUBLE_PRESS: f64 = 0.5;
+
+/// What the Shift key was last set to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shift {
+    #[default]
+    Off,
+    /// The next letter is a capital.
+    Next,
+    /// Every letter is, until it is pressed again.
+    Locked,
+}
 
 /// What the keyboard remembers between presses.
 #[derive(Debug, Default)]
 pub struct Keyboard {
-    pub shift: bool,
+    pub shift: Shift,
+    /// When the Shift key was last pressed.
+    shift_at: f64,
+    /// The left trigger holds Shift.
+    pub shift_held: bool,
     /// The symbols page shows.
     pub symbols: bool,
     /// The English keyboard is switched to, where another one is set.
@@ -48,9 +67,29 @@ impl Keyboard {
     /// Another field is typed in, or none.
     pub fn enter(&mut self, field: Option<egui::Id>) {
         self.field = field;
+        self.shift = Shift::Off;
         self.own_in_latin = false;
         self.composing = Composing::default();
         self.held = None;
+    }
+
+    /// Something else typed: the accents offered would take the place of a
+    /// letter that may be gone.
+    pub fn typed_elsewhere(&mut self) {
+        self.held = None;
+    }
+
+    fn capitals(&self) -> bool {
+        self.shift != Shift::Off || self.shift_held
+    }
+
+    fn press_shift(&mut self, now: f64) {
+        self.shift = match self.shift {
+            Shift::Off => Shift::Next,
+            Shift::Next if now - self.shift_at <= DOUBLE_PRESS => Shift::Locked,
+            Shift::Next | Shift::Locked => Shift::Off,
+        };
+        self.shift_at = now;
     }
 }
 
@@ -80,6 +119,7 @@ pub enum Press {
     },
     /// To the English keyboard, or back.
     Switch,
+    Copy,
     Paste,
     Close,
 }
@@ -97,7 +137,7 @@ impl Press {
             ),
             Press::Key(key) => (vec![key_event(key)], key == Key::Enter),
             Press::Close => (Vec::new(), true),
-            Press::Pick(_) | Press::Page { .. } | Press::Switch | Press::Paste => {
+            Press::Pick(_) | Press::Page { .. } | Press::Switch | Press::Copy | Press::Paste => {
                 (Vec::new(), false)
             }
         }
@@ -262,7 +302,7 @@ fn key_rows(ui: &mut egui::Ui, state: &mut Keyboard, layout: &Layout, key_w: f32
         &layout.rows
     };
     let labels = layout.labels.as_ref().filter(|_| !state.symbols);
-    let shifted = state.shift && !composes;
+    let shifted = state.capitals() && !composes;
     for (i, row) in rows.iter().enumerate() {
         ui.horizontal(|ui| {
             ui.add_space(i as f32 * key_w * 0.2);
@@ -282,7 +322,9 @@ fn key_rows(ui: &mut egui::Ui, state: &mut Keyboard, layout: &Layout, key_w: f32
                 } else {
                     Press::Letter(c)
                 });
-                state.shift = false;
+                if state.shift == Shift::Next {
+                    state.shift = Shift::Off;
+                }
                 state.held = (!composes).then(|| Held {
                     key: c,
                     rect,
@@ -318,19 +360,33 @@ fn bottom_row(
 ) {
     ui.horizontal(|ui| {
         // Capitals and addresses are typed on the English keyboard where
-        // this one composes: the space bar gets the room.
+        // this one composes.
         let composing = layout.method.as_ref();
-        let shift_style = if state.shift {
+        let word_w = |label: &str| {
+            let font = theme::font(Weight::SemiBold, 19.0);
+            let text = ui
+                .painter()
+                .layout_no_wrap(label.to_string(), font, Color32::WHITE);
+            (text.size().x + WORD_PAD).max(key_w * 1.1)
+        };
+        let (copy, paste) = (tr!("keyboard-copy"), tr!("keyboard-paste"));
+        let done = tr!("common-done");
+        let words = [copy, paste, done].map(word_w);
+        let shift_style = if state.capitals() {
             Style::On
         } else {
             Style::Function
         };
-        if composing.is_none() && keys.key(ui, icons::ARROW_FAT_UP, key_w * 1.5, shift_style, true)
-        {
-            state.shift = !state.shift;
+        let shift = if state.shift == Shift::Locked {
+            icons::ARROW_FAT_LINE_UP
+        } else {
+            icons::ARROW_FAT_UP
+        };
+        if composing.is_none() && keys.key(ui, shift, key_w * 1.3, shift_style, true) {
+            state.press_shift(ui.input(|i| i.time));
         }
         let page = if state.symbols { layout.letters } else { "#+=" };
-        if keys.key(ui, page, key_w * 1.5, Style::Function, false) {
+        if keys.key(ui, page, key_w * 1.2, Style::Function, false) {
             state.symbols = !state.symbols;
         }
         if let Some(back) = own.switch {
@@ -339,7 +395,7 @@ fn bottom_row(
             } else {
                 back
             };
-            if keys.key(ui, label, key_w * 1.3, Style::Function, false) {
+            if keys.key(ui, label, key_w, Style::Function, false) {
                 keys.presses.push(Press::Switch);
             }
         }
@@ -352,29 +408,28 @@ fn bottom_row(
         let convert = composing
             .and_then(|m| m.convert)
             .filter(|_| !state.composing.typed.is_empty());
-        let (label, w) = match (composing, convert) {
-            // Narrower beside the key that switches keyboards.
-            (None, _) if own.switch.is_some() => (tr!("keyboard-space"), 2.0),
-            (None, _) => (tr!("keyboard-space"), 2.9),
-            (Some(_), convert) => (convert.unwrap_or(tr!("keyboard-space")), 4.8),
-        };
-        if keys.key(ui, label, key_w * w, Style::Char, false) {
+        let label = convert.unwrap_or(tr!("keyboard-space"));
+        // The space bar gets the room the keys after it leave.
+        let mut after = words.iter().map(|w| w + GAP).sum::<f32>();
+        if composing.is_none() {
+            after += key_w + GAP;
+        }
+        let w = (ui.available_width() - after).max(key_w);
+        if keys.key(ui, label, w, Style::Char, false) {
             keys.presses.push(if composing.is_some() {
                 Press::Key(Key::Space)
             } else {
                 Press::Text(" ".into())
             });
         }
-        if composing.is_none() && keys.key(ui, ".com", key_w * 1.3, Style::Function, false) {
+        if composing.is_none() && keys.key(ui, ".com", key_w, Style::Function, false) {
             keys.presses.push(Press::Text(".com".into()));
         }
-        let paste = tr!("keyboard-paste");
-        if keys.key(ui, paste, key_w * 1.5, Style::Function, false) {
-            keys.presses.push(Press::Paste);
-        }
-        let rest = ui.available_width();
-        if keys.key(ui, tr!("common-done"), rest, Style::Function, false) {
-            keys.presses.push(Press::Close);
+        let presses = [Press::Copy, Press::Paste, Press::Close];
+        for ((label, w), press) in [copy, paste, done].into_iter().zip(words).zip(presses) {
+            if keys.key(ui, label, w, Style::Function, false) {
+                keys.presses.push(press);
+            }
         }
     });
 }
@@ -866,21 +921,24 @@ mod tests {
         assert_eq!(r.text, "fast");
     }
 
-    /// Every keyboard has the Paste key, whole and apart from its neighbours.
+    /// Every keyboard has the Copy and Paste keys, whole and apart from their
+    /// neighbours.
     #[test]
-    fn paste_is_on_every_keyboard() {
+    fn copy_and_paste_are_on_every_keyboard() {
         for layout in &crate::ui::keyboard_layouts::LAYOUTS {
             let mut r = Rig::of(layout.language);
             for shown in [layout, &crate::ui::keyboard_layouts::ENGLISH] {
                 r.shown = Layout::named(shown.language);
                 r.step();
-                r.presses.clear();
-                r.aim_at("Paste");
-                r.hands[1].trigger = 1.0;
-                r.step();
-                assert_eq!(r.presses, [Press::Paste], "{}", layout.language);
-                r.hands[1].trigger = 0.0;
-                r.step();
+                for (label, press) in [("Copy", Press::Copy), ("Paste", Press::Paste)] {
+                    r.presses.clear();
+                    r.aim_at(label);
+                    r.hands[1].trigger = 1.0;
+                    r.step();
+                    assert_eq!(r.presses, [press], "{}", layout.language);
+                    r.hands[1].trigger = 0.0;
+                    r.step();
+                }
                 r.aim_at("Done");
                 r.hands[1].trigger = 1.0;
                 r.step();
@@ -930,13 +988,13 @@ mod tests {
         r.step();
         r.hands[1].trigger = 0.0;
         r.step();
-        assert!(r.state.shift);
+        assert_eq!(r.state.shift, Shift::Next);
 
         r.aim_at("A");
         r.hands[1].trigger = 0.85;
         r.step();
         assert_eq!(r.text, "A");
-        assert!(!r.state.shift);
+        assert_eq!(r.state.shift, Shift::Off);
         r.hands[1].trigger = 0.0;
         r.step();
 
@@ -990,6 +1048,48 @@ mod tests {
                 .iter()
                 .any(|c| find_label(&c.shape, label).is_some())
         }
+    }
+
+    #[test]
+    fn shift_pressed_twice_locks_capitals_until_pressed_again() {
+        let mut r = Rig::new();
+        r.press(icons::ARROW_FAT_UP);
+        r.release();
+        r.press(icons::ARROW_FAT_UP);
+        r.release();
+        assert_eq!(r.state.shift, Shift::Locked);
+        for letter in ["N", "A", "S"] {
+            r.press(letter);
+            r.release();
+        }
+        r.press(icons::ARROW_FAT_LINE_UP);
+        r.release();
+        r.press("x");
+        r.release();
+        assert_eq!(r.text, "NASx");
+
+        // Not twice at once: the second takes the first back.
+        r.press(icons::ARROW_FAT_UP);
+        r.release();
+        r.wait(DOUBLE_PRESS);
+        r.press(icons::ARROW_FAT_UP);
+        r.release();
+        assert_eq!(r.state.shift, Shift::Off);
+    }
+
+    #[test]
+    fn a_held_shift_makes_capitals_until_let_go() {
+        let mut r = Rig::new();
+        r.state.shift_held = true;
+        r.step();
+        for letter in ["T", "V"] {
+            r.press(letter);
+            r.release();
+        }
+        r.state.shift_held = false;
+        r.step();
+        r.press("s");
+        assert_eq!(r.text, "TVs");
     }
 
     #[test]

@@ -49,5 +49,6 @@
   "near": 0.2,
   "side_wall_x": 3.3,
   "back_wall_z": 2.2,
-  "ceiling_y": 1.68
+  "ceiling_y": 1.68,
+  "film_gain": 2.5
 }

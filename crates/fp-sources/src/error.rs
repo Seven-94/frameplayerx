@@ -99,6 +99,22 @@ pub enum Error {
     /// NFS support is not available in this build.
     #[error("NFS unavailable: {0}")]
     NfsUnavailable(String),
+    /// An add-on failed, in its own words.
+    #[error("{name}: {message}")]
+    AddOn { name: String, message: String },
+    /// The add-on of the source of this name isn't in the add-ons folder.
+    #[error("{0}: its add-on is gone")]
+    AddOnMissing(String),
+    #[error("{0}: its add-on took too long")]
+    AddOnSlow(String),
+    /// The version of a video that was picked isn't there any more.
+    #[error("that version is gone")]
+    AddOnGone,
+    #[error("{0} has nothing to play for this")]
+    AddOnNothing(String),
+    /// A file in the add-ons folder isn't an add-on.
+    #[error("{file} isn't an add-on: {reason}")]
+    AddOnFile { file: String, reason: String },
     #[error("invalid source configuration: {0}")]
     Config(String),
 }

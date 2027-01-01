@@ -251,7 +251,7 @@ impl App {
                     let (height, most, lift) = if movable {
                         (&mut p.settings.screen_height, SCREEN_HEIGHT_MAX, lift)
                     } else {
-                        (&mut p.settings.height, 1.0, 0.0)
+                        (&mut p.settings.height, *VIEWER_OFFSET.end(), 0.0)
                     };
                     *height = (*height + lift + d).clamp(-most, most);
                     p.settings_dirty = true;
@@ -322,6 +322,7 @@ impl App {
                         p.settings.screen_distance = d.screen_distance;
                         p.settings.screen_height = d.screen_height;
                         p.settings.cinema_row = None;
+                        p.settings.grand_row = None;
                         p.settings.screen_size = None;
                         p.settings.seat_distance = None;
                     }
@@ -469,7 +470,7 @@ impl App {
             tr!("toast-screen-size", size = name)
         } else {
             let rows = room.rows();
-            let now = p.cinema_row(&self.settings).min(rows);
+            let now = p.cinema_row(&self.settings, room).min(rows);
             let row = if d > 0.0 {
                 now.saturating_sub(1).max(1)
             } else {
@@ -478,7 +479,7 @@ impl App {
             if row == now {
                 return;
             }
-            p.settings.cinema_row = Some(row);
+            crate::settings::set_row_in(&mut p.settings, room, row);
             tr!("toast-row", row = row)
         };
         p.settings_dirty = true;
@@ -521,7 +522,10 @@ impl App {
         } else if (!playing || self.show_browser) && self.ui.details_here().is_some() {
             self.ui.details.open = None;
         } else if (!playing || self.show_browser) && self.ui.sources.form.is_some() {
-            self.ui.sources.form = None;
+            // Up a folder, while choosing one for the form, or out of it.
+            if let Some(a) = self.ui.sources.back_in_form() {
+                self.apply(a);
+            }
         } else if (!playing || self.show_browser) && self.ui.sources.pin_form.is_some() {
             self.ui.sources.pin_form = None;
         } else if (!playing || self.show_browser)

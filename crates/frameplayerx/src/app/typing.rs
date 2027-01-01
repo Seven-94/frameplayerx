@@ -3,14 +3,19 @@
 
 use super::frame::{escape, key};
 use super::{ADJUST, App, KEYBOARD, MAIN, TRACKS};
+use crate::input::bindings::{Button, ButtonAction, LEFT};
+use crate::input::controls::GRIP;
 use crate::input::evdev::us_qwerty_text;
+use crate::input::hand_buttons::HandButton;
 use crate::input::ime::{Ime, Input, Method, Output};
-use crate::input::km_bindings::{InputBind, KeyCode, Modifiers};
+use crate::input::km_bindings::{InputBind, KeyAction, KeyCode, Modifiers};
+use crate::input::typing_buttons::{self, TypingButtons};
 use crate::platform::clipboard::Clipboard;
 use crate::ui::keyboard::{self, Press, STRIP};
 use crate::ui::keyboard_layouts::Layout;
 use egui::{Event, Key};
 use fp_render::Renderer;
+use fp_xr::{Controllers, Hand};
 
 /// What is between a pressed key and the field it types in.
 #[derive(Default)]
@@ -22,6 +27,9 @@ pub(super) struct Typing {
     clipboard: Clipboard,
     /// The panel and the text field the last paste goes into.
     pasting: Option<(usize, egui::Id)>,
+    /// Copy was pressed on the on-screen keyboard this frame.
+    copying: bool,
+    buttons: TypingButtons,
 }
 
 impl Typing {
@@ -32,6 +40,11 @@ impl Typing {
 
     pub(super) fn copy(&mut self, text: String) {
         self.clipboard.copy(text);
+    }
+
+    /// Whether Copy was pressed on the on-screen keyboard, once.
+    pub(super) fn take_copying(&mut self) -> bool {
+        std::mem::take(&mut self.copying)
     }
 }
 
@@ -48,6 +61,56 @@ impl App {
     /// keyboard, in its place, wasn't pressed.
     pub(super) fn floating_keyboard_wanted(&self) -> bool {
         self.keyboard_target().is_some() && (!self.ui.km.status.keyboard || self.ui.keyboard.anyway)
+    }
+
+    /// X deletes in the field typed in while the floating keyboard shows,
+    /// unless it is set to click, as the trigger does.
+    pub(super) fn delete_with_button(&mut self, hands: &mut [Hand; 2], dt: f32) {
+        let kind = self.ui.controllers;
+        let clicks = |&(hand, button): &(usize, Button)| {
+            let grip = GRIP.begins(hands[hand].squeeze);
+            if kind == Controllers::Frame {
+                self.settings.controls.hand(hand).action(button, grip) == ButtonAction::Click
+            } else {
+                let bind = InputBind::Hand {
+                    button: HandButton::X,
+                    grip,
+                };
+                self.settings.keyboard_mouse.does(bind) == Some(KeyAction::Click)
+            }
+        };
+        let button = typing_buttons::delete_button(kind).filter(|b| !clicks(b));
+        let target = self
+            .keyboard_target()
+            .filter(|_| self.floating_keyboard_wanted());
+        let typing = target.is_some();
+        if self.typing.buttons.deletes(hands, button, typing, dt)
+            && let Some(target) = target
+        {
+            let method = self.keyboard_layouts(target).1.method.as_ref();
+            let method = method.map(|m| m.method);
+            self.ui.keyboard.typed_elsewhere();
+            self.type_press(Press::Key(Key::Backspace), target, method);
+            self.activity.note();
+        }
+    }
+
+    /// The left trigger holds Shift while the floating keyboard has that key
+    /// and its ray is on no panel.
+    pub(super) fn hold_shift(&mut self, left: &mut Hand) {
+        let typing = self.floating_keyboard_wanted()
+            && self
+                .keyboard_target()
+                .is_some_and(|t| self.keyboard_layouts(t).1.method.is_none());
+        let off_panels = self.pointer.aims[LEFT].is_some_and(|a| a.hit.is_none());
+        let held = self.typing.buttons.shift(left, typing, off_panels) && typing;
+        if held {
+            self.activity.note();
+        }
+        if held != self.ui.keyboard.shift_held {
+            self.ui.keyboard.shift_held = held;
+            self.panels[KEYBOARD].request_repaint();
+        }
     }
 
     /// The keyboard set, and the one that shows for the field typed in on
@@ -210,9 +273,13 @@ impl App {
 
     /// Types one press into `target`, through the input method if the
     /// keyboard composes.
-    fn type_press(&mut self, press: Press, target: usize, method: Option<Method>) {
+    pub(super) fn type_press(&mut self, press: Press, target: usize, method: Option<Method>) {
         if press == Press::Paste {
             self.paste(target);
+            return;
+        }
+        if press == Press::Copy {
+            self.copy_field(target);
             return;
         }
         if press == Press::Switch {
@@ -241,7 +308,7 @@ impl App {
             Press::Key(key) => vec![Input::Key(key)],
             Press::Pick(choice) => vec![Input::Pick(choice)],
             Press::Page { next } => vec![Input::Page { next }],
-            Press::Switch | Press::Paste => vec![Input::Finish],
+            Press::Switch | Press::Copy | Press::Paste => vec![Input::Finish],
             Press::Close => vec![Input::Finish, Input::Key(Key::Escape)],
         };
         for input in inputs {
@@ -260,6 +327,33 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// Copies what is selected in the field in focus on `target`, or with
+    /// nothing selected all of it.
+    fn copy_field(&mut self, target: usize) {
+        let panel = &mut self.panels[target];
+        let selected = panel
+            .ctx
+            .memory(egui::Memory::focused)
+            .and_then(|field| egui::text_edit::TextEditState::load(&panel.ctx, field))
+            .and_then(|state| state.cursor.char_range())
+            .is_some_and(|range| !range.is_empty());
+        if selected {
+            panel.push(Event::Copy);
+        } else {
+            panel.push(Event::Key {
+                key: Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            });
+            panel.push(Event::Copy);
+            // Out of the selection, which the next letter would replace.
+            panel.push(key(Key::ArrowRight));
+        }
+        self.typing.copying = true;
     }
 
     /// Asks for what was copied last, to go into the field in focus on

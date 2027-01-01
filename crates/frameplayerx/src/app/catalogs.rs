@@ -3,7 +3,7 @@
 
 use super::{App, Job};
 use crate::playback::OpenRequest;
-use crate::services::catalog::{self, Load};
+use crate::services::catalog::{self, History, Load};
 use crate::ui::{self, CatalogAction, Screen, SourcePage, SourceView};
 use std::time::Duration;
 
@@ -55,10 +55,16 @@ impl App {
         else {
             return;
         };
+        let library = self.services.library.clone();
+        let kept = self.settings.watch_history;
         self.jobs.spawn("catalog", move || {
             std::thread::sleep(delay);
             let result = match src.as_catalog() {
-                Some(mb) => catalog::run(mb, &load).map_err(|e| catalog::failure(&load, &e)),
+                Some(mb) => {
+                    let history = History::of(&library, &source, mb, kept);
+                    catalog::run(mb, history.as_ref(), &load)
+                        .map_err(|e| catalog::failure(&load, &e))
+                }
                 None => Err(tr!("source-not-available").to_string()),
             };
             Job::Catalog {
@@ -91,7 +97,7 @@ impl App {
             return;
         };
         let source = source.clone();
-        if let Some((seq, load)) = j.reload() {
+        if let Some((seq, load)) = j.watched() {
             self.catalog_job(source, seq, load, HEARD);
         }
     }
@@ -108,11 +114,16 @@ impl App {
             self.ui.toast(tr!("source-not-available"));
             return;
         };
+        let library = self.services.library.clone();
+        let kept = self.settings.watch_history;
         self.jobs.spawn("catalog-play-all", move || {
             let result = match src.as_catalog() {
                 Some(catalog) => catalog
                     .items(&query)
-                    .map(|page| {
+                    .map(|mut page| {
+                        if let Some(history) = History::of(&library, &source, catalog, kept) {
+                            page.items.iter_mut().for_each(|i| history.mark(i));
+                        }
                         let reqs: Vec<_> = page
                             .items
                             .iter()
@@ -141,10 +152,18 @@ impl App {
         let Some(src) = self.services.opener.source(source) else {
             return;
         };
+        let library = self.services.library.clone();
+        let source = source.to_string();
         self.jobs.spawn("catalog-mark", move || {
             let Some(mb) = src.as_catalog() else {
                 return Job::Toast(tr!("source-not-available").into());
             };
+            if !mb.capabilities().history && mark == ui::catalog::Mark::Played {
+                return match catalog::set_watched(&library, &source, mb, &id, on) {
+                    Ok(()) => Job::Watched,
+                    Err(e) => Job::Toast(e),
+                };
+            }
             let r = match mark {
                 ui::catalog::Mark::Favorite => mb.set_favorite(&id, on),
                 ui::catalog::Mark::Played => mb.set_played(&id, on),

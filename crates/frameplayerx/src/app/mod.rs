@@ -72,7 +72,7 @@ use crate::jobs::Jobs;
 use crate::platform::battery;
 use crate::playback::{self, OpenRequest, Opened, Playback};
 use crate::services::{Mode, Services};
-use crate::settings::{SCREEN_HEIGHT_MAX, SCREEN_WIDTH, Settings, UI_SCALES};
+use crate::settings::{SCREEN_HEIGHT_MAX, SCREEN_WIDTH, Settings, UI_SCALES, VIEWER_OFFSET};
 use crate::ui::{self, Action, Browse, Screen, SourcePage, SourceView, UiState, View};
 use crate::world::{Panel, Pointer};
 use fp_core::format::Projection;

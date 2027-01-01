@@ -24,9 +24,10 @@ env:
   # Nothing to reuse between runs, and it keeps the cache small.
   CARGO_INCREMENTAL: 0
 
-# Only GitHub's own Actions: Rust comes from rust-toolchain.toml and the
-# build and release tools from tools/requirements.txt, which Dependabot
-# keeps current (.github/dependabot.yml).
+# Only GitHub's own Actions, and SignPath's to sign with: Rust comes from
+# rust-toolchain.toml and the build and release tools from
+# tools/requirements.txt, which Dependabot keeps current
+# (.github/dependabot.yml).
 
 jobs:
   # main: the next stable version, which git-cliff calculates from the
@@ -54,6 +55,7 @@ jobs:
       checks: ${{ steps.calc.outputs.checks }}
       is_release: ${{ steps.calc.outputs.is_release }}
       draft: ${{ steps.calc.outputs.draft }}
+      signing: ${{ steps.calc.outputs.signing }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,6 +69,8 @@ jobs:
         id: calc
         env:
           ALPHA: ${{ github.event_name == 'workflow_dispatch' && inputs.alpha }}
+          SIGNPATH: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGN_RELEASES: ${{ vars.SIGNPATH_SIGN_RELEASES }}
         run: |
           is_release=false
           draft=false
@@ -128,7 +132,18 @@ jobs:
             *-*) prerelease=true ;;
             *) prerelease=false ;;
           esac
-          echo "Version $ver, pre-release: $prerelease, checks: $checks, release: $is_release, draft: $draft"
+          # Which of SignPath's policies signs the Windows programs, none when
+          # empty. Windows doesn't trust the test one's certificate, so only an
+          # alpha gets it.
+          signing=
+          if [ "$is_release" = true ] && [ -n "$SIGNPATH" ]; then
+            if [ "$draft" = true ]; then
+              signing=test-signing
+            elif [ "$SIGN_RELEASES" = true ]; then
+              signing=release-signing
+            fi
+          fi
+          echo "Version $ver, pre-release: $prerelease, checks: $checks, release: $is_release, draft: $draft, signing: ${signing:-none}"
           {
             echo "version=$ver"
             echo "tag=v$ver"
@@ -136,135 +151,65 @@ jobs:
             echo "checks=$checks"
             echo "is_release=$is_release"
             echo "draft=$draft"
+            echo "signing=$signing"
           } >> "$GITHUB_OUTPUT"
 
-  # The checks run side by side once the FFmpeg builds are in the cache;
-  # each job sets up only what it uses (.github/actions/setup).
-  ffmpeg:
-    if: needs.version.outputs.checks == 'true'
-    needs: [version]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      # A new zig or meson builds it again.
-      - name: Look for FFmpeg builds
-        id: cached
-        uses: actions/cache/restore@v6
-        with:
-          path: third_party/ffmpeg
-          key: ffmpeg-${{ hashFiles('tools/build-ffmpeg.sh', 'tools/ffmpeg-vulkan.patch', 'tools/requirements.txt') }}
-          lookup-only: true
-      - name: Install FFmpeg's build tools
-        if: steps.cached.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build nasm pkg-config
-          python3 -m venv "$RUNNER_TEMP/tools"
-          "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
-          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
-      - name: Build FFmpeg (x86_64 for tests and Linux PCs, aarch64 for the Frame)
-        if: steps.cached.outputs.cache-hit != 'true'
-        run: tools/build-ffmpeg.sh x86_64 aarch64
-      - name: Save FFmpeg builds
-        if: steps.cached.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: third_party/ffmpeg
-          key: ffmpeg-${{ hashFiles('tools/build-ffmpeg.sh', 'tools/ffmpeg-vulkan.patch', 'tools/requirements.txt') }}
+  # FFmpeg, the depth model and cargo-xwin: those of the `libraries` release, or
+  # built now if what they're built from changed. It doesn't wait for version,
+  # so it also looks for them when there turns out to be nothing to build.
+  libraries:
+    uses: ./.github/workflows/libraries.yml
 
-  # The depth model of Show in 3D and the libraries that run it, for every
-  # package.
-  depth:
-    if: needs.version.outputs.checks == 'true'
-    needs: [version]
+  # Puts what this run built into that release, for every run after it. The
+  # pull requests of forks and Dependabot can't write there, and build for
+  # themselves.
+  keep-libraries:
+    if: >-
+      needs.libraries.outputs.built == 'true'
+      && (github.event_name != 'pull_request'
+      || (github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'))
+    needs: [libraries]
     runs-on: ubuntu-24.04
-    outputs:
-      key: ${{ steps.key.outputs.key }}
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v7
-      # As for the FFmpeg build below.
-      - name: What it is built from
-        id: key
-        run: echo "key=depth-${{ hashFiles('tools/build-depth.sh', 'tools/depth3d/**', 'tools/requirements.txt') }}" >> "$GITHUB_OUTPUT"
-      - name: Look for the depth model
-        id: cached
-        uses: actions/cache/restore@v6
+      - uses: actions/download-artifact@v8
         with:
-          path: third_party/depth
-          key: ${{ steps.key.outputs.key }}
-          enableCrossOsArchive: true
-          lookup-only: true
-      - name: Install its build tools
-        if: steps.cached.outputs.cache-hit != 'true'
+          pattern: library-*
+          path: libraries
+          merge-multiple: true
+      - name: Add them to the libraries release
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build cmake
-          python3 -m venv "$RUNNER_TEMP/tools"
-          "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
-          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
-      - name: Build it
-        if: steps.cached.outputs.cache-hit != 'true'
-        run: tools/build-depth.sh
-      - name: Save it
-        if: steps.cached.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: third_party/depth
-          key: ${{ steps.key.outputs.key }}
-          enableCrossOsArchive: true
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          # A pre-release whose tag is no version: update checks, installers
+          # and git-cliff pass over it.
+          if ! gh release view libraries > /dev/null 2>&1; then
+            gh release create libraries --prerelease --latest=false --title "Libraries for building FramePlayerX" \
+              --notes "To install FramePlayerX, get the [latest release]($repo/releases/latest) instead. These are the FFmpeg and depth model builds that go into it, and a tool that builds it, kept here so they aren't built again each time. [How they are built]($repo/tree/main/tools) · [Licences]($repo/tree/main/packaging/licenses)"
+          fi
+          # One whose upload broke off is there too, but not as uploaded.
+          kept=$(gh release view libraries --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
+          for f in libraries/*; do
+            if ! grep -qxF "${f##*/}" <<< "$kept"; then
+              gh release upload libraries "$f" --clobber
+            fi
+          done
 
-  # The PC version's for Windows, in a cache of its own: Windows can't unpack
-  # the links among the others.
-  ffmpeg-windows:
+  # The checks run side by side; each job sets up only what it uses
+  # (.github/actions/setup).
+  lint-linux:
     if: needs.version.outputs.checks == 'true'
-    needs: [version]
-    runs-on: ubuntu-24.04
-    outputs:
-      key: ${{ steps.key.outputs.key }}
-    steps:
-      - uses: actions/checkout@v7
-      # Windows checks files out with other line endings, so it can't work
-      # the key out itself.
-      - name: What it is built from
-        id: key
-        run: echo "key=ffmpeg-windows-${{ hashFiles('tools/build-ffmpeg.sh', 'tools/ffmpeg-vulkan.patch', 'tools/requirements.txt') }}" >> "$GITHUB_OUTPUT"
-      - name: Look for the FFmpeg build
-        id: cached
-        uses: actions/cache/restore@v6
-        with:
-          path: third_party/ffmpeg/x86_64-windows
-          key: ${{ steps.key.outputs.key }}
-          enableCrossOsArchive: true
-          lookup-only: true
-      - name: Install FFmpeg's build tools
-        if: steps.cached.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build nasm pkg-config mingw-w64
-          python3 -m venv "$RUNNER_TEMP/tools"
-          "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
-          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
-      - name: Build FFmpeg for Windows
-        if: steps.cached.outputs.cache-hit != 'true'
-        run: tools/build-ffmpeg.sh x86_64-windows
-      - name: Save the FFmpeg build
-        if: steps.cached.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: third_party/ffmpeg/x86_64-windows
-          key: ${{ steps.key.outputs.key }}
-          enableCrossOsArchive: true
-
-  lint:
-    if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg]
+    needs: [version, libraries]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           cache: lint
-          apt: shellcheck
       - name: Shell scripts
         run: |
           scripts=(packaging/*.sh tools/*.sh tools/frame-desktop-install/*.sh)
@@ -288,9 +233,22 @@ jobs:
         working-directory: tools/frame-desktop-install
         run: python3 -m unittest
 
-  test:
+  # The downloaded crates are all it keeps, as every target folder takes room
+  # from other caches.
+  lint-windows:
     if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg]
+    needs: [version, libraries]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-windows
+      - name: Clippy
+        shell: bash
+        run: cargo clippy --workspace --exclude frame-probe --all-targets -- -D warnings
+
+  test-linux:
+    if: needs.version.outputs.checks == 'true'
+    needs: [version, libraries]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -302,9 +260,32 @@ jobs:
         env:
           LD_LIBRARY_PATH: ${{ github.workspace }}/third_party/ffmpeg/x86_64/lib
           VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
-          # Tests the app as the Frame's; the windows job tests a PC's.
+          # Tests the app as the Frame's; test-windows tests a PC's.
           FRAMEPLAYERX_HEADSET: 1
         run: cargo test --workspace
+      - name: Leave our own crates out of the cache
+        run: tools/clean-own-crates.sh
+
+  # The runners have no GPU, so the drawing tests pass over themselves here.
+  test-windows:
+    if: needs.version.outputs.checks == 'true'
+    needs: [version, libraries]
+    runs-on: windows-latest
+    env:
+      # Enough for a backtrace's files and lines; the tests build faster.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-windows
+        with:
+          libraries: 'true'
+      - name: Tests
+        run: |
+          export PATH="$PWD/third_party/ffmpeg/x86_64-windows/lib:$PATH"
+          cargo test --workspace --exclude frame-probe --exclude frameplayerx-install
       - name: Leave our own crates out of the cache
         run: tools/clean-own-crates.sh
 
@@ -312,7 +293,7 @@ jobs:
   # the whole app run once on the way: a panic or a broken screen fails it.
   preview:
     if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg]
+    needs: [version, libraries]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -333,9 +314,9 @@ jobs:
           name: ui-preview
           path: ui-preview/
 
-  package:
+  package-headset:
     if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg, depth]
+    needs: [version, libraries]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -349,17 +330,15 @@ jobs:
         with:
           cache: package
           tools: 'true'
-      - name: The depth model
-        uses: actions/cache/restore@v6
+      - uses: ./.github/actions/library
         with:
-          path: third_party/depth
-          key: ${{ needs.depth.outputs.key }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
+          name: depth
       - name: Package for the Steam Frame (aarch64, glibc 2.28)
         env:
           FP_OPENSUBTITLES_API_KEY: ${{ secrets.FP_OPENSUBTITLES_API_KEY || vars.FP_OPENSUBTITLES_API_KEY }}
         run: tools/package.sh
+      - name: Leave our own crates out of the cache
+        run: tools/clean-own-crates.sh --release --target aarch64-unknown-linux-gnu
       - uses: actions/upload-artifact@v7
         with:
           name: frameplayerx-aarch64
@@ -367,7 +346,7 @@ jobs:
 
   package-linux:
     if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg, depth]
+    needs: [version, libraries]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -377,104 +356,80 @@ jobs:
       - name: Stamp version
         run: |
           sed -i 's/^version = .*/version = "${{ needs.version.outputs.version }}"/' crates/frameplayerx/Cargo.toml
-      # The Frame's package's downloaded crates, and nothing it built: another
-      # target folder would push the other jobs' caches out.
       - uses: ./.github/actions/setup
         with:
-          cache: package
-          save: 'false'
+          cache: package-linux
           tools: 'true'
-      - name: The depth model
-        uses: actions/cache/restore@v6
+      - uses: ./.github/actions/library
         with:
-          path: third_party/depth
-          key: ${{ needs.depth.outputs.key }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
+          name: depth
       - name: Package for Linux PCs (x86_64, glibc 2.28)
         env:
           FP_OPENSUBTITLES_API_KEY: ${{ secrets.FP_OPENSUBTITLES_API_KEY || vars.FP_OPENSUBTITLES_API_KEY }}
         run: tools/package-linux.sh
+      - name: Leave our own crates out of the cache
+        run: tools/clean-own-crates.sh --release --target x86_64-unknown-linux-gnu
       - uses: actions/upload-artifact@v7
         with:
           name: frameplayerx-linux
           path: dist/
 
-  # The PC version for Windows: its lint, tests and package side by side. The
-  # runners have no GPU, so the drawing tests pass over themselves here. The
-  # package, the slowest, keeps its built libraries; the others only their
-  # downloaded crates, as every target folder would push other caches out.
-  windows:
+  # The PC version for Windows, built on Linux, where the compiler takes half
+  # the time. The cache keeps Microsoft's libraries too (target/xwin).
+  package-windows:
     if: needs.version.outputs.checks == 'true'
-    needs: [version, ffmpeg-windows, depth]
-    strategy:
-      matrix:
-        job: [lint, test, package]
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
+    needs: [version, libraries]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
           # As for the Frame's package.
           fetch-depth: 0
-      - name: Install Rust
-        run: rustup toolchain install
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-          key: cargo-windows-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-windows-
-      - name: Built libraries
-        if: matrix.job == 'package'
-        uses: actions/cache@v6
-        with:
-          path: target/
-          key: windows-libraries-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: windows-libraries-${{ hashFiles('rust-toolchain.toml') }}-
-      - name: FFmpeg build
-        uses: actions/cache/restore@v6
-        with:
-          path: third_party/ffmpeg/x86_64-windows
-          key: ${{ needs.ffmpeg-windows.outputs.key }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
-      - name: The depth model
-        if: matrix.job == 'package'
-        uses: actions/cache/restore@v6
-        with:
-          path: third_party/depth
-          key: ${{ needs.depth.outputs.key }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
-      - name: Clippy
-        if: matrix.job == 'lint'
-        run: cargo clippy --workspace --exclude frame-probe --all-targets -- -D warnings
-      - name: Tests
-        if: matrix.job == 'test'
-        run: |
-          export PATH="$PWD/third_party/ffmpeg/x86_64-windows/lib:$PATH"
-          cargo test --workspace --exclude frame-probe --exclude frameplayerx-install
       - name: Stamp version
-        if: matrix.job == 'package'
         run: |
           sed -i 's/^version = .*/version = "${{ needs.version.outputs.version }}"/' crates/frameplayerx/Cargo.toml
+      - uses: ./.github/actions/setup
+        with:
+          cache: package-windows
+          tools: 'true'
+      - uses: ./.github/actions/library
+        with:
+          name: ffmpeg-windows
+      - uses: ./.github/actions/library
+        with:
+          name: depth
+      - uses: ./.github/actions/library
+        with:
+          name: cargo-xwin
       - name: Package for Windows
-        if: matrix.job == 'package'
         env:
           FP_OPENSUBTITLES_API_KEY: ${{ secrets.FP_OPENSUBTITLES_API_KEY || vars.FP_OPENSUBTITLES_API_KEY }}
         run: tools/package-windows.sh
       - name: Leave our own crates out of the cache
-        if: matrix.job == 'package'
         run: tools/clean-own-crates.sh --release --target x86_64-pc-windows-msvc
       - uses: actions/upload-artifact@v7
-        if: matrix.job == 'package'
         with:
           name: frameplayerx-windows
+          path: dist/
+
+  # Starts what Linux built, and makes its setup program, which only Windows
+  # can.
+  setup-program:
+    if: needs.version.outputs.checks == 'true'
+    needs: [version, package-windows]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: frameplayerx-windows
+          path: package
+      - name: Setup program
+        shell: bash
+        run: tools/windows-setup.sh package/*.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: frameplayerx-windows-setup
           path: dist/
 
   # One result for the checks above, under the name branch protection asks
@@ -482,7 +437,18 @@ jobs:
   # touched nothing to check.
   check:
     if: always()
-    needs: [version, ffmpeg, ffmpeg-windows, depth, lint, test, preview, package, package-linux, windows]
+    needs:
+      - version
+      - libraries
+      - lint-linux
+      - lint-windows
+      - test-linux
+      - test-windows
+      - preview
+      - package-headset
+      - package-linux
+      - package-windows
+      - setup-program
     runs-on: ubuntu-24.04
     steps:
       - name: Every check passed
@@ -490,11 +456,12 @@ jobs:
           VERSION: ${{ needs.version.result }}
           CHECKS: ${{ needs.version.outputs.checks }}
           RESULTS: >-
-            ${{ needs.ffmpeg.result }} ${{ needs.lint.result }}
-            ${{ needs.test.result }} ${{ needs.preview.result }}
-            ${{ needs.package.result }} ${{ needs.ffmpeg-windows.result }}
-            ${{ needs.windows.result }} ${{ needs.package-linux.result }}
-            ${{ needs.depth.result }}
+            ${{ needs.libraries.result }}
+            ${{ needs.lint-linux.result }} ${{ needs.lint-windows.result }}
+            ${{ needs.test-linux.result }} ${{ needs.test-windows.result }}
+            ${{ needs.preview.result }} ${{ needs.package-headset.result }}
+            ${{ needs.package-linux.result }} ${{ needs.package-windows.result }}
+            ${{ needs.setup-program.result }}
         run: |
           if [ "$VERSION" != success ]; then
             echo "::error::the version job ended $VERSION"
@@ -511,40 +478,15 @@ jobs:
             fi
           done
 
-  # The PC-side installers come from the cache, as the FFmpeg builds do,
-  # until something they're built from changes; then the installer job
-  # builds and tests them on each desktop OS. That spares most runs the wait
-  # for one of GitHub's few macOS runners. Of pull requests only beta's into
-  # main builds them, as it stays open a while before a release: a cache
-  # saved by a pull request serves only that pull request, and the workspace
-  # tests cover the installer on Linux. The cache is full, so GitHub
-  # drops whatever was used least recently: restoring them, not only looking,
-  # keeps them in. A run that finds them gone builds them again.
-  installer-cache:
-    if: needs.version.outputs.checks == 'true'
-    needs: [version]
-    runs-on: ubuntu-24.04
-    outputs:
-      key: ${{ steps.key.outputs.key }}
-      hit: ${{ steps.cached.outputs.cache-hit }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: What the installers are built from
-        id: key
-        run: echo "key=installers-${{ hashFiles('crates/frameplayerx-install/**', 'crates/fp-updater/**', 'Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.github/workflows/ci.yml') }}" >> "$GITHUB_OUTPUT"
-      - name: Look for the installers
-        id: cached
-        uses: actions/cache/restore@v6
-        with:
-          path: installers
-          key: ${{ steps.key.outputs.key }}
-
+  # The PC-side installers, built beside the checks, which take longer. Of pull
+  # requests only beta's into main builds them, to show before a release what
+  # would stop them; the workspace tests cover the installer in the others.
   installer:
     if: >-
-      needs.installer-cache.outputs.hit != 'true'
+      needs.version.outputs.checks == 'true'
       && (github.event_name != 'pull_request'
       || (github.head_ref == 'beta' && github.base_ref == 'main'))
-    needs: [installer-cache]
+    needs: [version]
     strategy:
       matrix:
         include:
@@ -554,61 +496,200 @@ jobs:
           - os: windows-latest
             name: frameplayerx-install-windows-x86_64
             exe: frameplayerx-install.exe
-          - os: macos-latest
+          # Not on a Mac: GitHub has few, and a release waited for one.
+          - os: ubuntu-24.04
             name: frameplayerx-install-macos-arm64
             exe: frameplayerx-install
+            target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - name: Stamp version
+        shell: bash
+        run: |
+          sed -i 's/^version = .*/version = "${{ needs.version.outputs.version }}"/' crates/frameplayerx-install/Cargo.toml
       - name: Install Rust
         run: rustup toolchain install
-      - uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: cargo-installer-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-installer-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
-      - run: cargo test -p frameplayerx-install
-      - run: cargo build --release -p frameplayerx-install
+      - name: Test and build
+        if: ${{ !matrix.target }}
+        shell: bash
+        run: |
+          cargo test -p frameplayerx-install
+          cargo build --release -p frameplayerx-install
+      - name: Build for Macs
+        if: matrix.target
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
+          PATH="$RUNNER_TEMP/tools/bin:$PATH" tools/build-mac-installer.sh
       - name: Stage
         shell: bash
         run: |
           mkdir -p out
-          cp "target/release/${{ matrix.exe }}" "out/${{ matrix.name }}${{ endsWith(matrix.exe, '.exe') && '.exe' || '' }}"
+          cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" "out/${{ matrix.name }}${{ endsWith(matrix.exe, '.exe') && '.exe' || '' }}"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
           path: out/
 
-  installer-save:
-    needs: [installer-cache, installer]
+  # Our own library in the Windows package, signed once for each change to it:
+  # the release job keeps the signed one in the `libraries` release. Until it is
+  # there, this builds it, as only what its own run built may be signed.
+  depth-windows:
+    if: needs.version.outputs.signing != ''
+    needs: [version, libraries]
     runs-on: ubuntu-24.04
+    outputs:
+      signed: ${{ steps.find.outputs.signed }}
     steps:
+      - uses: actions/checkout@v7
+      - name: Look for a signed fpdepth.dll
+        id: find
+        env:
+          SIGNED: ${{ github.server_url }}/${{ github.repository }}/releases/download/libraries/fpdepth-signed-${{ needs.libraries.outputs.depth }}.dll
+        run: |
+          if curl -fsSL --retry 3 --create-dirs -o third_party/depth/x86_64-windows/fpdepth.dll "$SIGNED"; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build fpdepth.dll
+        if: steps.find.outputs.signed != 'true'
+        env:
+          FP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
+          PATH="$RUNNER_TEMP/tools/bin:$PATH" tools/build-depth.sh --library x86_64-windows
+      - uses: actions/upload-artifact@v7
+        with:
+          name: depth-windows
+          path: third_party/depth/x86_64-windows/fpdepth.dll
+          if-no-files-found: error
+
+  # Has SignPath sign our programs for Windows, and then the setup program made
+  # from them (docs/DEVELOPMENT.md, Signing for Windows). It comes after the
+  # checks, as each of a stable or beta release's two requests waits to be
+  # approved by hand, for up to 2.5 hours; run this job again after that.
+  sign-windows:
+    if: >-
+      !cancelled()
+      && needs.version.outputs.signing != ''
+      && needs.check.result == 'success'
+      && needs.installer.result == 'success'
+      && needs.depth-windows.result == 'success'
+    needs: [version, check, installer, depth-windows]
+    runs-on: windows-latest
+    # SignPath's action reads this run and takes the files from its artifacts.
+    permissions:
+      actions: read
+      contents: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      POLICY: ${{ needs.version.outputs.signing }}
+      DEPTH_SIGNED: ${{ needs.depth-windows.outputs.signed }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          pattern: frameplayerx-install-*
-          path: installers
-          merge-multiple: true
-      - uses: actions/cache/save@v6
+          name: frameplayerx-windows
+          path: dist
+      - uses: actions/download-artifact@v8
         with:
-          path: installers
-          key: ${{ needs.installer-cache.outputs.key }}
+          name: frameplayerx-install-windows-x86_64
+          path: programs
+      - uses: actions/download-artifact@v8
+        with:
+          name: depth-windows
+          path: depth
+      - name: Gather the programs to sign
+        run: |
+          python tools/windows-programs.py take "dist/frameplayerx-pc-$VERSION-windows.zip" programs
+          if [ "$DEPTH_SIGNED" != true ]; then
+            cp depth/fpdepth.dll programs/
+          fi
+      - uses: actions/upload-artifact@v7
+        id: programs
+        with:
+          name: unsigned-programs
+          path: programs/
+          overwrite: true
+      - name: Sign the programs
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: frameplayerx
+          signing-policy-slug: ${{ needs.version.outputs.signing }}
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.programs.outputs.artifact-id }}
+          parameters: |
+            version: "${{ needs.version.outputs.version }}"
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: signed
+      - name: Setup program with the signed programs
+        run: |
+          if [ "$DEPTH_SIGNED" = true ]; then
+            cp depth/fpdepth.dll signed/
+          fi
+          zip="dist/frameplayerx-pc-$VERSION-windows.zip"
+          python tools/windows-programs.py put "$zip" signed
+          tools/windows-setup.sh "$zip"
+      - uses: actions/upload-artifact@v7
+        id: setup
+        with:
+          name: unsigned-setup
+          path: dist/FramePlayerX-PC-Setup-*.exe
+          overwrite: true
+      - name: Sign the setup program
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: frameplayerx
+          signing-policy-slug: ${{ needs.version.outputs.signing }}
+          artifact-configuration-slug: setup
+          github-artifact-id: ${{ steps.setup.outputs.artifact-id }}
+          parameters: |
+            version: "${{ needs.version.outputs.version }}"
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: signed
+      - name: Check the signatures
+        shell: pwsh
+        run: |
+          $files = 'frameplayerx.exe', 'fpdepth.dll', 'frameplayerx-install-windows-x86_64.exe', "FramePlayerX-PC-Setup-$env:VERSION.exe"
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature "signed/$file"
+            "${file}: $($signature.Status), $($signature.SignerCertificate.Subject)"
+            # An unsigned file has no certificate. Windows calls only the real
+            # one's signature valid, not the test one's, and only a timestamp
+            # keeps it valid once the certificate has expired.
+            if (-not $signature.SignerCertificate -or $signature.Status -eq 'HashMismatch' -or
+                ($env:POLICY -eq 'release-signing' -and
+                ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate))) {
+              throw "$file isn't signed as it should be"
+            }
+          }
+      - name: Stage
+        run: |
+          mkdir release
+          mv "dist/frameplayerx-pc-$VERSION-windows.zip" "signed/FramePlayerX-PC-Setup-$VERSION.exe" \
+            signed/frameplayerx-install-windows-x86_64.exe signed/fpdepth.dll release/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-windows
+          path: release/
+          overwrite: true
 
-  # The installers come from the cache whether or not this run built them.
-  # Without all of them there, as when GitHub has no Mac free, it is skipped:
-  # re-running the job that didn't finish runs it too.
   release:
     if: >-
       !cancelled()
       && needs.version.outputs.is_release == 'true'
       && needs.check.result == 'success'
-      && needs.installer-cache.result == 'success'
-      && (needs.installer-cache.outputs.hit == 'true'
-      || needs.installer-save.result == 'success')
-    needs: [version, check, installer-cache, installer, installer-save]
+      && needs.installer.result == 'success'
+      && (needs.version.outputs.signing == '' || needs.sign-windows.result == 'success')
+    needs: [version, libraries, check, installer, depth-windows, sign-windows]
     runs-on: ubuntu-24.04
     # One at a time, so two runs can't publish the same version.
     concurrency: release
@@ -633,13 +714,27 @@ jobs:
           path: dist
       - uses: actions/download-artifact@v8
         with:
+          name: frameplayerx-windows-setup
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
           name: frameplayerx-linux
           path: dist
-      - uses: actions/cache/restore@v6
+      - uses: actions/download-artifact@v8
         with:
+          pattern: frameplayerx-install-*
           path: installers
-          key: ${{ needs.installer-cache.outputs.key }}
-          fail-on-cache-miss: true
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        if: needs.version.outputs.signing != ''
+        with:
+          name: signed-windows
+          path: signed
+      - name: Put the signed files in the unsigned ones' place
+        if: needs.version.outputs.signing != ''
+        run: |
+          mv "signed/frameplayerx-pc-${TAG#v}-windows.zip" "signed/FramePlayerX-PC-Setup-${TAG#v}.exe" dist/
+          mv signed/frameplayerx-install-windows-x86_64.exe installers/
       - uses: actions/checkout@v7
         with:
           path: src
@@ -762,6 +857,15 @@ jobs:
           fi
           gh release edit "$TAG" --draft=false --latest="$latest"
           echo "published=true" >> "$GITHUB_OUTPUT"
+      # The next release builds and signs it again if this fails.
+      - name: Keep the signed fpdepth.dll for later releases
+        if: needs.version.outputs.signing == 'release-signing' && needs.depth-windows.outputs.signed != 'true'
+        continue-on-error: true
+        env:
+          FILE: fpdepth-signed-${{ needs.libraries.outputs.depth }}.dll
+        run: |
+          mv signed/fpdepth.dll "$FILE"
+          gh release upload libraries "$FILE" --clobber
       # Only when this run published it: an alpha stays a draft, and a re-run
       # finds the release already out.
       - name: Announce on Discord

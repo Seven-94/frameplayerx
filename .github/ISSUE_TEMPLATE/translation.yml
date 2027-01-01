@@ -1,5 +1,5 @@
 name: Translation problem
-description: A wrong, awkward or missing translation in the app or the phone remote
+description: A wrong, awkward or missing translation in the app, the phone remote or the website
 title: "[Translation] "
 labels: ["translation"]
 body:
@@ -27,14 +27,14 @@ body:
     id: where
     attributes:
       label: Where it shows
-      description: The screen and what you were doing, e.g. "Settings › Playback" or "the message after saving a playlist".
+      description: The screen and what you were doing, e.g. "Settings › Playback" or "the message after saving a playlist". For the website, the page's address.
     validations:
       required: true
   - type: textarea
     id: shown
     attributes:
       label: What it says
-      description: The text as the app shows it. A screenshot helps too.
+      description: The text as it shows now. A screenshot helps too.
     validations:
       required: true
   - type: textarea

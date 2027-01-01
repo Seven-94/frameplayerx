@@ -376,6 +376,143 @@ mod tests {
         assert_eq!(app.ui.screen, Screen::Settings);
     }
 
+    /// The left and right controllers for a frame of `app`, and what is
+    /// left of them for everything but typing.
+    fn hold(app: &mut App, hands: [Hand; 2]) -> [Hand; 2] {
+        let mut input = FrameInput {
+            hands,
+            dt: 0.011,
+            ..Default::default()
+        };
+        app.steady_hands(&mut input);
+        input.hands
+    }
+
+    fn deleted(app: &mut App) -> bool {
+        let events = app.panels[MAIN].input(0.0).events;
+        let backspace = |e: &egui::Event| {
+            matches!(
+                e,
+                egui::Event::Key {
+                    key: egui::Key::Backspace,
+                    ..
+                }
+            )
+        };
+        events.iter().any(backspace)
+    }
+
+    #[test]
+    fn x_deletes_while_the_floating_keyboard_shows_whatever_it_is_set_to_but_click() {
+        use crate::input::bindings::{ButtonAction, LEFT, RIGHT};
+        let mut app = test_app();
+        let mut x = [Hand::default(); 2];
+        x[RIGHT].west = true;
+        assert!(hold(&mut app, x)[RIGHT].west, "nothing is typed in");
+        assert!(!deleted(&mut app));
+        hold(&mut app, Default::default());
+
+        focus_field(&mut app, false);
+        assert!(!hold(&mut app, x)[RIGHT].west);
+        assert!(deleted(&mut app));
+        hold(&mut app, Default::default());
+        // Behind Show keyboard, it is what it always is.
+        app.ui.km.status.keyboard = true;
+        assert!(hold(&mut app, x)[RIGHT].west);
+        assert!(!deleted(&mut app));
+        app.ui.km.status.keyboard = false;
+        hold(&mut app, Default::default());
+
+        app.settings.controls.right.west = ButtonAction::Click;
+        let clicking = hold(&mut app, x)[RIGHT];
+        assert_eq!(clicking.trigger, 1.0);
+        assert!(!deleted(&mut app));
+
+        // Touch has its X on the left, and lists it elsewhere.
+        app.ui.controllers = Controllers::Touch;
+        hold(&mut app, Default::default());
+        let mut x = [Hand::default(); 2];
+        x[LEFT].south = true;
+        assert!(!hold(&mut app, x)[LEFT].south);
+        assert!(deleted(&mut app));
+        assert!(app.gestures.changes().is_empty(), "it does nothing else");
+    }
+
+    #[test]
+    fn the_left_trigger_is_the_keyboards_shift_while_it_points_at_no_panel() {
+        use crate::app::KEYBOARD;
+        use crate::input::bindings::LEFT;
+        use crate::world::Aim;
+        let mut app = test_app();
+        focus_field(&mut app, false);
+        let mut pulled = [Hand::default(); 2];
+        pulled[LEFT].trigger = 1.0;
+        app.pointer.aims[LEFT] = Some(Aim::default());
+        assert_eq!(hold(&mut app, pulled)[LEFT].trigger, 0.0);
+        assert!(app.ui.keyboard.shift_held);
+        assert_eq!(hold(&mut app, Default::default())[LEFT].trigger, 0.0);
+        assert!(!app.ui.keyboard.shift_held);
+
+        // On a key it types, and where there is no Shift it clicks.
+        if let Some(aim) = &mut app.pointer.aims[LEFT] {
+            aim.hit = Some((KEYBOARD, 1.0, egui::Pos2::ZERO));
+        }
+        assert_eq!(hold(&mut app, pulled)[LEFT].trigger, 1.0);
+        hold(&mut app, Default::default());
+        app.pointer.aims[LEFT] = Some(Aim::default());
+        app.settings.keyboard = Some("ja".into());
+        app.ui.keyboard.preview = true;
+        assert_eq!(hold(&mut app, pulled)[LEFT].trigger, 1.0);
+        assert!(!app.ui.keyboard.shift_held);
+    }
+
+    #[test]
+    fn the_copy_key_copies_the_selection_or_the_whole_field() {
+        use crate::ui::keyboard::Press;
+        use egui::text::{CCursor, CCursorRange};
+        let mut app = test_app();
+        app.panels[MAIN].visible = true;
+        let mut typed = String::from("https://nas:8096");
+        // Presses Copy with this selected: what is copied, and what is
+        // selected after.
+        let mut copy = |app: &mut App, from: usize, to: usize, hidden: bool| {
+            let range = CCursorRange::two(CCursor::new(from), CCursor::new(to));
+            let mut copied = None;
+            let mut after = None;
+            for pass in 0..2 {
+                if pass == 1 {
+                    app.type_press(Press::Copy, MAIN, None);
+                    assert!(app.typing.take_copying());
+                }
+                let raw = app.panels[MAIN].input(0.0);
+                let out = app.panels[MAIN].ctx.run(raw, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let field = egui::TextEdit::singleline(&mut typed).password(hidden);
+                        let mut out = field.show(ui);
+                        out.response.request_focus();
+                        after = out.cursor_range;
+                        if pass == 0 {
+                            out.state.cursor.set_char_range(Some(range));
+                            out.state.store(ctx, out.response.id);
+                        }
+                    });
+                });
+                for command in out.platform_output.commands {
+                    if let egui::OutputCommand::CopyText(text) = command {
+                        copied = Some(text);
+                    }
+                }
+            }
+            (copied, after.map(|r| r.as_sorted_char_range()))
+        };
+        copy(&mut app, 0, 0, false);
+        let part = copy(&mut app, 8, 11, false);
+        assert_eq!(part, (Some("nas".into()), Some(8..11)));
+        let all = copy(&mut app, 3, 3, false);
+        assert_eq!(all, (Some("https://nas:8096".into()), Some(16..16)));
+        assert_eq!(copy(&mut app, 3, 3, true).0, None, "a hidden password");
+    }
+
     #[test]
     fn ctrl_c_and_v_copy_and_paste_text() {
         let mut app = test_app();

@@ -10,7 +10,8 @@ the PC: a Steam Frame through Steam Link, or another that works with SteamVR.
 2. Run ./frameplayerx.sh. It starts SteamVR if it isn't running. To open a
    video straight away, run: ./frameplayerx.sh VIDEO
    On a PC with two graphics chips it first asks which one to use.
-3. Connect the headset, a Steam Frame with Steam Link, if it isn't yet.
+3. Connect your headset to the PC if it isn't yet (for a Steam Frame, use
+   Steam Link).
 
 Or let the installer do it, which also adds the player to your app menu:
   curl -fsSL https://frameplayerx.org.uk/install.sh | bash

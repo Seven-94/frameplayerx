@@ -25,6 +25,7 @@ impl App {
                 self.ui.toast(tr!("toast-retrying", count = n));
             }
             SourceAction::DiscoverDlna => self.discover_dlna(),
+            SourceAction::CheckAddOn(cfg) => self.check_add_on(cfg),
             SourceAction::QuickConnectInitiate {
                 address,
                 insecure_tls,
@@ -128,6 +129,13 @@ impl App {
             return;
         };
         let name = self.source_name(&source);
+        // An add-on's own word.
+        let as_catalog = kind == fp_sources::SourceKind::AddOn
+            && (self.services.opener.source(&source)).is_some_and(|s| s.as_catalog().is_some());
+        let browsing = match as_catalog {
+            true => Browsing::Catalog,
+            false => kind.browsing(),
+        };
         self.feeds.forget_waiting();
         let left = self.ui.sources.take_left(&source).map(|sv| sv.page);
         let view = |page| SourceView {
@@ -135,7 +143,7 @@ impl App {
             name: name.clone(),
             page,
         };
-        match kind.browsing() {
+        match browsing {
             _ if library => {
                 let mut l = match left {
                     Some(SourcePage::Library(l)) => l,
@@ -197,6 +205,7 @@ impl App {
         play_all_limit: Option<usize>,
     ) {
         self.settings.set_play_all_limit(cfg.id(), play_all_limit);
+        self.settings.new_source(&cfg);
         if !self.check_nfs_root(&cfg, false) {
             self.insert_source(cfg);
         }
@@ -257,6 +266,51 @@ impl App {
                 name = cfg.name(),
                 address = cfg.address()
             ));
+        }
+    }
+
+    fn check_add_on(&mut self, cfg: fp_sources::SourceConfig) {
+        let seq = self.ui.sources.next_seq();
+        let (Some(f), fp_sources::SourceConfig::AddOn(c)) =
+            (self.ui.sources.form.as_mut(), cfg.clone())
+        else {
+            return;
+        };
+        f.add_on.check = ui::AddOnCheck::Asking(seq);
+        self.jobs.spawn("add-on-check", move || {
+            let r = fp_sources::addon::AddOnSource::new(&c).check();
+            Job::AddOnChecked(seq, cfg, r.map_err(|e| crate::errors::source(&e)))
+        });
+    }
+
+    /// Saves the add-on's source if it can work; else its form says why not.
+    pub(super) fn add_on_checked(
+        &mut self,
+        seq: u64,
+        cfg: fp_sources::SourceConfig,
+        r: Result<(), String>,
+    ) {
+        let Some(f) = self
+            .ui
+            .sources
+            .form
+            .as_mut()
+            .filter(|f| f.add_on.check == ui::AddOnCheck::Asking(seq))
+        else {
+            return;
+        };
+        self.panels[MAIN].request_repaint();
+        if let Err(e) = r {
+            f.add_on.check = ui::AddOnCheck::Failed(e);
+            return;
+        }
+        let editing = f.editing.is_some();
+        self.ui.sources.form = None;
+        let limit = Some(crate::settings::DEFAULT_PLAY_ALL_LIMIT);
+        if editing {
+            self.update_source(cfg, limit);
+        } else {
+            self.add_source(cfg, limit);
         }
     }
 
@@ -392,6 +446,7 @@ impl App {
         }
         self.settings.source_pins.remove(id);
         self.settings.clear_play_all_limit(id);
+        self.settings.clear_server_sorts(id);
         self.settings.set_queue_all(id, true);
         if self.settings.home_server.as_deref() == Some(id) {
             self.settings.home_server = None;

@@ -24,6 +24,10 @@ pub enum QueueAction {
     },
     /// Plays the one at this place in Up next.
     Jump(usize),
+    /// The same from its details: from `.1`, or where it was left.
+    JumpFrom(usize, Option<f64>),
+    /// Opens the details of the one at this place in Up next.
+    Details(usize),
     /// Plays the previous (-1) or next (1) video in Up next.
     Step(i32),
     Remove(usize),
@@ -106,7 +110,7 @@ pub fn row(library: &Library, default_format: VideoFormat, req: &OpenRequest) ->
     let e = req.entry.as_ref();
     let listed = e.and_then(|e| e.thumbnail_url.clone());
     let location = fp_core::volume::stable(&req.location);
-    if let Ok(Some(r)) = library.get_by_location(&location) {
+    if let Ok(Some(r)) = library.get_by_location(&req.library_location(&location)) {
         return Row {
             title: display_title(&r.title),
             facts: super::library::facts(&r, default_format),
@@ -248,17 +252,24 @@ pub fn page(ui: &mut egui::Ui, v: &mut View) {
             let resp = page::list_row(
                 ui,
                 v.thumbs,
-                r.thumb.as_deref(),
-                &r.title,
-                &facts,
-                i == q.pos,
-                (i == 0, i + 1 == n),
+                &page::ListRow {
+                    thumb: r.thumb.as_deref(),
+                    title: &r.title,
+                    facts: &facts,
+                    current: i == q.pos,
+                    first: i == 0,
+                    last: i + 1 == n,
+                    // Nothing is kept of a cast video.
+                    more: !q.items[i].cast,
+                },
             );
             if resp.on_screen {
                 ask.extend(r.ask.take());
             }
             if resp.open {
                 v.actions.push(QueueAction::Jump(i));
+            } else if resp.more {
+                v.actions.push(QueueAction::Details(i));
             } else if resp.up {
                 v.actions.push(QueueAction::Move(i, i - 1));
             } else if resp.down {

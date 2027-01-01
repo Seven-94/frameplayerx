@@ -2,7 +2,8 @@
 
 use super::folders::Browse;
 use super::page::{self, Card, Go};
-use super::source_form::{SourceForm, add_form, edit};
+use super::path_picker::{self, PathPicker};
+use super::source_form::{SourceForm, add_form, edit, types_page};
 use super::source_pin::{Lock, PinForm, lock_of, lock_source, pin_form};
 use super::theme::{self, Weight};
 use super::widgets::{self, Kind, ListArea, Tip};
@@ -40,6 +41,8 @@ pub enum SourceAction {
     /// Tries a library's videos that couldn't be read again.
     RetryFailed(String),
     DiscoverDlna,
+    /// Saves an add-on's source once it says it can work so.
+    CheckAddOn(SourceConfig),
     /// Request a Quick Connect code from a Jellyfin/Emby server.
     QuickConnectInitiate {
         address: String,
@@ -110,8 +113,34 @@ impl State {
         self.left.remove(id)
     }
 
+    /// What is being chosen for the form with its folder browser, if it is
+    /// open.
+    pub fn picker(&mut self) -> Option<&mut PathPicker> {
+        self.form.as_mut()?.picker.as_mut()
+    }
+
+    /// One step back in the form: in its folder browser, else to choosing
+    /// another type or out of the form. Returns what must list again.
+    pub fn back_in_form(&mut self) -> Option<FolderAction> {
+        let Some(picker) = self.picker() else {
+            self.form = self.form.take().and_then(SourceForm::back);
+            return None;
+        };
+        match picker.back() {
+            Back::Done => None,
+            Back::Parent(a) => Some(*a),
+            Back::Leave => {
+                self.form.as_mut()?.picker = None;
+                None
+            }
+        }
+    }
+
     /// The folder listing on screen, if any.
     pub fn folder_mut(&mut self) -> Option<&mut Browse> {
+        if self.picker().is_some() {
+            return self.picker()?.folder.as_mut();
+        }
         self.open.as_mut().and_then(SourceView::folder_mut)
     }
 
@@ -162,7 +191,8 @@ pub struct SourceView {
 }
 
 pub enum SourcePage {
-    /// Files and folders (SMB, NFS, WebDAV, HTTP, DLNA, local folders).
+    /// Files and folders (SMB, NFS, WebDAV, HTTP, DLNA, local folders), and
+    /// what an add-on lists.
     Folders(Browse),
     /// The headset's folders and drives.
     Local(local::LocalView),
@@ -271,14 +301,10 @@ impl SourceView {
 
     /// One step back: the parent folder, the previous page, or out.
     pub fn back(&mut self) -> Back {
-        let parent = |b: &mut Browse| {
-            let depth = b.stack.len().checked_sub(1)?;
-            Some(b.up_to(depth))
-        };
         match &mut self.page {
-            SourcePage::Folders(b) => parent(b).unwrap_or(Back::Leave),
+            SourcePage::Folders(b) => b.up().unwrap_or(Back::Leave),
             SourcePage::Local(l) => match l.folder.as_mut() {
-                Some(b) => parent(b).unwrap_or_else(|| {
+                Some(b) => b.up().unwrap_or_else(|| {
                     l.folder = None;
                     Back::Done
                 }),
@@ -286,7 +312,7 @@ impl SourceView {
             },
             // Up the folders, then to the videos, then out.
             SourcePage::Library(l) if l.folders => match l.folder.as_mut() {
-                Some(b) => parent(b).unwrap_or_else(|| {
+                Some(b) => b.up().unwrap_or_else(|| {
                     l.folders = false;
                     Back::Done
                 }),
@@ -301,7 +327,7 @@ impl SourceView {
             }
             // Up a folder page's folders, then off it.
             SourcePage::Catalog(j) if j.folder().is_some_and(|b| !b.stack.is_empty()) => {
-                j.folder_mut().and_then(parent).unwrap_or(Back::Done)
+                j.folder_mut().and_then(Browse::up).unwrap_or(Back::Done)
             }
             SourcePage::Catalog(j) if j.pages.len() > 1 => {
                 j.close_to(j.pages.len() - 1);
@@ -335,6 +361,7 @@ pub(super) fn kind_icon(kind: SourceKind) -> &'static str {
         SourceKind::MediaBrowser | SourceKind::Plex => icons::MONITOR_PLAY,
         SourceKind::Smb | SourceKind::Nfs => icons::SHARE_NETWORK,
         SourceKind::Sftp => icons::TERMINAL_WINDOW,
+        SourceKind::AddOn => icons::PUZZLE_PIECE,
     }
 }
 
@@ -358,6 +385,7 @@ pub(super) fn kind_label(kind: SourceKind) -> &'static str {
         SourceKind::Nfs => tr!("source-kind-nfs"),
         SourceKind::MediaBrowser => "Jellyfin/Emby",
         SourceKind::Plex => "Plex",
+        SourceKind::AddOn => tr!("source-kind-add-on"),
     }
 }
 
@@ -485,12 +513,18 @@ pub fn sources(ui: &mut egui::Ui, v: &mut View) {
         pin_form(ui, v);
         return;
     }
-    if v.state.sources.form.is_some() {
-        // Editing adds the PIN rows: taller than the panel.
+    if v.state.sources.picker().is_some() {
+        path_picker::page(ui, v);
+        return;
+    }
+    if let Some(f) = &v.state.sources.form {
+        let page = if f.choosing { types_page } else { add_form };
+        // Editing adds the PIN rows: taller than the panel. Each form
+        // scrolls on its own, so none opens where another was left.
         egui::ScrollArea::vertical()
-            .id_salt("source-form")
+            .id_salt(("source-form", f.title()))
             .auto_shrink(false)
-            .show_list(ui, |ui| add_form(ui, v));
+            .show_list(ui, |ui| page(ui, v));
         return;
     }
     if v.state.sources.open.is_some() {
@@ -504,7 +538,7 @@ pub fn sources(ui: &mut egui::Ui, v: &mut View) {
     };
     page_header(ui, tr!("nav-sources"), Some(desc), |ui| {
         if widgets::button(ui, Some(icons::PLUS), tr!("sources-add"), Kind::Primary).clicked() {
-            v.state.sources.form = Some(SourceForm::default());
+            v.state.sources.form = Some(SourceForm::adding());
         }
     });
     egui::ScrollArea::vertical()
@@ -671,7 +705,7 @@ pub fn source_row(ui: &mut egui::Ui, v: &mut View, grid: bool) {
             if c.open {
                 v.state.screen = Screen::Sources;
                 v.state.sources.open = None;
-                v.state.sources.form = Some(SourceForm::default());
+                v.state.sources.form = Some(SourceForm::adding());
             }
             return;
         };
@@ -805,6 +839,7 @@ mod tests {
             body: catalog::Body::Item {
                 item: Box::default(),
                 extras: Vec::new(),
+                streams: catalog::Asked::Never,
             },
         });
         s.open = Some(SourceView {
@@ -853,6 +888,7 @@ mod tests {
                 body: catalog::Body::Item {
                     item: Box::default(),
                     extras: Vec::new(),
+                    streams: catalog::Asked::Never,
                 },
             });
         }

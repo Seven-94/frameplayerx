@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "id": "nasa",
+  "name": "NASA videos",
+  "version": "1.0.0",
+  "sites": ["images-api.nasa.gov"],
+  "search": true
+}

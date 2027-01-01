@@ -1788,8 +1788,21 @@ def check(out, check_dir, shell, props, sofa):
         bpy.ops.render.render(write_still=True)
 
 
-def main():
+def build(models):
+    """The den, lit, from the parts in the folder `models`."""
     global MODELS
+    MODELS = models
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    mats = build_materials()
+    room = bpy.data.collections.new("Room")
+    furniture = bpy.data.collections.new("Furniture")
+    for col in (room, furniture):
+        bpy.context.scene.collection.children.link(col)
+    build_shell(mats, room)
+    build_furniture(mats, furniture)
+
+
+def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--models", type=Path, required=True)
@@ -1803,17 +1816,9 @@ def main():
     parser.add_argument("--samples", type=int, default=None,
                         help="path tracing samples: 128 for previews, 512 for baking")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
-    MODELS = args.models.resolve()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    mats = build_materials()
-    room = bpy.data.collections.new("Room")
-    furniture = bpy.data.collections.new("Furniture")
-    for col in (room, furniture):
-        bpy.context.scene.collection.children.link(col)
-    build_shell(mats, room)
-    build_furniture(mats, furniture)
+    build(args.models.resolve())
     if args.preview:
         preview(out, args.frame, [s for s in args.shots.split(",") if s],
                 args.samples or 128)

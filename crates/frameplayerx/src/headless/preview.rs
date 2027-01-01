@@ -26,8 +26,9 @@
 //! | `look-at PANEL X Y` | turn the head to a panel's fractional X, Y: when the head points, its dot goes there |
 //! | `foveation off/low/high` | set Settings › General › Display › Foveated rendering |
 //! | `anti-shimmer on/off` | set Settings › General › Display › Anti-shimmer |
-//! | `environment classic/luxe/den/park/dark` | set the global flat-video background |
-//! | `video-environment classic/luxe/den/park/dark/global` | set the open video's background |
+//! | `film-light on/off/PERCENT` | set Settings › Environment › Dimming › Film light, and how strong it is |
+//! | `environment classic/luxe/grand/den/park/dark` | set the global flat-video background |
+//! | `video-environment classic/luxe/grand/den/park/dark/global` | set the open video's background |
 //! | `format-flat` | play the open video on a flat screen, keeping its stereo layout |
 //! | `hide-controls` | hide floating panels and controller rays while a video plays |
 //! | `aim YAW PITCH` | controller ray direction in degrees |
@@ -459,6 +460,7 @@ impl Sim {
                         "profiles" => SettingsTab::Profiles,
                         "playback" => SettingsTab::Playback,
                         "position" => SettingsTab::VideoPosition,
+                        "environment" => SettingsTab::Environment,
                         "picture" => SettingsTab::Picture,
                         "sound" => SettingsTab::Sound,
                         "passthrough" => SettingsTab::Passthrough,
@@ -650,6 +652,7 @@ impl Sim {
                 let choice = match parts.get(1).copied() {
                     Some("classic") => Classic,
                     Some("luxe") => Luxe,
+                    Some("grand") => Grand,
                     Some("den") => Den,
                     Some("park") => Park,
                     Some("dark") => Colour,
@@ -657,7 +660,7 @@ impl Sim {
                     Some("global") if local => UseGlobal,
                     _ => {
                         return Err(
-                            "expected classic, luxe, den, park, dark, aurora, or global for a video"
+                            "expected classic, luxe, grand, den, park, dark, aurora, or global for a video"
                                 .into(),
                         );
                     }
@@ -792,6 +795,16 @@ impl Sim {
                     _ => return Err("foveation needs off, low or high".into()),
                 };
             }
+            Some("film-light") => {
+                let lights = &mut self.app.settings.house_lights;
+                lights.film = parts.get(1) != Some(&"off");
+                match parts.get(1).map(|p| p.parse::<f32>()) {
+                    Some(Ok(percent)) => lights.film_strength = percent / 100.0,
+                    _ if matches!(parts.get(1), Some(&"on" | &"off")) => {}
+                    _ => return Err("film-light needs on, off or a percentage".into()),
+                }
+                self.run_frames(3)?;
+            }
             Some("anti-shimmer") => {
                 self.app.settings.display.anti_shimmer = parts.get(1) != Some(&"off");
             }
@@ -816,6 +829,7 @@ impl Sim {
                 use crate::settings::SubtitleMode;
                 self.app.settings.subtitles = match parts.get(1).copied() {
                     Some("off") => SubtitleMode::Off,
+                    Some("foreign-parts") => SubtitleMode::ForeignParts,
                     Some("always") => SubtitleMode::Always,
                     _ => SubtitleMode::Automatic,
                 };
@@ -1241,7 +1255,7 @@ impl Sim {
                 let location = parts.get(2).ok_or("download needs a location")?.to_string();
                 let name = fp_sources::urlutil::last_segment(&location);
                 self.app.apply(crate::ui::DownloadAction::Start {
-                    req: Box::new(crate::playback::OpenRequest {
+                    reqs: vec![crate::playback::OpenRequest {
                         entry: Some(fp_core::source::Entry::new(
                             name.clone(),
                             location.clone(),
@@ -1250,7 +1264,7 @@ impl Sim {
                         location,
                         source_id: Some(source),
                         ..Default::default()
-                    }),
+                    }],
                     title: name,
                 });
                 self.run_frames(3)?;
@@ -1286,13 +1300,13 @@ impl Sim {
                 let video = found.ok_or("no video found")?;
                 println!("downloading {} ({:?} bytes)", video.name, video.size);
                 self.app.apply(crate::ui::DownloadAction::Start {
-                    req: Box::new(crate::playback::OpenRequest {
+                    reqs: vec![crate::playback::OpenRequest {
                         location: video.location.clone(),
                         source_id: Some(source),
                         title: Some(video.name.clone()),
                         entry: Some(video.clone()),
                         ..Default::default()
-                    }),
+                    }],
                     title: video.name,
                 });
                 self.run_frames(3)?;
@@ -1426,18 +1440,18 @@ impl Sim {
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }
-            // The form adding a source of a kind: `add-source library`.
+            // The types of source to add, or the form adding one:
+            // `add-source`, `add-source library`.
             Some("add-source") => {
-                let kind = parts.get(1).ok_or("add-source needs a kind")?;
-                let kind: fp_sources::SourceKind =
-                    serde_json::from_value(serde_json::Value::String(kind.to_string()))
+                let mut form = crate::ui::SourceForm::adding();
+                if let Some(kind) = parts.get(1) {
+                    form.choosing = false;
+                    form.kind = serde_json::from_value(serde_json::Value::String(kind.to_string()))
                         .map_err(|e| format!("no source kind {kind:?}: {e}"))?;
+                }
                 self.app.ui.screen = crate::ui::Screen::Sources;
                 self.app.ui.sources.open = None;
-                self.app.ui.sources.form = Some(crate::ui::SourceForm {
-                    kind,
-                    ..Default::default()
-                });
+                self.app.ui.sources.form = Some(form);
                 self.app.repaint_all();
                 self.run_frames(3)?;
             }

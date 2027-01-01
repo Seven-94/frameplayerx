@@ -9,11 +9,11 @@ for (const button of document.querySelectorAll("button[data-copy]")) {
   button.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(command.textContent);
-      said.textContent = "Copied";
+      said.textContent = button.dataset.sayCopied;
     } catch {
       // Refused by the browser: select it, ready to copy by hand.
       getSelection().selectAllChildren(command);
-      said.textContent = "Selected";
+      said.textContent = button.dataset.saySelected;
     }
     clearTimeout(reset);
     reset = setTimeout(() => { said.textContent = label; }, 2000);

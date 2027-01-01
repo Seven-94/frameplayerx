@@ -53,7 +53,7 @@
             </ol>
             <div class="or-command">
               <p>Or paste this into Konsole:</p>
-              <button class="btn btn-secondary btn-small" type="button" data-copy="install-command-headset" aria-live="polite" hidden><span>Copy</span></button>
+              <button class="btn btn-secondary btn-small" type="button" data-copy="install-command-headset" data-say-copied="Copied" data-say-selected="Selected" aria-live="polite" hidden><span>Copy</span></button>
               <pre><code id="install-command-headset">curl -fsSL https://frameplayerx.org.uk/<wbr>install.sh | bash</code></pre>
             </div>
           </article>
@@ -69,7 +69,7 @@
             <ol class="steps">
               <li><span>Run the setup program. If Windows says that it protected your PC, press <strong>More info</strong>, then <strong>Run anyway</strong>.</span></li>
               <li><span>Start FramePlayerX from the Start menu.</span></li>
-              <li><span>Connect the headset to the PC, a Steam Frame with Steam Link.</span></li>
+              <li><span>Connect your headset to the PC (for a Steam Frame, use Steam Link).</span></li>
             </ol>
             <p class="note">Needs SteamVR, and Windows 10 or 11.</p>
           </article>
@@ -78,7 +78,7 @@
               <h2 class="card-title">Linux PC</h2>
               <span class="tag">Through SteamVR</span>
             </div>
-            <button class="btn btn-primary" type="button" data-copy="install-command" aria-live="polite" hidden>
+            <button class="btn btn-primary" type="button" data-copy="install-command" data-say-copied="Copied" data-say-selected="Selected" aria-live="polite" hidden>
               <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M13 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/></svg>
               <span>Copy command</span>
             </button>
@@ -86,7 +86,7 @@
             <ol class="steps">
               <li><span>Paste the command into a terminal and press Enter.</span></li>
               <li><span>Start FramePlayerX from the app menu.</span></li>
-              <li><span>Connect the headset to the PC, a Steam Frame with Steam Link.</span></li>
+              <li><span>Connect your headset to the PC (for a Steam Frame, use Steam Link).</span></li>
             </ol>
             <p class="note">Needs SteamVR, and a <a href="/guide/on-a-pc#graphics-drivers-on-linux">graphics driver</a> that decodes video.</p>
           </article>
@@ -104,7 +104,7 @@
             <article class="install-card">
               <h3 class="card-title">From a terminal</h3>
               <p>Get <code>frameplayerx-install</code> from the <a href="https://github.com/remotesojourner/frameplayerx/releases/latest">latest release</a>. Pair once with the headset's IP address, while it shows Steam Settings › Developer › Pair new host. Then install.</p>
-              <pre><code>frameplayerx-install pair 192.168.0.68
+              <pre><code>frameplayerx-install pair 192.168.x.x
 frameplayerx-install</code></pre>
             </article>
           </div>

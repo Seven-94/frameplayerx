@@ -44,8 +44,21 @@ fn exit_watchdog(limit: Duration) {
         .spawn(move || {
             std::thread::sleep(limit);
             log::warn!("shutdown took over {} s; exiting", limit.as_secs());
-            std::process::exit(0);
+            exit_now();
         });
+}
+
+/// Ends the process at once. `exit` would first run the libraries' exit
+/// handlers, which can tear down what threads still at work are using.
+fn exit_now() -> ! {
+    #[cfg(unix)]
+    // SAFETY: _exit only ends the process.
+    unsafe {
+        libc::_exit(0);
+    }
+    // Windows ends the other threads before it runs those.
+    #[cfg(not(unix))]
+    std::process::exit(0);
 }
 
 /// Goes on as the same process, so Steam keeps it as the running game.

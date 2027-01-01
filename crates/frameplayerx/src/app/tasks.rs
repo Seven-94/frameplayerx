@@ -27,6 +27,7 @@ pub(super) enum Job {
         location: Option<String>,
         result: Result<Vec<fp_core::source::Entry>, String>,
         new_key: Option<ui::ServerKey>,
+        notice: Option<String>,
     },
     /// How far scanning library or share `source` got.
     ScanStatus {
@@ -53,6 +54,8 @@ pub(super) enum Job {
         seq: u64,
         result: Box<Result<crate::services::catalog::Loaded, String>>,
     },
+    /// What was marked as watched is in this device's history.
+    Watched,
     /// The videos a server grid's Play all fetched, for Up next, played
     /// from the one at `.1`.
     PlayAll(Result<(Vec<OpenRequest>, usize), String>),
@@ -105,9 +108,9 @@ pub(super) enum Job {
         location: String,
         allowed: Option<bool>,
     },
-    /// A download noted, for the downloads to take in turn, or why not.
-    DownloadAdded {
-        location: String,
+    /// Downloads noted, for the downloads to take in turn, or why not.
+    DownloadsAdded {
+        locations: Vec<String>,
         title: String,
         result: Result<(), String>,
     },
@@ -121,6 +124,8 @@ pub(super) enum Job {
         u64,
         fp_haptics::Result<Box<dyn fp_haptics::Device>>,
     ),
+    /// Whether an add-on's source can work, for the form that asked.
+    AddOnChecked(u64, fp_sources::SourceConfig, Result<(), String>),
     /// The answer to pairing code request number `.0`.
     QuickConnectInitiated(u64, Result<fp_sources::QuickConnectState, String>),
     /// The answer to a poll with secret `.0`.
@@ -184,7 +189,8 @@ impl App {
                 location,
                 result,
                 new_key,
-            } => self.listed(&source, location.as_deref(), result, new_key),
+                notice,
+            } => self.listed(&source, location.as_deref(), result, new_key, notice),
             Job::ScanStatus { source, status } => {
                 if let Some(s) = self.ui.sources.scans.get_mut(&source) {
                     *s = status;
@@ -215,6 +221,10 @@ impl App {
                 if let Some(j) = self.ui.catalog_views(&source).find(|j| j.awaits(seq)) {
                     j.loaded(seq, *result);
                 }
+            }
+            Job::Watched => {
+                self.ui.invalidate();
+                self.refresh_source();
             }
             Job::NextEpisode(seq, req) => {
                 if let Some(req) = req.filter(|_| seq == self.opening.seq()) {
@@ -287,11 +297,11 @@ impl App {
                     .insert((source_id, location), check);
                 self.panels[MAIN].request_repaint();
             }
-            Job::DownloadAdded {
-                location,
+            Job::DownloadsAdded {
+                locations,
                 title,
                 result,
-            } => self.download_added(location, title, result),
+            } => self.downloads_added(&locations, title, result),
             Job::Toast(t) => self.ui.toast(t),
             Job::Done | Job::WebPageOpened(Ok(())) => {}
             Job::SubtitleSearch(job) => self.subtitle_search_finished(*job),
@@ -310,6 +320,7 @@ impl App {
                 }
             }
             Job::Device(cfg, generation, r) => self.device_connected(cfg, generation, r),
+            Job::AddOnChecked(seq, cfg, r) => self.add_on_checked(seq, cfg, r),
             Job::QuickConnectInitiated(seq, r) => self.quick_connect_code(seq, r),
             Job::QuickConnectPolled(secret, r) => self.quick_connect_answer(&secret, r),
             Job::NfsRootChecked(c, r, saved) => self.nfs_root_checked(*c, r, saved),

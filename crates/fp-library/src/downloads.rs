@@ -177,8 +177,9 @@ fn i64_of(n: u64) -> i64 {
 
 impl Library {
     /// Starts a download of video `id` into `folder`, the video to be file
-    /// `file` there. A video already downloading or downloaded keeps the
-    /// download it has, which is returned.
+    /// `file` there, after all those there are, even one started in the same
+    /// second. A video already downloading or downloaded keeps the download
+    /// it has, which is returned.
     pub fn add_download(
         &self,
         id: MediaId,
@@ -190,7 +191,8 @@ impl Library {
             crate::library::ensure_media(c, id)?;
             c.execute(
                 "INSERT INTO downloads (media_id, folder, file, size, added_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 VALUES (?1, ?2, ?3, ?4,
+                         MAX(?5, (SELECT COALESCE(MAX(added_at) + 1, 0) FROM downloads)))
                  ON CONFLICT (media_id) DO NOTHING",
                 params![id.0, folder, file, size.map(i64_of), unix_now()],
             )?;
@@ -496,6 +498,26 @@ mod tests {
             (again.folder.as_str(), again.state),
             ("/dl/1", DownloadState::Done)
         );
+    }
+
+    #[test]
+    fn downloads_come_in_the_order_they_were_asked_for() {
+        // A season asked for at once, two of its episodes known before.
+        let names: Vec<String> = (0..6).map(|i| format!("mb:jf#item={i}")).collect();
+        let known: Vec<(&str, &str)> = names.iter().map(|n| ("jf", n.as_str())).collect();
+        let (lib, ids) = library_with(&known);
+        let asked = [ids[4], ids[1], ids[5], ids[0], ids[3], ids[2]];
+        for (i, id) in asked.iter().enumerate() {
+            lib.add_download(*id, &format!("/dl/{i}"), "", None)
+                .unwrap();
+        }
+        let all: Vec<MediaId> = lib
+            .all_downloads()
+            .unwrap()
+            .iter()
+            .map(|(_, d)| d.media_id)
+            .collect();
+        assert_eq!(all, asked);
     }
 
     #[test]

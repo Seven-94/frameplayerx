@@ -35,4 +35,6 @@ Already have FramePlayerX? Update it under **Settings › Updates**. The [user g
 
 The zips are for those updates and for installing by hand. The one ending in \`aarch64\` is the Steam Frame's.
 
+[Code signing policy](https://frameplayerx.org.uk/code-signing)
+
 EOF

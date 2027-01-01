@@ -5,6 +5,7 @@ use crate::error::{Error, Result};
 use fp_core::format::VideoFormat;
 use fp_core::language::Tag;
 use fp_core::source::{Entry, EntryKind};
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 /// What a library item is.
@@ -173,6 +174,17 @@ pub struct CatalogVersion {
     pub size: Option<u64>,
     /// Projection and stereo layout from its file name or 3D metadata.
     pub format: Option<VideoFormat>,
+    /// What else an add-on says of it, in lines.
+    pub note: Option<String>,
+}
+
+/// What [`Catalog::versions`] gives.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CatalogVersions {
+    /// In the source's order, the one it would play first.
+    pub versions: Vec<CatalogVersion>,
+    /// What it has to say about them.
+    pub notice: Option<String>,
 }
 
 impl CatalogVersion {
@@ -245,7 +257,10 @@ impl CatalogItem {
         }
         match (&self.series_name, self.episode_label()) {
             (Some(series), Some(ep)) if self.kind == CatalogKind::Episode => {
-                format!("{series} {ep} · {}", self.name)
+                match self.name.is_empty() {
+                    true => format!("{series} {ep}"),
+                    false => format!("{series} {ep} · {}", self.name),
+                }
             }
             _ => self.name.clone(),
         }
@@ -279,7 +294,8 @@ impl CatalogItem {
 }
 
 /// Order of a listing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CatalogSort {
     /// By title.
     #[default]
@@ -561,6 +577,31 @@ pub struct CatalogPage {
     pub items: Vec<CatalogItem>,
     /// Items in the whole listing.
     pub total: usize,
+    /// There are more than `total`, which only counts those found so far.
+    pub more: bool,
+}
+
+/// What a listing can be narrowed and put in order by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CatalogControls {
+    pub search: bool,
+    /// By what [`Catalog::facets`] gives.
+    pub filters: bool,
+    /// Takes one genre at a time.
+    pub one_genre: bool,
+    /// Has the sorts, and can keep only the unwatched and the like.
+    pub sorts: bool,
+}
+
+impl Default for CatalogControls {
+    fn default() -> Self {
+        Self {
+            search: true,
+            filters: true,
+            one_genre: false,
+            sorts: true,
+        }
+    }
 }
 
 /// A server's front page.
@@ -574,6 +615,11 @@ pub struct CatalogHome {
     pub next_up: Vec<CatalogItem>,
     /// Newest additions, per library.
     pub latest: Vec<(CatalogItem, Vec<CatalogItem>)>,
+    /// An add-on's lists, in place of libraries: each a row of its first
+    /// items, which are asked for one list at a time.
+    pub lists: Vec<CatalogItem>,
+    /// What an add-on has to say on its front page.
+    pub notice: Option<String>,
 }
 
 /// One row to go on watching from, as Emby makes its own: the videos in
@@ -628,6 +674,15 @@ pub struct CatalogCapabilities {
     /// The widths a listing can be kept at least to.
     pub widths: &'static [u32],
     pub tags: bool,
+    /// The whole of it can be searched.
+    pub search: bool,
+    /// It keeps what was watched, else the app's own watch history does.
+    pub history: bool,
+    /// What a video can be played from is listed on its page
+    /// ([`Catalog::versions`]).
+    pub versions: bool,
+    /// A click on a video opens its page, rather than play it.
+    pub opens_page: bool,
 }
 
 impl Default for CatalogCapabilities {
@@ -636,6 +691,10 @@ impl Default for CatalogCapabilities {
             favorites: true,
             widths: &[1280, 3840, 5760, 7680],
             tags: true,
+            search: true,
+            history: true,
+            versions: false,
+            opens_page: false,
         }
     }
 }
@@ -653,6 +712,14 @@ pub trait Catalog: Send + Sync {
     /// the server refused is tried again only with `retry`.
     fn front(&self, retry: bool) -> Result<CatalogHome>;
     fn search(&self, text: &str, limit: usize) -> Result<Vec<(&'static str, Vec<CatalogItem>)>>;
+    /// What the last search for `text` had to say besides. Performs no I/O.
+    fn search_notice(&self, _text: &str) -> Option<String> {
+        None
+    }
+    /// What the listing `query` is of can be narrowed by. Performs no I/O.
+    fn controls(&self, _query: &CatalogQuery) -> CatalogControls {
+        CatalogControls::default()
+    }
     fn items(&self, query: &CatalogQuery) -> Result<CatalogPage>;
     fn shuffled(&self, query: &CatalogQuery) -> Result<Vec<String>>;
     fn facets(&self, query: &CatalogQuery) -> Result<CatalogFacets>;
@@ -681,6 +748,18 @@ pub trait Catalog: Send + Sync {
     }
     fn set_played(&self, id: &str, played: bool) -> Result<()>;
     fn set_version(&self, location: &str, version: Option<&str>);
+    /// What video `id` can be played from.
+    fn versions(&self, _id: &str) -> Result<CatalogVersions> {
+        Ok(CatalogVersions::default())
+    }
+    /// Forgets what it was told, so that whatever is asked next is asked
+    /// anew. Performs no I/O.
+    fn forget(&self) {}
+    /// The series a video's location says it is an episode of. Performs no
+    /// I/O.
+    fn series_of(&self, _location: &str) -> Option<String> {
+        None
+    }
     /// The item a video's location names, for [`Catalog::item`]. Performs
     /// no I/O.
     fn id_of(&self, _location: &str) -> Option<String> {

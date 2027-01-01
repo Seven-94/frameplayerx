@@ -113,6 +113,7 @@ fn parse_versions(v: &Value) -> Vec<MbVersion> {
                 format: text(ms, "Path")
                     .and_then(|p| detect_from_name(&p))
                     .or_else(|| video_3d_format(ms)),
+                note: None,
             })
         })
         .collect()
@@ -626,6 +627,7 @@ pub(crate) fn parse_page(v: &Value, base: &str) -> MbPage {
     MbPage {
         total: total.max(items.len()),
         items,
+        more: false,
     }
 }
 
@@ -1006,6 +1008,7 @@ impl MediaBrowserSource {
             resume,
             next_up,
             latest,
+            ..MbHome::default()
         })
     }
 

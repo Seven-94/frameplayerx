@@ -247,6 +247,7 @@ impl Renderer {
                 shown_pts: 0.0,
                 depth3d: Default::default(),
                 glow: Default::default(),
+                film: Default::default(),
                 crop: Default::default(),
                 sky: None,
                 screen_shape: None,

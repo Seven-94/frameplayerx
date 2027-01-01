@@ -103,7 +103,7 @@ adds it to your Steam library and lists it under its **Sideloaded titles**.
    install:
 
    ```
-   frameplayerx-install pair 192.168.0.68
+   frameplayerx-install pair 192.168.x.x
    frameplayerx-install
    ```
 
@@ -298,6 +298,7 @@ then open it from Home.
 | [Jellyfin and Emby](#jellyfin-and-emby) | Jellyfin and Emby media servers | On the server |
 | [Plex](#plex) | Plex Media Server | On the server |
 | [DeoVR feeds and HereSphere APIs](#deovr-feeds-and-heresphere-apis) | Any server with a DeoVR feed or HereSphere API | HereSphere: on the server. DeoVR: on the headset |
+| [Add-ons](#add-ons) | Whatever the add-on's maker built it for | On the headset |
 
 **Watch state** is how far you watched, what you have watched and your
 favorites. Ratings stay on the headset, except on a HereSphere API that takes
@@ -338,7 +339,8 @@ kind of video, say Movies in `~/Videos/Movies` and Gaming clips on the card.
 
 - **Add it:** Sources › Add source › **Library**, then pick the folder. Your
   Videos, Downloads and Movies folders and each inserted card are offered.
-  One library can't be inside another.
+  For any other, press **Browse**, open the folder and press **Use this
+  folder**. One library can't be inside another.
 - **Videos** shows every video in the folder, with thumbnails, search, format
   filters and sorting (newest, title, length, rating, shuffle).
 - **Folders** shows the folder as folders.
@@ -421,7 +423,8 @@ dot, aren't listed.
 
 **Key files.** Copy your private key, from OpenSSH (`id_ed25519`, `id_rsa`) or
 PuTTY (`.ppk`), to `~/.ssh` or `~/Downloads` on the headset. It's then listed
-under the field. If the key has a passphrase, a **Key passphrase** row
+under the field. For a key somewhere else, press **Browse** and pick it;
+hidden folders aren't listed there. If the key has a passphrase, a **Key passphrase** row
 appears: enter the key's own passphrase, not your account password.
 
 **If the server's key changed.** FramePlayerX remembers each server's identity
@@ -611,6 +614,47 @@ A DeoVR feed takes none of these, so they stay on the headset.
 
 The server may also offer heights it [transcodes](#server-transcoding) to.
 
+### Add-ons
+
+An add-on is a zip file that someone made to give FramePlayerX another kind of
+source. FramePlayerX comes without any.
+
+- **Add it:** download the zip on the headset, then Sources › Add source ›
+  **From a zip**, and choose it. Fill in what the add-on asks for and press
+  **Save**.
+- **If it says that something is wrong**, correct what you filled in. **Save
+  anyway** keeps the source as it is, such as while its server is off.
+- **Use it again:** an add-on you chose before is listed next to **From a zip**.
+  You can add several sources with the same one, such as for two servers.
+- **Update it:** add-ons don't update themselves. Download the newer zip, press
+  the pencil next to the source and choose the zip under **Update from a zip**.
+  Your settings and history stay.
+
+**Use only add-ons you trust.** Other people make them, and FramePlayerX doesn't
+check them. Before you save, you see which sites it connects to, and who made it
+if it says so. Its videos and pictures can come from other sites too. It can't
+open your files or see your other sources, but its maker decides what happens
+with what you type into its settings.
+
+**Browsing.** Some add-ons show folders. Others look like
+[a media server](#browsing-a-media-server), with a row for each list, where
+**View all** opens the whole list, and a page for each film and series.
+*Continue watching* is there too, from the history on the headset.
+
+**Streams**, on the page of a film or an episode, lists what it can be played
+from, if the add-on has more than one. Play takes the one you played last, or
+else the first. The next episode plays from the same kind.
+
+**Play the first stream**, where you add or edit the source, skips that page:
+selecting a film or an episode plays it at once, and the ⋯ on it opens the
+page.
+
+An add-on's videos can't be downloaded.
+
+If you'd like to make one, see
+[Making an add-on](DEVELOPMENT.md#making-an-add-on). It has two examples to
+try.
+
 ### Editing and removing a source
 
 The pencil next to a source under **Sources** opens its details: its name,
@@ -723,7 +767,8 @@ on to go to its top.
   video's row has the same.
 
 A library, feed or server library opens again as you left it, with its search,
-filters and place, until the app closes.
+filters and place, until the app closes. How you sort a Jellyfin, Emby or Plex
+library is remembered after that too, for each library on its own.
 
 ### Watch history
 
@@ -789,12 +834,17 @@ single file to give or doesn't let you download.
 - **Watching one:** open the video as usual, from any page. It plays from the
   download and keeps its history and adjustments. A server that keeps your
   place hears how far you got once it can be reached again.
+- **A whole season:** **Download season**, at the top of a series on Jellyfin,
+  Emby and Plex, downloads the season shown, in order, leaving out what you
+  already have. Press it again to cancel the rest, or to remove the season once
+  it's all there.
 - **While they run:** videos download one at a time while FramePlayerX is open,
   and wait while a video plays from the network. A download that stops carries
   on where it got to.
 - **Managing them:** **Downloads**, in Sources and on Home, lists them by
-  source, with *Play*, *Cancel download* and *Remove download*. Removing one
-  leaves the video on its server and in your history.
+  source, with *Play*, *Cancel download* and *Remove download*. Episodes from
+  Jellyfin, Emby and Plex are under their show, in order. Removing one leaves
+  the video on its server and in your history.
 
 Downloads are in `~/.local/share/frameplayerx/downloads` on the headset, or in
 a hidden `.frameplayerx-downloads` folder on a card.
@@ -827,7 +877,9 @@ on the control bar shows it over the video.
   go back and forward through it.
 
 On the Up next page you can pick a video to play, move videos up or down, take
-them out, *Clear* the list or press **Save as playlist**.
+them out, *Clear* the list or press **Save as playlist**. The ⋯ on a video opens
+its details. If you [delete its file](#deleting-a-file) there, it leaves the
+list too, and if it was playing, the next one starts.
 
 ### Autoplay, loop and shuffle
 
@@ -857,14 +909,16 @@ and turn off **Limit videos from subfolders**. **On this device** always takes
 
 An episode opened from Jellyfin, Emby or Plex is followed by the series' next
 episode, and a season's last one by the next season's first. ⏭ and Autoplay
-carry on through the series.
+carry on through the series. With no connection, a downloaded episode is
+followed by the next one you have [downloaded](#downloading-a-video).
 
 ### Playlists
 
 **Playlists**, a tab beside Watch history, holds your own playlists, with
 videos from any source. Make one there, or with *Add to playlist* on a video's
 details. A playlist's page plays it from the top or from the video you pick,
-and moves videos, takes them out, and renames or deletes the playlist.
+and moves videos, takes them out, and renames or deletes the playlist. The ⋯ on
+a video opens its details.
 
 Videos of a source locked with a PIN are left out until you unlock it.
 
@@ -998,7 +1052,7 @@ of these:
 A flat screen and the browse panel come back straight in front of you. The
 control bar and adjust panel keep the place you gave them beside the screen,
 and a 180° or 360° picture keeps its turn. When you lie back, the picture comes
-up to where you look.
+up to where you look, also straight above you.
 
 ### What stays where you put it
 
@@ -1019,6 +1073,10 @@ the picture and leave the panels alone, press the left thumbstick.
 - **Screen follows you**, the bed button on the control bar, keeps a flat video
   and the menus in front of you as you turn, lie back or roll onto your side.
   180° and 360° videos don't follow, since you look around those.
+
+  [Recenter](#recentering) after you turn it off: the screen stays where you
+  last looked, and **Reset** and **Put back** on the adjust panel don't undo
+  that, as you may have moved since you turned it on.
 - [**Comfort focus**](#comfort-focus) keeps close things from doubling in 3D
   180° and fisheye videos.
 
@@ -1027,7 +1085,8 @@ the picture and leave the panels alone, press the left thumbstick.
 The adjust panel's **Chapters** tab lists the video's chapters and your
 bookmarks, each with a button to go there. Add a bookmark with **Bookmark** on
 the control bar, or grip + A on the right controller. Grip + X and grip + Y
-step through them all.
+step through them all. Bookmarks are kept for videos from your sources; on any
+other, such as a cast one, they last until you close it.
 
 **To repeat part of a video**, press **Start here** and **End here**, under
 **Loop a part** on that tab, as those moments play. A line under the seek bar
@@ -1067,7 +1126,8 @@ follows you**, and **Add a star**, which rates the video one star higher with
 each press.
 
 A few can't be changed: the trigger, moving things with the grip, both grips to
-recenter, and the thumbstick on menus and sliders.
+recenter, the thumbstick on menus and sliders, and what X and the left trigger
+do [while you type](#typing).
 
 [Other headsets](#other-headsets)' controllers have theirs in Settings › Input
 devices.
@@ -1157,6 +1217,16 @@ have given them something to do.
 A text field brings up a keyboard below the panel. **#+=** switches it to
 symbols and **abc** back. Hold a letter for its accents. The eye in a password
 field shows what you typed.
+
+- **Shift**, the arrow key, makes the next letter a capital. Press it twice
+  quickly for caps lock, and once more to turn that off.
+- **The left trigger** is Shift for as long as you hold it, while that
+  controller points away from the panels. On a key, it types.
+- **X** deletes a letter, and goes on deleting while you hold it, unless you set
+  it to **Click**. On Index controllers it's the left A; Vive wands have none.
+
+**Copy** copies the text you selected by dragging over it, or all of it if you
+selected none. Show a password first to copy it.
 
 **Paste** types what you copied last, in FramePlayerX or in another app on the
 headset, such as Steam's browser. Keep the other app open until you have
@@ -1280,8 +1350,30 @@ decoder. These files work:
   name has only the left eye.
 
 A disc image, 2D or 3D, plays its main title with its chapters, audio and
-subtitles. Menus and extras aren't offered. The rare 3D disc that can't be
-decoded this way plays in 2D.
+subtitles. That is the longest one, and the 3D one when the disc also has the
+film in 2D at the same length. The rare 3D disc that can't be decoded this way
+plays in 2D.
+
+To play an extra, or the film when something else started, press the pill beside
+the video's format on the control bar and pick another one under **Titles**. The
+longest comes first. Discs don't name their titles, so each shows its length,
+**3D** if it is, and its playlist's number on the disc, such as 00800. Titles
+under a minute and looping menu backgrounds are left out, and menus themselves
+don't work.
+
+Each title is a video of its own: it has its own card in the history, called
+after the disc and the title's number, and keeps its own place, bookmarks and
+picture settings.
+
+The main title stands for the disc: opening the disc image plays it, its entry
+is called after the disc alone, and that entry has **Delete file**. If another
+title should be the main one, play it and press **Set main title** above the
+list. The one it replaces gets an entry with its number, and both keep their
+place and settings.
+
+Every title has its own audio and subtitles. Subtitle files and haptic scripts
+beside the disc image start only with the main title; for another title, pick
+the file under **Subtitles** if it belongs to it.
 
 ### 3D films and spatial video (MV-HEVC)
 
@@ -1329,7 +1421,7 @@ video starts with.
 
 | Kind | What plays |
 |---|---|
-| Files | MP4, M4V, MOV, MKV, WebM, AVI, Windows Media (`.wmv`), MPEG (`.mpg`, `.mpeg`), transport streams (`.ts`, `.m2ts`, `.mts`), Blu-ray `.ssif` files and `.iso` images, FLV and OGV |
+| Files | MP4, M4V, MOV, MKV and 3D MKV (`.mk3d`), WebM, AVI (`.avi`, `.divx`), Windows Media (`.wmv`, `.asf`), MPEG (`.mpg`, `.mpeg`), DVD `.vob` files, transport streams (`.ts`, `.m2ts`, `.mts`, `.m2t`, `.tp`, `.trp`), Blu-ray `.ssif` files and `.iso` images, FLV, F4V and OGV |
 | Video | H.264, HEVC (8- and 10-bit, and MV-HEVC 3D), AV1, VP9, VP8, VC-1, WMV, MPEG-4, MPEG-2, MPEG-1 and ProRes |
 | HDR | HDR10, HLG and Dolby Vision |
 | Audio | AAC, AC-3 and E-AC-3, Opus, Vorbis, FLAC, MP3, DTS, TrueHD, WMA, PCM, and spatial (ambisonic) audio that follows your head |
@@ -1352,7 +1444,8 @@ opens the adjust panel for the video playing. It has these tabs:
 | Tab | What's on it |
 |---|---|
 | Format | [The video's format](#changing-the-format) |
-| Position | Where the picture is, its zoom, and the [background](#background) |
+| Position | Where the picture is, and its zoom or the screen's size |
+| Environment | [What is around the picture](#background), a [cinema](#cinema) or its lights |
 | VR | [Comfort focus](#comfort-focus), depth and eye alignment, for 3D 180°, 360° and fisheye videos |
 | Picture | [Brightness and colours](#picture) |
 | Sound | [Dialogue, loud scenes, surround and bass](#sound) |
@@ -1363,15 +1456,15 @@ opens the adjust panel for the video playing. It has these tabs:
 - **Save for this video** keeps your changes with the video. Without it, they
   last until the video closes.
 - **Reset** puts everything back to where Settings starts every video.
-- **To set every video's start**, use the Video position, Picture, and Sound
-  and subtitles pages in Settings.
+- **To set every video's start**, use the Video position, Environment, Picture,
+  and Sound and subtitles pages in Settings.
 
 Drag a slider by its knob. For fine steps, point at it and push the thumbstick
 left or right.
 
-On the VR tab, lower **Depth** if the picture is hard to fuse. **Vertical
-align** and **Rotation align** are for a video whose two pictures don't line
-up.
+On the VR tab, raise **Depth** if close things look double, and lower it if
+distant ones do. **Vertical align** and **Rotation align** are for a video
+whose two pictures don't line up.
 
 ### The flat screen
 
@@ -1385,7 +1478,7 @@ with.
 
 ### Background
 
-**Background**, in Settings › Video position for every video or on the Position
+**Background**, in Settings › Environment for every video or on the Environment
 tab for one, is what you see around a flat screen and the menus:
 
 - **Aurora**: northern lights in a starry sky, over a platform at your floor's
@@ -1399,7 +1492,7 @@ the colours at the picture's edges, like an LED strip behind a television.
 **Brightness** and **Spread** set how strong it is and how far it reaches. It
 doesn't show in a cinema or over your room.
 
-**Dimming**, in Settings › Video position, sets how much of the aurora's or the
+**Dimming**, in the same two places, sets how much of the aurora's or the
 cinema's light stays on while a video plays, and how long the lights take to go
 down. They come up again when you pause.
 
@@ -1412,10 +1505,16 @@ under [Background](#background):
 |---|---|---|
 | **Classic** | A stadium hall with red velvet seats | **Row** picks your row; 1 is the front |
 | **Luxe** | An open room with neon lights and leather recliners | **Row**, as in the Classic |
+| **Grand** | A huge hall with a screen 32 metres wide | **Row**, set apart from the other two's; it starts at 7 of 12 |
 | **Den** | A flat high over Manhattan at night | On the sofa; **Screen size** makes the screen small, medium or large |
 | **Park** | An open-air cinema under the stars | On a blanket; **Distance** moves it, from 16 to 45 metres |
 
-**Curvature** curves the screen of the Classic and the Luxe round you.
+**Curvature** curves the screen of the Classic, the Luxe and the Grand round
+you.
+
+**Film light** lets the picture on the screen softly light the walls, the
+ceiling and the seats in its own colours, in every cinema but the Park. **Film
+light strength** makes it weaker or stronger. Both are under **Dimming**.
 
 - Zooming with the controller moves you a row or a few steps, or changes the
   Den's screen size.
@@ -1472,8 +1571,8 @@ Settings › Picture › **VR** turns it on for every video.
 ### Presets
 
 A preset keeps a set of adjustments to use on any video: the format if you
-picked one, and the Position, VR, Picture, Sound and Passthrough tabs. Presets
-are at the top of the adjust panel.
+picked one, and the Position, Environment, VR, Picture, Sound and Passthrough
+tabs. Presets are at the top of the adjust panel.
 
 - **New preset** saves what the playing video has. Where the video follows
   Settings, as for its background, the preset keeps what that is now; only the
@@ -1491,7 +1590,8 @@ lists the audio tracks and the subtitles side by side, with subtitles in your
 language first. Pick one and it plays at once.
 
 A **Video** list comes first when the file has more than one picture, such as
-another camera angle.
+another camera angle. For a disc image, a **Titles** list has the film and the
+[other titles on the disc](#3d-blu-rays-and-disc-images).
 
 What you pick is kept with the video. A video you never changed follows
 Settings.
@@ -1511,6 +1611,7 @@ In Settings › Sound and subtitles:
 |---|---|
 | **Automatic** (the default) | Subtitles in your language when the audio is in another, forced subtitles for the parts in another language, and a file named exactly like the video |
 | **Always** | Subtitles in your language whenever the video has them |
+| **Foreign parts only** | Only forced subtitles, the ones for the parts in another language: in your language, else in the audio's |
 | **Off** | None |
 
 ### Subtitle files
@@ -1916,9 +2017,9 @@ and start it from there, so that Steam passes the gamepad on.
   `sudo dnf install google-noto-sans-cjk-fonts`.
 
 On Windows, settings and sources are in `%APPDATA%\frameplayerx`, and watch
-history, downloads, thumbnails and the log in `%LOCALAPPDATA%\frameplayerx`. On
-Linux they are in the same folders as on the headset. The headset's own copy of
-the app has its own.
+history, downloads, thumbnails, add-ons and the log in
+`%LOCALAPPDATA%\frameplayerx`. On Linux they are in the same folders as on the
+headset. The headset's own copy of the app has its own.
 
 ## Haptics
 
@@ -2066,4 +2167,5 @@ On Windows [they are elsewhere](#whats-different-on-a-pc).
 | `~/.local/share/frameplayerx/frameplayerx.log` | The log of this run. `frameplayerx.log.old` is the run before, the one to look at after a crash |
 | `~/.config/frameplayerx/settings.json` | Your settings. Delete it to start afresh |
 | `~/.config/frameplayerx/sources.json` | Your sources and their passwords, readable only by you |
+| `~/.local/share/frameplayerx/add-ons` | The zips of your [add-ons](#add-ons), for every profile |
 | `~/.config/frameplayerx/profile.json` | The first profile's name, colour and PIN. Every other profile has a folder of its own in `profiles`, here and beside the history and thumbnails |

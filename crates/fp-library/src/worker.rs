@@ -337,7 +337,7 @@ fn process_one(
         let (kind, stereo) =
             effective_columns(&probed.detected.format, probed.user_format.as_ref());
         let key = ThumbnailKey {
-            location: &rec.location,
+            location: &rec.pictured(),
             size: rec.size,
             mtime: rec.mtime,
             kind,

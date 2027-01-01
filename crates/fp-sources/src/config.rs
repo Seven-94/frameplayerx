@@ -74,6 +74,8 @@ pub enum SourceKind {
     MediaBrowser,
     /// A Plex Media Server.
     Plex,
+    /// Whatever an add-on makes of it ([`crate::addon`]).
+    AddOn,
 }
 
 /// How a source is browsed.
@@ -97,7 +99,8 @@ impl SourceKind {
             | SourceKind::Dlna
             | SourceKind::Smb
             | SourceKind::Sftp
-            | SourceKind::Nfs => Browsing::Folders,
+            | SourceKind::Nfs
+            | SourceKind::AddOn => Browsing::Folders,
             SourceKind::MediaBrowser | SourceKind::Plex => Browsing::Catalog,
             SourceKind::DeoVr | SourceKind::HereSphere => Browsing::Scenes,
         }
@@ -111,7 +114,13 @@ impl SourceKind {
     /// Whether its videos are files in folders, which can be renamed and
     /// moved, rather than what a server makes of them.
     pub fn keeps_files(self) -> bool {
-        self.browsing() == Browsing::Folders && self != SourceKind::Dlna
+        self.browsing() == Browsing::Folders
+            && !matches!(self, SourceKind::Dlna | SourceKind::AddOn)
+    }
+
+    /// Whether its videos can be downloaded, where the server allows it.
+    pub fn offers_downloads(self) -> bool {
+        !self.is_local() && self != SourceKind::AddOn
     }
 
     /// Whether its listing has only the addresses of its scenes
@@ -135,6 +144,7 @@ impl SourceKind {
             SourceKind::Nfs => "NFS export",
             SourceKind::MediaBrowser => "Jellyfin/Emby",
             SourceKind::Plex => "Plex",
+            SourceKind::AddOn => "Add-on",
         }
     }
 }
@@ -446,6 +456,38 @@ pub struct PlexConfig {
     pub allow_relay: bool,
 }
 
+/// A source an add-on gives ([`crate::addon`]).
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct AddOnConfig {
+    /// Stable identifier chosen by the app.
+    pub id: String,
+    pub name: String,
+    /// The add-on's own id.
+    pub add_on: String,
+    /// What it asked for, by the ids of its settings.
+    #[serde(default)]
+    pub settings: serde_json::Map<String, Value>,
+    /// Of an add-on with several streams of a video: a click on the video
+    /// plays the first, rather than open its page to choose one. As the
+    /// add-on has it until it is changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_first: Option<bool>,
+    /// Read several parts of a playing video at once over separate
+    /// connections: on unless turned off, as some servers get slower.
+    #[serde(default = "on")]
+    pub parallel_downloads: bool,
+}
+
+impl fmt::Debug for AddOnConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AddOnConfig")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("add_on", &self.add_on)
+            .finish_non_exhaustive()
+    }
+}
+
 fn plex_relay_default() -> bool {
     true
 }
@@ -556,6 +598,7 @@ pub enum SourceConfig {
     #[serde(rename = "mediabrowser")]
     MediaBrowser(MediaBrowserConfig),
     Plex(PlexConfig),
+    AddOn(AddOnConfig),
 }
 
 impl SourceConfig {
@@ -572,6 +615,7 @@ impl SourceConfig {
             SourceConfig::Nfs(c) => &c.id,
             SourceConfig::MediaBrowser(c) => &c.id,
             SourceConfig::Plex(c) => &c.id,
+            SourceConfig::AddOn(c) => &c.id,
         }
     }
 
@@ -588,6 +632,7 @@ impl SourceConfig {
             SourceConfig::Nfs(c) => &c.name,
             SourceConfig::MediaBrowser(c) => &c.name,
             SourceConfig::Plex(c) => &c.name,
+            SourceConfig::AddOn(c) => &c.name,
         }
     }
 
@@ -606,6 +651,7 @@ impl SourceConfig {
             SourceConfig::Nfs(_) => SourceKind::Nfs,
             SourceConfig::MediaBrowser(_) => SourceKind::MediaBrowser,
             SourceConfig::Plex(_) => SourceKind::Plex,
+            SourceConfig::AddOn(_) => SourceKind::AddOn,
         }
     }
 
@@ -644,6 +690,7 @@ impl SourceConfig {
             SourceConfig::Nfs(c) => crate::nfs::nfs_url(&c.host, c.port, &c.export),
             SourceConfig::MediaBrowser(c) => redact(&c.url),
             SourceConfig::Plex(c) => redact(&c.url),
+            SourceConfig::AddOn(c) => c.add_on.clone(),
         }
     }
 

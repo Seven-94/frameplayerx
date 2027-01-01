@@ -55,6 +55,7 @@ impl MediaSource {
             range: None,
             size: self.size,
             format: detect_from_name(&crate::urlutil::last_segment(&self.url)),
+            note: None,
         }
     }
 }

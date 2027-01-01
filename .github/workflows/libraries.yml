@@ -1,0 +1,137 @@
+name: libraries
+
+# FFmpeg, the depth model of Show in 3D and cargo-xwin, which take long to build
+# and seldom change. Each is built once, when what it is built from changes, and
+# kept as a file of the `libraries` release, which every branch can read; a cache
+# serves its own branch only, and GitHub drops it when room runs out. The
+# file's name ends in a fingerprint of what it was built from, so a branch gets
+# the build of its own scripts, not the latest.
+#
+# ci.yml runs this first and puts what was built into the release (its
+# keep-libraries job). Its other jobs take them from the run's artifacts, with
+# .github/actions/library.
+on:
+  workflow_call:
+    outputs:
+      built:
+        description: Whether any was built, the release having none
+        value: ${{ jobs.find.outputs.missing != '[]' }}
+      depth:
+        description: The fingerprint in the name of the depth model's file
+        value: ${{ jobs.find.outputs.depth }}
+
+permissions:
+  contents: read
+
+jobs:
+  find:
+    runs-on: ubuntu-24.04
+    outputs:
+      missing: ${{ steps.find.outputs.missing }}
+      files: ${{ steps.find.outputs.files }}
+      depth: ${{ steps.find.outputs.depth }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Look for them in the release
+        id: find
+        env:
+          RELEASE: ${{ github.server_url }}/${{ github.repository }}/releases/download/libraries
+        run: |
+          fingerprint() { # build tools, files
+            { grep -E "^($1)==" tools/requirements.txt; git ls-tree -r HEAD -- "${@:2}"; } | sha256sum | cut -c1-16
+          }
+          ffmpeg=$(fingerprint 'ziglang|meson' tools/build-ffmpeg.sh tools/ffmpeg-vulkan.patch)
+          depth=$(fingerprint ziglang tools/build-depth.sh tools/depth3d)
+          xwin=$(fingerprint cargo-xwin tools/build-cargo-xwin.sh)
+          missing='[]' files='{}'
+          for file in "ffmpeg-linux-$ffmpeg.tar.gz" "ffmpeg-windows-$ffmpeg.tar.gz" \
+            "depth-$depth.tar.gz" "cargo-xwin-$xwin.tar.gz"; do
+            name=${file%-*}
+            if curl -fsSL --retry 3 --create-dirs -o "found/$name/$file" "$RELEASE/$file"; then
+              echo "$file is there"
+            else
+              echo "$file has to be built"
+              rm -rf "found/$name"
+              missing=$(jq -c --arg name "$name" '. + [$name]' <<< "$missing")
+              files=$(jq -c --arg name "$name" --arg file "$file" '. + {($name): $file}' <<< "$files")
+            fi
+          done
+          {
+            echo "missing=$missing"
+            echo "files=$files"
+            echo "depth=$depth"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: library-ffmpeg-linux
+          path: found/ffmpeg-linux/
+          if-no-files-found: ignore
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: library-ffmpeg-windows
+          path: found/ffmpeg-windows/
+          if-no-files-found: ignore
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: library-depth
+          path: found/depth/
+          if-no-files-found: ignore
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: library-cargo-xwin
+          path: found/cargo-xwin/
+          if-no-files-found: ignore
+          compression-level: 0
+
+  build:
+    if: needs.find.outputs.missing != '[]'
+    needs: [find]
+    strategy:
+      fail-fast: false
+      matrix:
+        library: ${{ fromJSON(needs.find.outputs.missing) }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        env:
+          NAME: ${{ matrix.library }}
+          FILE: ${{ fromJSON(needs.find.outputs.files)[matrix.library] }}
+        run: |
+          case "$NAME" in
+            # x86_64 is for the tests and Linux PCs, aarch64 for the Frame.
+            ffmpeg-linux)
+              packages=(ninja-build nasm pkg-config)
+              build=(tools/build-ffmpeg.sh x86_64 aarch64)
+              folder=third_party/ffmpeg ;;
+            # On its own, as Windows can't unpack the links among the others.
+            ffmpeg-windows)
+              packages=(ninja-build nasm pkg-config mingw-w64)
+              build=(tools/build-ffmpeg.sh x86_64-windows)
+              folder=third_party/ffmpeg ;;
+            depth)
+              packages=(ninja-build cmake)
+              build=(tools/build-depth.sh)
+              folder=third_party/depth ;;
+            cargo-xwin)
+              packages=()
+              build=(tools/build-cargo-xwin.sh)
+              folder=third_party/cargo-xwin ;;
+          esac
+          if [ ${#packages[@]} -gt 0 ]; then
+            sudo apt-get update
+            sudo apt-get install -y "${packages[@]}"
+          fi
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --quiet -r tools/requirements.txt
+          PATH="$RUNNER_TEMP/tools/bin:$PATH" "${build[@]}"
+          tar -czf "$FILE" "$folder"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: library-${{ matrix.library }}
+          path: ${{ fromJSON(needs.find.outputs.files)[matrix.library] }}
+          if-no-files-found: error
+          compression-level: 0

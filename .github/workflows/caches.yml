@@ -1,0 +1,39 @@
+name: caches
+
+# Deletes the caches of closed pull requests. Nothing can read them any more,
+# yet they count towards the 10 GB GitHub allows, and it would drop those of
+# open branches for them.
+on:
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  pull-requests: read
+
+# One at a time, so that two don't delete the same ones.
+concurrency: caches
+
+jobs:
+  clean:
+    # A fork's pull request can't delete any; the next one closed here does.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Delete the caches of closed pull requests
+        run: |
+          gh cache list --limit 1000 --json id,ref,key --jq '.[] | select(.ref | startswith("refs/pull/")) | "\(.ref | split("/")[2]) \(.id) \(.key)"' > caches
+          cut -d' ' -f1 caches | sort -un | while read -r pr; do
+            if [ "$(gh api "repos/$GH_REPO/pulls/$pr" --jq .state)" != closed ]; then
+              echo "#$pr is open"
+              continue
+            fi
+            grep "^$pr " caches | while read -r _ id key; do
+              echo "#$pr: $key"
+              gh cache delete "$id"
+            done
+          done

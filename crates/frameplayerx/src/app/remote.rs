@@ -211,13 +211,9 @@ impl App {
             return;
         };
         // Once a video: it asks the library.
-        if self
-            .published
-            .picture
-            .as_ref()
-            .is_none_or(|(at, _)| *at != p.request.location)
-        {
-            self.published.picture = Some((p.request.location.clone(), picture(&self.services, p)));
+        let at = p.request.library_location(&p.request.location);
+        if (self.published.picture.as_ref()).is_none_or(|(of, _)| *of != at) {
+            self.published.picture = Some((at.into_owned(), picture(&self.services, p)));
         }
         let (audio, subtitles) = remote_tracks(p, self.settings.subtitle_language());
         let queue = &self.queue;

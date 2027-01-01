@@ -439,10 +439,19 @@ impl App {
         if painted[SKIP] {
             self.panels[SKIP].solid = skip_card;
         }
+        let mut copied = false;
         for panel in self.panels.iter_mut() {
             if let Some(text) = panel.copied.take() {
                 self.typing.copy(text);
+                copied = true;
             }
+        }
+        if self.typing.take_copying() {
+            self.ui.toast(if copied {
+                tr!("keyboard-copied")
+            } else {
+                tr!("keyboard-nothing-copied")
+            });
         }
         self.panels.paint_strips(renderer, input.time, painted);
         for a in actions {

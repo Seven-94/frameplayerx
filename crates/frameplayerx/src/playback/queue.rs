@@ -4,6 +4,7 @@
 //! on.
 
 use crate::playback::OpenRequest;
+use fp_library::MediaRecord;
 use fp_sources::SceneInfo;
 use std::collections::HashSet;
 
@@ -72,6 +73,18 @@ impl Queue {
         self.pos = i;
         self.version += 1;
         Some(req)
+    }
+
+    /// Where the library's video `r` is in the list: at `row`, where its
+    /// details were opened from, while it is still there, as one video can
+    /// be in the list more than once.
+    pub fn place_of(&self, r: &MediaRecord, row: Option<usize>) -> Option<usize> {
+        let is = |i: &usize| {
+            self.items.get(*i).is_some_and(|q| {
+                q.disc_title == r.disc_title && fp_core::volume::stable(&q.location) == r.location
+            })
+        };
+        row.filter(is).or_else(|| (0..self.items.len()).find(is))
     }
 
     /// The one `dir` steps from the current; past either end, round to
@@ -165,6 +178,7 @@ impl Queue {
         for item in self.items.iter_mut().filter(|r| r.location == was) {
             *item = OpenRequest {
                 start_at: item.start_at,
+                disc_title: item.disc_title.take(),
                 ..now.clone()
             };
             self.version += 1;
@@ -175,6 +189,20 @@ impl Queue {
                     *location = now.location.clone();
                 }
             }
+        }
+    }
+
+    /// Title `now` became the main one of the disc image at `image`, in place
+    /// of `was`: what is queued stays the title it was.
+    pub fn main_title_changed(&mut self, image: &str, was: &str, now: &str) {
+        for item in self.items.iter_mut().filter(|r| r.location == image) {
+            let title = match item.disc_title.as_deref() {
+                None => Some(was.to_string()),
+                Some(title) if title == now => None,
+                Some(_) => continue,
+            };
+            *item = std::mem::take(item).for_disc_title(title);
+            self.version += 1;
         }
     }
 
@@ -284,6 +312,40 @@ mod tests {
                     .to_string()
             })
             .collect()
+    }
+
+    #[test]
+    fn a_discs_titles_each_have_their_own_place() {
+        let library = fp_library::Library::open_in_memory().unwrap();
+        let upsert = fp_library::MediaUpsert::new("/v/disc.mp4", "local");
+        let id = library.upsert(&upsert).unwrap().id;
+        let disc = library.get(id).unwrap().unwrap();
+        let id = library.upsert_disc_title(&disc, "00801").unwrap().id;
+        let extra = library.get(id).unwrap().unwrap();
+        let mut q = Queue::default();
+        let queued = OpenRequest {
+            disc_title: Some("00801".into()),
+            ..req("disc")
+        };
+        q.set(vec![req("other"), queued, req("disc")], 0);
+        let place = |q: &Queue, r: &MediaRecord| q.place_of(r, None);
+        assert_eq!((place(&q, &extra), place(&q, &disc)), (Some(1), Some(2)));
+        q.remove(2);
+        assert_eq!(place(&q, &disc), None);
+    }
+
+    #[test]
+    fn what_is_queued_of_a_disc_stays_the_title_it_was() {
+        let title = |title: Option<&str>| OpenRequest {
+            disc_title: title.map(str::to_owned),
+            ..req("disc")
+        };
+        let mut q = Queue::default();
+        let queued = [None, Some("00800"), Some("00801")].map(title);
+        q.set(queued.into_iter().chain([req("other")]).collect(), 0);
+        q.main_title_changed("/v/disc.mp4", "00001", "00800");
+        let titles: Vec<_> = q.items.iter().map(|r| r.disc_title.as_deref()).collect();
+        assert_eq!(titles, [Some("00001"), None, Some("00801"), None]);
     }
 
     #[test]

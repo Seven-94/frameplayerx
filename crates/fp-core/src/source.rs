@@ -295,6 +295,21 @@ pub struct Entry {
     /// new ones.
     #[serde(skip)]
     pub rating: Option<u8>,
+    /// Which of the versions its source has of it to play, for a source that
+    /// leaves that to be kept here; by its details, the one that plays.
+    #[serde(skip)]
+    pub version: Option<Version>,
+}
+
+/// One of the versions a source has of a video, in the source's own words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Version {
+    /// This one, and no other.
+    This(String),
+    /// The one it played from last, or else the nearest there is now.
+    Again(String),
+    /// The nearest to this one, which another episode played from.
+    Like(String),
 }
 
 /// What a video's server says of showing it that neither its file nor a
@@ -417,14 +432,15 @@ impl Entry {
             segments: Vec::new(),
             ids: Vec::new(),
             rating: None,
+            version: None,
         }
     }
 }
 
 /// File extensions treated as video.
 pub const VIDEO_EXTENSIONS: &[&str] = &[
-    "mp4", "m4v", "mkv", "webm", "mov", "avi", "ts", "m2ts", "mts", "ssif", "iso", "flv", "wmv",
-    "mpg", "mpeg", "ogv",
+    "mp4", "m4v", "f4v", "mkv", "mk3d", "webm", "mov", "avi", "divx", "ts", "m2ts", "mts", "m2t",
+    "tp", "trp", "ssif", "iso", "flv", "wmv", "asf", "mpg", "mpeg", "vob", "ogv",
 ];
 
 /// File extensions treated as subtitles.
@@ -514,6 +530,7 @@ mod tests {
     fn classifies_names() {
         assert!(is_video_name("a.MP4"));
         assert!(is_video_name("x.y.mkv"));
+        assert!(is_video_name("Film 3D.MK3D"));
         assert!(!is_video_name("a.funscript"));
         assert!(is_script_name("a.funscript"));
         assert!(is_subtitle_name("a.en.srt"));

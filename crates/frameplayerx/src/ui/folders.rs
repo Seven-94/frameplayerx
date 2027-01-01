@@ -62,6 +62,14 @@ pub struct Browse {
     pub error: Option<String>,
     /// Asked about in place of the error, when that is what it is.
     pub new_key: Option<ServerKey>,
+    /// What the source had to say about this folder.
+    pub notice: Option<String>,
+    /// An add-on's folders, in the order it lists them until `sort` says
+    /// otherwise.
+    pub add_on: bool,
+    pub sort: Option<EntrySort>,
+    /// `entries` as the add-on listed them.
+    pub listed: Vec<Entry>,
     /// Words the names shown must contain.
     pub filter: String,
     /// Play all takes in the videos of every folder below this one.
@@ -77,6 +85,19 @@ pub struct Browse {
 }
 
 impl Browse {
+    /// Shows what an add-on listed.
+    pub fn list(&mut self, listed: Vec<Entry>) {
+        self.listed = listed;
+        self.sort_listed();
+    }
+
+    fn sort_listed(&mut self) {
+        self.entries.clone_from(&self.listed);
+        if let Some(sort) = self.sort {
+            fp_sources::sort_entries_by(&mut self.entries, sort);
+        }
+    }
+
     /// Into folder `name` at `location`; what lists it.
     pub fn enter(&mut self, name: &str, location: String) -> FolderAction {
         self.scrolled.insert(self.location.clone(), self.offset);
@@ -89,6 +110,12 @@ impl Browse {
             source: self.source.clone(),
             location: Some(location),
         }
+    }
+
+    /// Up to the parent folder; `None` at the top.
+    pub(super) fn up(&mut self) -> Option<Back> {
+        let depth = self.stack.len().checked_sub(1)?;
+        Some(self.up_to(depth))
     }
 
     /// Up to the folder `depth` folders below the top (0, the top).
@@ -178,8 +205,10 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
         .iter()
         .filter(|e| e.kind != EntryKind::Other)
         .filter(|e| {
-            let name = e.name.to_lowercase();
-            words.iter().all(|w| name.contains(w.as_str()))
+            // What an add-on says about an item is on show too.
+            let note = e.description.as_deref().filter(|_| b.add_on);
+            let said = format!("{} {}", e.name, note.unwrap_or_default()).to_lowercase();
+            words.iter().all(|w| said.contains(w.as_str()))
         })
         .cloned()
         .collect();
@@ -207,6 +236,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
                 }
                 if queue_all
                     && has_subfolders
+                    && !b.add_on
                     && widgets::chip_icon(
                         ui,
                         Some(icons::FOLDERS),
@@ -217,7 +247,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
                 {
                     b.include_subfolders = !b.include_subfolders;
                 }
-            } else if has_subfolders {
+            } else if has_subfolders && !b.add_on {
                 play_all = widgets::button_sized(
                     ui,
                     Some(icons::PLAY),
@@ -233,26 +263,34 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
         ui.spacing_mut().item_spacing.x = 8.0;
         let filter_changed = page::search_field(ui, &mut b.filter, tr!("folders-search"), 200.0);
         ui.add_space(12.0);
-        let mut sort = v.settings.browse_sort;
-        let sort_changed = page::sort_bar(
-            ui,
-            &[
-                (EntrySort::Name, tr!("sort-name")),
-                (EntrySort::Newest, tr!("sort-newest")),
-                (EntrySort::Oldest, tr!("sort-oldest")),
-                (EntrySort::Largest, tr!("sort-largest")),
-                (EntrySort::Smallest, tr!("sort-smallest")),
-            ],
-            &mut sort,
-        );
-        if sort_changed {
-            v.settings.browse_sort = sort;
-            fp_sources::sort_entries_by(&mut b.entries, sort);
-        }
+        let sort_changed = if b.add_on {
+            add_on_sort(ui, b)
+        } else {
+            let mut sort = v.settings.browse_sort;
+            let changed = page::sort_bar(
+                ui,
+                &[
+                    (EntrySort::Name, tr!("sort-name")),
+                    (EntrySort::Newest, tr!("sort-newest")),
+                    (EntrySort::Oldest, tr!("sort-oldest")),
+                    (EntrySort::Largest, tr!("sort-largest")),
+                    (EntrySort::Smallest, tr!("sort-smallest")),
+                ],
+                &mut sort,
+            );
+            if changed {
+                v.settings.browse_sort = sort;
+                fp_sources::sort_entries_by(&mut b.entries, sort);
+            }
+            changed
+        };
         if v.folder_play_all.is_some() && (filter_changed || sort_changed) {
             v.actions.push(FolderAction::CancelPlayAll);
         }
-        let by_name = v.settings.browse_sort == EntrySort::Name;
+        let by_name = match b.add_on {
+            true => b.sort == Some(EntrySort::Name),
+            false => v.settings.browse_sort == EntrySort::Name,
+        };
         page::count_label(
             ui,
             &counts(&shown),
@@ -268,6 +306,10 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
     if let Some(status) = v.folder_play_all {
         play_all_status(ui, v, status);
     }
+    if let Some(notice) = b.notice.as_ref().filter(|_| !b.loading) {
+        ui.label(RichText::new(format!("{}  {notice}", icons::INFO)).color(theme::WARN));
+    }
+    let mut go: Option<(String, String)> = search_source(ui, v, b);
 
     let queue = |videos: &[&Entry]| -> Vec<OpenRequest> {
         videos
@@ -299,7 +341,9 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
             .filter(|_| queue_all);
         Some(match at {
             None => QueueAction::Play(req).into(),
-            Some(_) if b.include_subfolders && has_subfolders => below(Some(req)).into(),
+            Some(_) if b.include_subfolders && has_subfolders && !b.add_on => {
+                below(Some(req)).into()
+            }
             Some(at) => QueueAction::PlayAll(queue(&videos), at).into(),
         })
     };
@@ -312,7 +356,6 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
             location: b.location.clone(),
         });
     }
-    let mut go: Option<(String, String)> = None;
     // A folder's own place, once its listing is here: the previous one's
     // rows stay on show while it loads.
     let mut area = egui::ScrollArea::vertical()
@@ -338,7 +381,7 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
             });
         }
         for e in &shown {
-            let (open, more) = row(ui, v, e);
+            let (open, more) = row(ui, v, e, b.add_on);
             if more {
                 v.state.playlists.picking = Some(super::Picking {
                     reqs: queue(&[e]),
@@ -361,6 +404,43 @@ pub fn page(ui: &mut egui::Ui, v: &mut View, trail: &[String], b: &mut Browse) -
         v.actions.push(b.enter(&name, location));
     }
     back
+}
+
+/// The sorts an add-on's folders have; whether another was picked.
+fn add_on_sort(ui: &mut egui::Ui, b: &mut Browse) -> bool {
+    let changed = page::sort_bar(
+        ui,
+        &[
+            (None, tr!("sort-as-listed")),
+            (Some(EntrySort::Name), tr!("sort-name")),
+            (Some(EntrySort::Newest), tr!("sort-newest")),
+            (Some(EntrySort::Largest), tr!("sort-largest")),
+        ],
+        &mut b.sort,
+    );
+    if changed {
+        b.sort_listed();
+    }
+    changed
+}
+
+/// Offers to look for what was typed in all of an add-on's source, where it
+/// can; the name and location of the results, once pressed.
+fn search_source(ui: &mut egui::Ui, v: &View, b: &Browse) -> Option<(String, String)> {
+    let text = Some(b.filter.trim()).filter(|t| b.add_on && !t.is_empty())?;
+    let source = v.services.opener.source(&b.source)?;
+    let results = source.search_location(text)?;
+    let label = tr!("folders-search-all", source = source.name(), text = text);
+    let pressed = widgets::button_sized(
+        ui,
+        Some(icons::MAGNIFYING_GLASS),
+        &label,
+        Kind::Secondary,
+        44.0,
+    )
+    .clicked();
+    let entered = ui.input(|i| i.key_pressed(egui::Key::Enter));
+    (pressed || entered).then(|| (tr!("folders-found", text = text), results))
 }
 
 fn play_all_status(ui: &mut egui::Ui, v: &mut View, status: PlayAllStatus) {
@@ -409,7 +489,7 @@ fn letter_start(shown: &[Entry], letter: char) -> usize {
 }
 
 /// "3 folders · 12 videos".
-fn counts(shown: &[Entry]) -> String {
+pub(super) fn counts(shown: &[Entry]) -> String {
     let count = |k| shown.iter().filter(|e| e.kind == k).count();
     let (folders, videos) = (count(EntryKind::Directory), count(EntryKind::Video));
     let mut parts = Vec::new();
@@ -452,12 +532,30 @@ fn watch_marks(painter: &egui::Painter, pic: egui::Rect, e: &Entry) {
     }
 }
 
+/// Paints picture `key` in `tile`, a poster whole; whether it is there yet.
+fn add_on_picture(painter: &egui::Painter, tile: egui::Rect, v: &mut View, key: &str) -> bool {
+    let Some(tex) = v.thumbs.get(key) else {
+        return false;
+    };
+    let [w, h] = tex.size().map(|n| n.max(1) as f32);
+    if h <= w {
+        super::thumbs::paint_cover_rounded(painter, tile, &tex, 10);
+        return true;
+    }
+    painter.rect_filled(tile, egui::CornerRadius::same(10), theme::SURFACE_2);
+    let size = Vec2::new(tile.height() * w / h, tile.height());
+    let poster = egui::Rect::from_center_size(tile.center(), size);
+    super::thumbs::paint_cover_rounded(painter, poster, &tex, 4);
+    true
+}
+
 /// Height of a folder's or video's row.
 const ROW: f32 = 88.0;
 
-/// One folder or video: whether it was clicked, and whether a video's "…"
-/// was (Play next, Add to queue, Add to playlist).
-fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
+/// One folder or video, or a file to choose: whether it was clicked, and
+/// whether a video's "…" was (Play next, Add to queue, Add to playlist). Those
+/// of an add-on also have what it says about them, and its folders a picture.
+pub(super) fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry, add_on: bool) -> (bool, bool) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click());
     if !ui.is_rect_visible(rect) {
         return (false, false);
@@ -472,48 +570,59 @@ fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
         theme::SURFACE.gamma_multiply(t),
     );
     let thumb = egui::Rect::from_min_size(rect.min + Vec2::new(10.0, 8.0), Vec2::new(128.0, 72.0));
+    let icon_tile = |icon, font, color| {
+        painter.rect_filled(thumb, egui::CornerRadius::same(10), theme::SURFACE_2);
+        painter.text(thumb.center(), Align2::CENTER_CENTER, icon, font, color);
+    };
+    let picture = e.thumbnail_url.as_deref().filter(|_| add_on);
     match e.kind {
+        _ if picture.is_some_and(|p| add_on_picture(&painter, thumb, v, p)) => {
+            watch_marks(&painter, thumb, e);
+        }
         EntryKind::Directory => {
-            painter.rect_filled(thumb, egui::CornerRadius::same(10), theme::SURFACE_2);
-            painter.text(
-                thumb.center(),
-                Align2::CENTER_CENTER,
-                icons::FOLDER_SIMPLE,
-                theme::icon_fill(34.0),
-                theme::WARN,
-            );
+            icon_tile(icons::FOLDER_SIMPLE, theme::icon_fill(34.0), theme::WARN);
+        }
+        EntryKind::Other => {
+            let icon = match super::path_picker::is_zip(&e.name) {
+                true => icons::PUZZLE_PIECE,
+                false => icons::KEY,
+            };
+            icon_tile(icon, theme::icon(28.0), theme::TEXT_2);
         }
         _ => {
             match e.thumbnail_url.as_deref().and_then(|u| v.thumbs.get(u)) {
                 Some(tex) => super::thumbs::paint_cover_rounded(&painter, thumb, &tex, 10),
-                None => {
-                    painter.rect_filled(thumb, egui::CornerRadius::same(10), theme::SURFACE_2);
-                    painter.text(
-                        thumb.center(),
-                        Align2::CENTER_CENTER,
-                        icons::FILM_STRIP,
-                        theme::icon(28.0),
-                        theme::TEXT_3,
-                    );
-                }
+                None => icon_tile(icons::FILM_STRIP, theme::icon(28.0), theme::TEXT_3),
             }
             watch_marks(&painter, thumb, e);
         }
     }
-    let title = if e.kind == EntryKind::Directory {
-        e.name.clone()
-    } else {
+    let title = if e.kind == EntryKind::Video {
         display_title(&e.name)
+    } else {
+        e.name.clone()
     };
-    painter.text(
-        thumb.right_center() + Vec2::new(18.0, -12.0),
-        Align2::LEFT_CENTER,
+    // Up to the "…" of a video, or a folder's caret.
+    let end = if e.kind == EntryKind::Video {
+        112.0
+    } else {
+        48.0
+    };
+    let room = (rect.right() - end) - (thumb.right() + 18.0);
+    let line = |y: f32, text: String, font, color| {
+        let g = widgets::one_line(&painter, text, font, color, room);
+        let at = thumb.right_center() + Vec2::new(18.0, y - g.size().y / 2.0);
+        painter.galley(at, g, color);
+    };
+    line(
+        -12.0,
         title,
         theme::font(Weight::SemiBold, 18.0),
         theme::TEXT,
     );
     let mut facts = Vec::new();
-    if e.kind == EntryKind::Directory {
+    let note = e.description.as_ref().filter(|_| add_on);
+    if e.kind == EntryKind::Directory && note.is_none() {
         facts.push(tr!("sources-folder").to_string());
     }
     if let Some(f) = e.format {
@@ -522,7 +631,7 @@ fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
     if let Some(d) = e.duration {
         facts.push(fmt_time(d));
     }
-    if let Some(s) = e.size {
+    if let Some(s) = e.size.filter(|_| e.kind == EntryKind::Video) {
         facts.push(fmt_size(s));
     }
     if let Some(t) = e.modified {
@@ -531,9 +640,9 @@ fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
     if !e.scripts.is_empty() && v.settings.haptics_enabled {
         facts.push("haptics".into());
     }
-    painter.text(
-        thumb.right_center() + Vec2::new(18.0, 13.0),
-        Align2::LEFT_CENTER,
+    facts.extend(note.cloned());
+    line(
+        13.0,
         facts.join("  ·  "),
         theme::font(Weight::Regular, 15.0),
         theme::TEXT_2,
@@ -541,10 +650,10 @@ fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
     painter.text(
         rect.right_center() - Vec2::new(24.0, 0.0),
         Align2::CENTER_CENTER,
-        if e.kind == EntryKind::Directory {
-            icons::CARET_RIGHT
-        } else {
-            icons::PLAY
+        match e.kind {
+            EntryKind::Directory => icons::CARET_RIGHT,
+            EntryKind::Video => icons::PLAY,
+            EntryKind::Other => icons::CHECK,
         },
         theme::icon(22.0),
         theme::TEXT_3.lerp_to_gamma(Color32::WHITE, t),
@@ -582,6 +691,28 @@ fn row(ui: &mut egui::Ui, v: &mut View, e: &Entry) -> (bool, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_add_ons_folder_keeps_its_order_until_another_is_picked() {
+        let names =
+            |b: &Browse| -> Vec<String> { b.entries.iter().map(|e| e.name.clone()).collect() };
+        let listed = ["Popular", "New", "By genre"].map(|n| fp_sources::dir_entry(n, n, None));
+        let mut b = Browse {
+            add_on: true,
+            ..Browse::default()
+        };
+        b.list(listed.to_vec());
+        assert_eq!(names(&b), ["Popular", "New", "By genre"]);
+        b.sort = Some(EntrySort::Name);
+        b.sort_listed();
+        assert_eq!(names(&b), ["By genre", "New", "Popular"]);
+        // The next folder is sorted so too, and the first one's order isn't lost.
+        b.list(listed[..2].to_vec());
+        assert_eq!(names(&b), ["New", "Popular"]);
+        b.sort = None;
+        b.sort_listed();
+        assert_eq!(names(&b), ["Popular", "New"]);
+    }
 
     #[test]
     fn a_letter_goes_among_whichever_there_is_more_of() {

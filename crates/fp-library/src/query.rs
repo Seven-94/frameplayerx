@@ -117,6 +117,9 @@ impl Query {
     }
 }
 
+/// Leaves out the titles of a disc image but its main one.
+const NOT_A_DISC_TITLE: &str = "m.location NOT GLOB '*#title=[0-9]*'";
+
 /// The light-weight row used for filtering and ranking.
 struct Candidate {
     id: i64,
@@ -187,6 +190,9 @@ fn filter_sql(q: &Query, hidden: &Hidden) -> (String, Vec<Value>) {
             vec!["?"; q.sources.len()].join(",")
         ));
         params.extend(q.sources.iter().map(|s| Value::Text(s.clone())));
+        // What a source has is its files; a disc's other titles are in the
+        // history.
+        clauses.push(NOT_A_DISC_TITLE.into());
     }
     for tag in normalize_tags(&q.tags) {
         // tags.name is declared COLLATE NOCASE, so `=` ignores case.
@@ -361,7 +367,8 @@ fn ranked(conn: &Connection, q: &Query, hidden: &Hidden) -> Result<Vec<Candidate
         } else {
             let location: String = r.get(2)?;
             let tags: String = r.get(3)?;
-            match score(&terms, &query_lower, &title, &tags, &location) {
+            let (file, _) = fp_core::disc::split(&location);
+            match score(&terms, &query_lower, &title, &tags, file) {
                 Some(s) => s,
                 None => continue,
             }

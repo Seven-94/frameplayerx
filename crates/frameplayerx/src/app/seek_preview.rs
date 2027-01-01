@@ -6,6 +6,7 @@ use super::panels::panel;
 use super::*;
 use crate::ui::player::SeekHover;
 use crate::ui::{theme, widgets};
+use fp_media::DiscPick;
 
 pub(super) struct SeekPreview {
     pub(super) panel: Panel,
@@ -68,11 +69,18 @@ impl App {
                 && playback.transcoding.is_none()
                 && !playback.one_reader
             {
+                let info = playback.player.info();
                 playback.trickplay = Some(playback::trickplay::Preview::live(
                     self.services.opener.clone(),
                     playback.request.opened_through(),
                     playback.request.location.clone(),
-                    playback.player.info().video,
+                    fp_media::thumb::PicturesOf {
+                        disc: DiscPick {
+                            title: info.disc_title.clone(),
+                            main: None,
+                        },
+                        video: info.video,
+                    },
                 ));
             }
             if let Some(preview) = playback.trickplay.as_mut() {

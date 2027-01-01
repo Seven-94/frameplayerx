@@ -9,7 +9,8 @@ use crate::services::Opener;
 use fp_core::source::{Entry, EntryKind, SubtitleFile};
 use fp_core::sync::lock;
 use fp_core::volume;
-use fp_library::{Download, DownloadState, Library, MediaId};
+use fp_library::{Download, DownloadState, Library, MediaId, MediaRecord};
+use fp_sources::media_identity::MediaIdentity;
 use std::collections::{HashMap, HashSet};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -160,6 +161,37 @@ pub fn new_folder(root: &str) -> String {
     format!("{}/{}", root.trim_end_matches('/'), folder_key())
 }
 
+/// The series, season and number of a media server's episode, from the title
+/// its row has.
+pub fn episode(r: &MediaRecord) -> Option<(String, (Option<u32>, u32))> {
+    let named = Entry::new(&r.title, &r.location, EntryKind::Video);
+    let of = MediaIdentity::from_entry(&named);
+    Some((of.series_title?, (of.season, of.episode?)))
+}
+
+/// What to play after downloaded episode `id` while its server can't say: the
+/// next episode of the series that is downloaded too, past any that aren't.
+pub fn next_episode(library: &Library, source_id: &str, id: MediaId) -> Option<MediaRecord> {
+    let downloads = library
+        .downloads_of(source_id)
+        .inspect_err(|e| log::warn!("downloads of {source_id}: {e}"))
+        .ok()?;
+    let playing = downloads.iter().find(|(r, _)| r.id == id)?;
+    let (series, now) = episode(&playing.0)?;
+    downloads
+        .into_iter()
+        .filter(|(_, d)| {
+            d.state == DownloadState::Done
+                && path_of(&d.video_location()).is_some_and(|p| p.is_file())
+        })
+        .filter_map(|(r, _)| {
+            let (of, number) = episode(&r)?;
+            (of == series && number > now).then_some((number, r))
+        })
+        .min_by_key(|(number, _)| *number)
+        .map(|(_, r)| r)
+}
+
 /// How the download under way is going.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Progress {
@@ -291,6 +323,11 @@ impl Downloads {
         }
     }
 
+    /// Whether downloads wait for a video that streams.
+    pub fn streaming(&self) -> bool {
+        lock(&self.shared.state).streaming
+    }
+
     /// The download under way.
     pub fn progress(&self) -> Option<Progress> {
         lock(&self.shared.state).current
@@ -311,16 +348,20 @@ impl Downloads {
         lock(&self.events).try_iter().collect()
     }
 
-    /// Stops and forgets video `id`'s download, deleting its files; the
-    /// video and its history stay. Touches the disk, so not on the frame
-    /// loop.
-    pub fn remove(&self, id: MediaId) -> fp_library::Result<()> {
-        let folder = self.forget(id)?;
-        if let Some(folder) = folder {
-            delete_folder(&folder);
-        }
+    /// Stops and forgets the downloads of videos `ids`, deleting their
+    /// files; the videos and their history stay. Touches the disk, so not on
+    /// the frame loop.
+    pub fn remove(&self, ids: &[MediaId]) -> fp_library::Result<()> {
+        // All forgotten before any is deleted, or the next of them would
+        // start meanwhile.
+        let mut folders = Vec::new();
+        let forgotten = ids.iter().try_for_each(|id| {
+            folders.extend(self.forget(*id)?);
+            Ok(())
+        });
+        delete_folders(&folders);
         self.wake();
-        Ok(())
+        forgotten
     }
 
     /// Stops and forgets video `id`'s download, as its video is about to
@@ -553,7 +594,11 @@ impl Worker {
                 continue;
             }
             match self.next() {
-                Some((location, d)) => self.download(&location, d),
+                Some((location, d)) => {
+                    self.download(&location, d);
+                    // Its state in the library is the new one only now.
+                    self.shared.bump();
+                }
                 None => {
                     if !self.sleep(Duration::from_secs(30)) {
                         return;
@@ -840,7 +885,7 @@ impl Worker {
         &self,
         source: &dyn fp_sources::Source,
         entry: &Entry,
-        record: &fp_library::MediaRecord,
+        record: &MediaRecord,
         d: &Download,
         folder: &Path,
         file: &str,
@@ -1103,7 +1148,7 @@ mod tests {
         let read = opener.open_in(Some("nas"), FILM).unwrap();
         assert_eq!(read.describe(), video.display().to_string());
 
-        downloads.remove(id).unwrap();
+        downloads.remove(&[id]).unwrap();
         assert!(!video.exists());
         assert!(library.download(id).unwrap().is_none());
         assert!(library.get(id).unwrap().is_some(), "the video stays");
@@ -1171,6 +1216,46 @@ mod tests {
         library.retry_download(id).unwrap();
         downloads.wake();
         wait_for(&library, id, DownloadState::Done);
+    }
+
+    #[test]
+    fn with_no_server_the_next_episode_is_the_next_one_downloaded() {
+        let scratch = Scratch::new();
+        let library = Library::open_in_memory().unwrap();
+        let add = |title: &str, source: &str, done: bool| {
+            let video = MediaUpsert {
+                title: title.into(),
+                ..MediaUpsert::new(format!("mb:{source}#item={title}"), source)
+            };
+            let id = library.upsert(&video).unwrap().id;
+            let folder = new_folder(&scratch.root());
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(format!("{folder}/v.mkv"), b"video").unwrap();
+            library.add_download(id, &folder, "v.mkv", None).unwrap();
+            if done {
+                library.finish_download(id, 5).unwrap();
+            }
+            (id, folder)
+        };
+        let next = |id| next_episode(&library, "jf", id).map(|r| r.title);
+        // Out of order, as they may have been asked for.
+        let (last, _) = add("Show S2:E1 · Back", "jf", true);
+        let (tenth, gone) = add("Show S1:E10 · Ten", "jf", true);
+        let (second, _) = add("Show S1:E2 · Two", "jf", true);
+        let (first, _) = add("Show S1:E1 · One", "jf", true);
+        add("Show S1:E3 · Under way", "jf", false);
+        add("Other Show S1:E3 · Not this one", "jf", true);
+        add("Show S1:E4 · On another server", "plex", true);
+        let (film, _) = add("A Film", "jf", true);
+
+        assert_eq!(next(first).as_deref(), Some("Show S1:E2 · Two"));
+        assert_eq!(next(second).as_deref(), Some("Show S1:E10 · Ten"));
+        assert_eq!(next(tenth).as_deref(), Some("Show S2:E1 · Back"));
+        assert_eq!(next(last), None);
+        assert_eq!(next(film), None);
+        // On a card that is out, say.
+        std::fs::remove_dir_all(gone).unwrap();
+        assert_eq!(next(second).as_deref(), Some("Show S2:E1 · Back"));
     }
 
     #[test]

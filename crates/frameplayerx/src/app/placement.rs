@@ -9,8 +9,8 @@ use crate::settings::{
     ADJUST_BESIDE_DEG, BAR_DOWN_DEG, PERF_DISTANCE, PanelOffsets, straight_down,
 };
 use crate::world::{
-    anchor_facing, anchor_from_head, follow, place, place_around, place_below, player_frame,
-    screen_lift_deg, turned_with_picture,
+    anchor_facing, anchor_from_head, follow, heading, place, place_around, place_below,
+    player_frame, screen_lift_deg, turned_with_picture,
 };
 use fp_core::format::Projection;
 use fp_core::view::ViewSettings;
@@ -160,13 +160,7 @@ impl App {
                 self.placement.room.anchor = Some(anchor);
                 // The surroundings stay in the room from here, level, however
                 // the anchor follows the head.
-                let ahead = anchor.to_scale_rotation_translation().1 * Vec3::NEG_Z;
-                let turn = (-ahead.x).atan2(-ahead.z);
-                let turn = if ahead.x.hypot(ahead.z) > 1e-3 {
-                    turn
-                } else {
-                    0.0
-                };
+                let turn = heading(anchor.to_scale_rotation_translation().1);
                 self.placement.room.surroundings = Some((pos, Quat::from_rotation_y(turn)));
                 self.placement.recenter = false;
             } else if let Some(anchor) = self.placement.room.anchor

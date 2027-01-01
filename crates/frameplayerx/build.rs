@@ -10,15 +10,13 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN/lib");
         println!("cargo:rustc-link-arg-bins=-Wl,--disable-new-dtags");
     }
-    // Windows' 1 MB is too little to go from one profile's app to the next.
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // Windows' 1 MB is too little to go from one profile's app to the next.
         println!("cargo:rustc-link-arg-bins=/STACK:8388608");
+        windows_resources();
     }
-    #[cfg(windows)]
-    windows_resources();
 }
 
-#[cfg(windows)]
 fn windows_resources() {
     const ICON: &str = "../../assets/windows/frameplayerx.ico";
     println!("cargo:rerun-if-changed={ICON}");

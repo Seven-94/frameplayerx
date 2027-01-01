@@ -1794,12 +1794,38 @@ pub fn carousel(
     title: &str,
     count: Option<usize>,
     n: usize,
-    mut add: impl FnMut(&mut egui::Ui, usize),
+    add: impl FnMut(&mut egui::Ui, usize),
 ) {
     if n == 0 {
         return;
     }
     section_title(ui, title, count);
+    strip(ui, title, n, add);
+}
+
+/// [`section_title`] with a button to all of what its row starts; whether
+/// that was pressed.
+pub fn section_title_of_more(ui: &mut egui::Ui, title: &str) -> bool {
+    let pressed = ui
+        .horizontal(|ui| {
+            let height = 36.0;
+            ui.set_min_height(height);
+            let room = ui.available_width() - 140.0;
+            let font = theme::font(Weight::SemiBold, 22.0);
+            widgets::title_line(ui, title, font, theme::TEXT, room);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let label = tr!("catalog-view-all");
+                widgets::button_sized(ui, None, label, widgets::Kind::Secondary, height).clicked()
+            })
+            .inner
+        })
+        .inner;
+    ui.add_space(6.0);
+    pressed
+}
+
+/// A row of `n` items that scrolls sideways, told from others by `name`.
+pub fn strip(ui: &mut egui::Ui, name: &str, n: usize, mut add: impl FnMut(&mut egui::Ui, usize)) {
     // Room for a pointed-at card, as in `scroll`, and above it for its lift.
     egui::Frame::new()
         .outer_margin(egui::Margin {
@@ -1810,7 +1836,7 @@ pub fn carousel(
         })
         .show(ui, |ui| {
             egui::ScrollArea::horizontal()
-                .id_salt(title)
+                .id_salt(name)
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .show_rail(ui, |ui| {
                     egui::Frame::new()
@@ -2307,24 +2333,30 @@ mod tests {
 pub struct RowResponse {
     pub on_screen: bool,
     pub open: bool,
+    /// Its "…" was clicked.
+    pub more: bool,
     pub up: bool,
     pub down: bool,
     pub remove: bool,
 }
 
-/// A video in an ordered list (Up next, a playlist): its picture, title and
-/// facts, marked while it is the `current` one, with buttons on the right to
-/// move it up or down and take it out (not the current one). A click
+/// A video in an ordered list (Up next, a playlist).
+pub struct ListRow<'a> {
+    pub thumb: Option<&'a str>,
+    pub title: &'a str,
+    pub facts: &'a str,
+    /// It is the one playing: marked, and not to be taken out.
+    pub current: bool,
+    pub first: bool,
+    pub last: bool,
+    /// It has details, opened by its "…".
+    pub more: bool,
+}
+
+/// A [`ListRow`]: its picture, title and facts, with buttons on the right
+/// for its details, to move it up or down and to take it out. A click
 /// anywhere else opens it.
-pub fn list_row(
-    ui: &mut egui::Ui,
-    thumbs: &mut Thumbs,
-    thumb: Option<&str>,
-    title: &str,
-    facts: &str,
-    current: bool,
-    (first, last): (bool, bool),
-) -> RowResponse {
+pub fn list_row(ui: &mut egui::Ui, thumbs: &mut Thumbs, row: &ListRow) -> RowResponse {
     let (rect, resp) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 88.0), Sense::click());
     if !ui.is_rect_visible(rect) {
@@ -2333,21 +2365,21 @@ pub fn list_row(
     let t = ui
         .ctx()
         .animate_bool_with_time(resp.id, resp.hovered(), 0.12);
-    let fill = if current {
+    let fill = if row.current {
         theme::SURFACE_2
     } else {
         theme::SURFACE.gamma_multiply(t)
     };
     ui.painter()
         .rect_filled(rect, egui::CornerRadius::same(14), fill);
-    if current {
+    if row.current {
         let bar = egui::Rect::from_min_size(rect.min + Vec2::new(0.0, 16.0), Vec2::new(4.0, 56.0));
         ui.painter()
             .rect_filled(bar, egui::CornerRadius::same(2), theme::ACCENT);
     }
     let pic = egui::Rect::from_min_size(rect.min + Vec2::new(14.0, 8.0), Vec2::new(128.0, 72.0));
-    picture(ui, thumbs, thumb, pic, 10, icons::FILM_STRIP);
-    // Buttons from the right: take out, down, up.
+    picture(ui, thumbs, row.thumb, pic, 10, icons::FILM_STRIP);
+    // Buttons from the right: take out, down, up, details.
     let mut out = RowResponse {
         on_screen: true,
         ..RowResponse::default()
@@ -2376,9 +2408,10 @@ pub fn list_row(
         );
         b.tip(tip).clicked()
     };
-    out.remove = button(icons::X, "Take out", !current, "remove");
-    out.down = button(icons::CARET_DOWN, "Move down", !last, "down");
-    out.up = button(icons::CARET_UP, "Move up", !first, "up");
+    out.remove = button(icons::X, tr!("queue-take-out"), !row.current, "remove");
+    out.down = button(icons::CARET_DOWN, tr!("queue-move-down"), !row.last, "down");
+    out.up = button(icons::CARET_UP, tr!("queue-move-up"), !row.first, "up");
+    out.more = button(icons::DOTS_THREE, tr!("jf-details"), row.more, "more");
     let room = (x - pic.right() - 30.0).max(40.0);
     let line = |text: &str, font: egui::FontId, color: Color32| {
         let mut job = egui::text::LayoutJob::single_section(
@@ -2388,8 +2421,8 @@ pub fn list_row(
         job.wrap = egui::text::TextWrapping::truncate_at_width(room);
         ui.fonts(|f| f.layout_job(job))
     };
-    let title = line(title, theme::font(Weight::SemiBold, 18.0), theme::TEXT);
-    let facts = line(facts, theme::font(Weight::Regular, 15.0), theme::TEXT_2);
+    let title = line(row.title, theme::font(Weight::SemiBold, 18.0), theme::TEXT);
+    let facts = line(row.facts, theme::font(Weight::Regular, 15.0), theme::TEXT_2);
     let left = pic.right() + 18.0;
     ui.painter()
         .galley(egui::pos2(left, rect.center().y - 24.0), title, theme::TEXT);
@@ -2398,6 +2431,6 @@ pub fn list_row(
         facts,
         theme::TEXT_2,
     );
-    out.open = resp.clicked() && !(out.up || out.down || out.remove);
+    out.open = resp.clicked() && !(out.more || out.up || out.down || out.remove);
     out
 }

@@ -63,13 +63,19 @@ impl App {
         let Some(b) = self.ui.sources.folder_mut() else {
             return;
         };
+        b.add_on = src.kind() == fp_sources::SourceKind::AddOn;
         b.location = location.clone();
         b.loading = true;
         b.error = None;
         b.new_key = None;
         let lib = self.services.library.clone();
+        let picking = self.ui.sources.picker().map(|p| p.what);
         self.jobs.spawn("list", move || {
             let result = src.list(location.as_deref()).map(|mut e| {
+                if let Some(what) = picking {
+                    what.sift(&mut e);
+                    return e;
+                }
                 // Rows saved without the identities this listing taught the
                 // source get them before they are looked up.
                 if src.learns_locations()
@@ -103,6 +109,7 @@ impl App {
                 e
             });
             let new_key = result.as_ref().err().and_then(new_key);
+            let notice = src.notice(location.as_deref());
             let result = result.map_err(|e| {
                 let removable = source == crate::services::REMOVABLE_SOURCE;
                 match e {
@@ -118,6 +125,7 @@ impl App {
                 location,
                 result,
                 new_key,
+                notice,
             }
         });
     }
@@ -129,7 +137,13 @@ impl App {
         location: Option<&str>,
         result: Result<Vec<fp_core::source::Entry>, String>,
         new_key: Option<ui::ServerKey>,
+        notice: Option<String>,
     ) {
+        // Choosing a folder has no other order to pick.
+        let sort = match self.ui.sources.picker() {
+            Some(_) => fp_sources::EntrySort::Name,
+            None => self.settings.browse_sort,
+        };
         let Some(b) = self
             .ui
             .sources
@@ -140,10 +154,15 @@ impl App {
         };
         b.loading = false;
         b.new_key = new_key;
+        b.notice = notice.filter(|_| result.is_ok());
         match result {
             Ok(mut e) => {
-                fp_sources::sort_entries_by(&mut e, self.settings.browse_sort);
-                b.entries = e;
+                if b.add_on {
+                    b.list(e);
+                } else {
+                    fp_sources::sort_entries_by(&mut e, sort);
+                    b.entries = e;
+                }
                 b.error = None;
             }
             Err(e) => b.error = Some(e),

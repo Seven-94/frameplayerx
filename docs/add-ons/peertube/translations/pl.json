@@ -1,0 +1,8 @@
+{
+  "server": "Serwer",
+  "server-help": "Dowolny serwer PeerTube. Na tym są otwarte filmy Blendera.",
+  "newest": "Nowe",
+  "most-watched": "Najczęściej oglądane",
+  "answered": "Serwer odpowiedział: {status}",
+  "not-peertube": "Pod tym adresem nie ma serwera PeerTube"
+}

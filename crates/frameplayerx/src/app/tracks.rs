@@ -3,10 +3,13 @@
 use super::App;
 use crate::playback::{self, MAX_DELAY_MS, OpenRequest, Quality, Timing, TrackKind};
 use crate::ui::TrackAction;
+use fp_library::PickedTracks;
 
 impl App {
     pub(super) fn track_action(&mut self, a: TrackAction) {
         match a {
+            TrackAction::DiscTitle(id) => self.play_disc_title(id),
+            TrackAction::MainTitle => self.make_main_title(),
             TrackAction::Video(i) => self.play_video_track(i),
             TrackAction::Audio(i) => self.select_audio(i),
             TrackAction::SourceAudio(id) => self.play_source_track(Some(id), None),
@@ -50,6 +53,52 @@ impl App {
             p.save_tracks(&self.services.library);
             p.apply_timing();
         }
+    }
+
+    /// Plays title `id` of the disc, a video of its own: from where it was
+    /// left, with what was picked for it.
+    fn play_disc_title(&mut self, id: String) {
+        let Some(p) = &self.playback else {
+            return;
+        };
+        if p.player.info().disc_title.as_ref() == Some(&id) {
+            return;
+        }
+        let title = (p.main_title.as_ref() != Some(&id)).then_some(id);
+        let req = OpenRequest {
+            picked: PickedTracks::default(),
+            start_at: None,
+            source_audio: None,
+            source_subtitle: None,
+            ..p.request_from_here().for_disc_title(title)
+        };
+        self.reopen_on_another_title(req);
+    }
+
+    /// Makes the title playing the disc's main one: the one its image opens
+    /// with, and is in its folder.
+    fn make_main_title(&mut self) {
+        let Some(p) = &mut self.playback else {
+            return;
+        };
+        let playing = p.player.info().disc_title.clone();
+        let (Some(id), Some(was), Some(now)) = (p.record_id, p.main_title.clone(), playing) else {
+            return;
+        };
+        if was == now {
+            return;
+        }
+        let library = &self.services.library;
+        let r = library.make_main_title(id, &was);
+        if r.is_ok() {
+            if let Ok(Some(r)) = library.get(id) {
+                p.title = r.title;
+            }
+            p.request = std::mem::take(&mut p.request).for_disc_title(None);
+            (self.queue).main_title_changed(&p.request.location, &was, &now);
+            p.main_title = Some(now);
+        }
+        self.library_changed("the main title", |e| tr!("error-save-change", error = e), r);
     }
 
     /// Plays video stream `stream` of the file from where it is, and keeps

@@ -12,7 +12,8 @@ const playing = (clip) => clip.dataset.playing !== undefined;
 function start(clip) {
   if (playing(clip)) return;
   clip.dataset.playing = "";
-  clip.querySelector("button").setAttribute("aria-label", "Stop the clip");
+  const button = clip.querySelector("button");
+  button.setAttribute("aria-label", button.dataset.sayStop);
   clip.querySelector("video").play().catch((error) => {
     // stop() aborts a clip that is still loading, which may have started again.
     if (error.name !== "AbortError") stop(clip);
@@ -22,7 +23,8 @@ function start(clip) {
 function stop(clip) {
   if (!playing(clip)) return;
   delete clip.dataset.playing;
-  clip.querySelector("button").setAttribute("aria-label", "Play the clip");
+  const button = clip.querySelector("button");
+  button.setAttribute("aria-label", button.dataset.sayPlay);
   clip.querySelector("video").load();
 }
 

@@ -3,6 +3,7 @@
 //! as an [`Action`] for the app to apply.
 
 mod actions;
+mod add_on_form;
 pub mod catalog;
 mod confirm;
 pub mod controller_map;
@@ -22,6 +23,7 @@ pub mod library;
 pub mod local;
 pub mod opening;
 pub mod page;
+pub mod path_picker;
 pub mod perf;
 pub mod player;
 pub mod playlists;
@@ -41,6 +43,7 @@ pub mod whats_new;
 pub mod widgets;
 
 pub use actions::{Action, Actions};
+pub use add_on_form::Check as AddOnCheck;
 pub use catalog::CatalogAction;
 pub use controller_map::RemapSlot;
 pub use delete_file::{DeleteAction, DeleteTarget, ServerCheck};
@@ -161,6 +164,13 @@ impl UiState {
     /// Opens video `id`'s details page on the tab showing.
     pub fn open_details(&mut self, id: MediaId) {
         self.details.open = Some((self.screen, id));
+        self.details.queue_row = None;
+    }
+
+    /// Opens the details of video `id`, at `row` of Up next.
+    pub fn open_queued_details(&mut self, id: MediaId, row: usize) {
+        self.open_details(id);
+        self.details.queue_row = Some(row);
     }
 
     /// Closes the details page open on tab `s`, if any.

@@ -1082,6 +1082,7 @@ fn cinema_lights_and_stereo_video_render_behind_panel_quads() {
             lights_down,
             curvature: 0.0,
             size: 1,
+            film_light: 0.0,
         };
         p.cinema = Some(room(0.0, 1.0));
         let dim = render(&mut r, &mut e, Some(&sbs), &p, &[panel]);
@@ -1128,6 +1129,87 @@ fn cinema_lights_and_stereo_video_render_behind_panel_quads() {
 }
 
 #[test]
+fn the_film_lights_a_cinema_in_its_own_colours() {
+    let Some((mut r, mut e)) = setup() else {
+        return;
+    };
+    let red_left = frame(160, 90, |u, _| if u < 0.5 { [240, 10, 10] } else { [0; 3] });
+    let black = frame(160, 90, |_, _| [0; 3]);
+    let rooms = CinemaRoom::ALL.into_iter().filter(|r| r.is_available());
+    for room in rooms.filter(|r| r.film_light()) {
+        let started = Instant::now();
+        while !r.load_cinema(room) {
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the room loads"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut p = params(
+            Projection::Flat,
+            StereoLayout::Mono,
+            ViewSettings::default(),
+        );
+        let seat = room.seat(room.rows() / 2);
+        let viewer =
+            Mat4::from_translation(Vec3::Y * 1.6) * Mat4::from_rotation_x(-40f32.to_radians());
+        let pose = room.pose(viewer, seat);
+        p.screen_pose = pose * Mat4::from_translation(room.screen_centre(1));
+        p.background = [0.0, 0.0, 0.0, 1.0];
+        // Red, green and blue in the left and right thirds of the ceiling, which is
+        // grey, with none of the room's own light left on.
+        let mut thirds = |film_light, picture: &Arc<fp_media::VideoFrame>, settle: u64| {
+            p.cinema = Some(CinemaParams {
+                room,
+                pose,
+                seat,
+                lights: 0.0,
+                lights_down: 0.0,
+                curvature: 0.0,
+                size: 1,
+                film_light,
+            });
+            // The colours come back once their frame slot comes round again.
+            for _ in 0..3 {
+                render(&mut r, &mut e, Some(picture), &p, &[]);
+                std::thread::sleep(Duration::from_millis(settle));
+            }
+            let [eye, _] = render(&mut r, &mut e, Some(picture), &p, &[]);
+            let sum = |from: u32| {
+                let mut sum = [0u32; 3];
+                for y in 0..SIZE / 3 {
+                    for x in from..from + SIZE / 3 {
+                        for (sum, c) in sum.iter_mut().zip(px(&eye, x, y)) {
+                            *sum += u32::from(c);
+                        }
+                    }
+                }
+                sum
+            };
+            (sum(0), sum(SIZE - SIZE / 3))
+        };
+        let (left, right) = thirds(1.0, &red_left, 300);
+        assert!(
+            left[0] > 500 && left[0] > right[0] + right[0] / 20 && left[1] + left[2] < left[0] / 10,
+            "{room:?}: {left:?} {right:?}"
+        );
+        let (twice, _) = thirds(2.0, &red_left, 300);
+        assert!(
+            twice[0] > left[0] + left[0] / 5,
+            "{room:?} twice as strong: {twice:?} {left:?}"
+        );
+        let (left, right) = thirds(0.0, &red_left, 0);
+        assert_eq!((left, right), ([0; 3], [0; 3]), "{room:?} without it");
+        let (left, right) = thirds(1.0, &black, 500);
+        assert!(
+            left[0] + right[0] < 20,
+            "{room:?} by a black picture: {left:?} {right:?}"
+        );
+    }
+    e.destroy(&r);
+}
+
+#[test]
 fn a_park_keeps_its_sky_while_its_lights_go_down() {
     let park = CinemaRoom::Park;
     if !park.is_available() {
@@ -1163,6 +1245,7 @@ fn a_park_keeps_its_sky_while_its_lights_go_down() {
             lights_down,
             curvature: 0.0,
             size: 1,
+            film_light: 0.0,
         });
         let [eye, _] = render(&mut r, &mut e, None, &p, &[]);
         eye.as_chunks::<4>()

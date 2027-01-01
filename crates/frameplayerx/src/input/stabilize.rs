@@ -7,12 +7,14 @@ use fp_xr::Hand;
 use glam::{Quat, Vec3};
 
 /// The cut-off (Hz) with the ray at rest, and how much it rises (Hz) for
-/// each degree a second the ray's end moves. Replaying Frame traces, this
-/// held a controller's shake to a tenth and a tracked hand's to a third,
-/// trailing a slow sweep by 0.2–0.3° (Unity XRI's stabilizer, at the same
-/// shake, by 0.4°).
+/// each degree a second the ray's end moves. The rise is what shake in a
+/// moving hand gets through by, and what keeps a sweep from trailing: at
+/// most by 1 / (2π × rise) degrees, half a degree here. SteamVR steadies its
+/// own laser with this filter (`overlayFiltering…` in its
+/// default.vrsettings): the same at rest, and a rise of about 0.1 if its
+/// units are what they seem, which trails by over a degree.
 const REST_HZ: f32 = 1.0;
-const RISE_HZ: f32 = 1.0;
+const RISE_HZ: f32 = 0.3;
 /// The speed is eased too (Hz), so shake back and forth averages out of it.
 const SPEED_HZ: f32 = 1.0;
 /// How long a ray is taken to be when it wasn't drawn last frame: the length
@@ -135,7 +137,7 @@ mod tests {
         let mut s = AimStabilizer::default();
         run(&mut s, (Vec3::ZERO, Quat::IDENTITY));
         let mut rot = Quat::IDENTITY;
-        for _ in 0..3 {
+        for _ in 0..4 {
             rot = run(&mut s, (Vec3::ZERO, yaw(40.0))).1;
         }
         let off = degrees(rot, yaw(40.0));
@@ -152,7 +154,24 @@ mod tests {
             let (_, rot) = run(&mut s, (Vec3::ZERO, yaw(at)));
             lag = degrees(rot, yaw(at));
         }
-        assert!(lag < 0.2, "{lag}° behind at 5°/s");
+        assert!(lag < 0.4, "{lag}° behind at 5°/s");
+    }
+
+    #[test]
+    fn shake_is_held_back_in_a_moving_hand_too() {
+        let mut s = AimStabilizer::default();
+        let mut still = AimStabilizer::default();
+        let mut worst: f32 = 0.0;
+        for i in 0..180 {
+            let t = i as f32 * DT;
+            let shake = 0.1 * (std::f32::consts::TAU * 9.0 * t).sin();
+            let shaken = run(&mut s, (Vec3::ZERO, yaw(8.0 * t + shake))).1;
+            let smooth = run(&mut still, (Vec3::ZERO, yaw(8.0 * t))).1;
+            if i > 90 {
+                worst = worst.max(degrees(shaken, smooth));
+            }
+        }
+        assert!(worst < 0.05, "{worst}° of 0.1°");
     }
 
     #[test]

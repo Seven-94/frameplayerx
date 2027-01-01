@@ -1,10 +1,11 @@
 // Makes /changelog, the "What's new" page: every stable release and the lines
-// the app shows after an upgrade, from crates/frameplayerx/whats-new/. A
+// the app shows after an upgrade, from crates/frameplayerx/whats-new/, which
+// has them in every language. A
 // change belongs to the first stable release tag that holds its file, so one
 // from a beta is listed under the release it led to, and one not released yet
 // isn't listed. The home page links to it with the newest version's number.
 import { execFileSync } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { REPO, escape, page } from "./guide.mjs";
 
@@ -12,41 +13,37 @@ const LINES = "crates/frameplayerx/whats-new/";
 // Named and ordered as in the app.
 const KINDS = [["feat", "Features"], ["fix", "Fixes"], ["perf", "Performance"]];
 
-export async function buildChangelog(root, output, { header, footer }) {
-  const releases = await readReleases(root);
+export function changelogPage(releases, { header, footer }, language) {
+  const t = (text) => language.t(text, "tools/crash-relay/changelog.mjs");
   const main = `    <div class="wrap guide">
       <div class="guide-side">
-        <nav class="guide-nav" aria-label="Versions">
-          <a class="guide-home" href="/changelog">Versions</a>
+        <nav class="guide-nav" aria-label="${escape(t("Versions"))}">
+          <a class="guide-home" href="/changelog">${escape(t("Versions"))}</a>
           <ol>
 ${releases.map(({ name }) => `            <li><a href="#${name}">${name}</a></li>`).join("\n")}
           </ol>
         </nav>
       </div>
       <article class="prose changelog">
-        <h1>What's new</h1>
-        <p>What changed in each version of FramePlayerX, newest first.</p>
-${releases.map(releaseHtml).join("\n")}
+        <h1>${escape(t("What's new"))}</h1>
+        <p>${escape(t("What changed in each version of FramePlayerX, newest first."))}</p>
+${releases.map((release) => releaseHtml(release, language, t)).join("\n")}
       </article>
     </div>
 `;
-  await writeFile(join(output, "changelog.html"), page({
-    title: "What's new · FramePlayerX",
-    description: "What changed in each version of FramePlayerX, the VR video player for the Steam Frame and SteamVR: new features and fixes, newest first.",
+  return page({
+    title: `${t("What's new")} · FramePlayerX`,
+    description: t("What changed in each version of FramePlayerX, the VR video player for the Steam Frame and SteamVR: new features and fixes, newest first."),
     path: "changelog",
     nav: header("changelog"),
     footer,
     main,
-  }));
-
-  const home = join(output, "index.html");
-  const html = await readFile(home, "utf8");
-  if (!html.includes("<!-- latest version -->")) throw new Error("site/index.html has no <!-- latest version -->");
-  await writeFile(home, html.replace("<!-- latest version -->", releases[0].name));
+    t,
+  });
 }
 
 // The stable releases with something to list, newest first.
-async function readReleases(root) {
+export async function readReleases(root) {
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
   if (git("rev-parse", "--is-shallow-repository")[0] === "true") {
     throw new Error("a shallow clone can't tell which version shipped a change: git fetch --unshallow --tags");
@@ -83,13 +80,13 @@ async function readReleases(root) {
   return releases.reverse();
 }
 
-function releaseHtml({ name, date, changes }) {
-  const shown = date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+function releaseHtml({ name, date, changes }, { code }, t) {
+  const shown = date.toLocaleDateString(code === "en" ? "en-GB" : code, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   const lists = KINDS.map(([kind, title]) => {
-    const lines = changes.filter((change) => change.kind === kind).map((change) => `          <li>${escape(change.en)}</li>`);
-    return lines.length ? `        <h3>${title}</h3>\n        <ul>\n${lines.join("\n")}\n        </ul>` : "";
+    const lines = changes.filter((change) => change.kind === kind).map((change) => `          <li>${escape(change[code] ?? change.en)}</li>`);
+    return lines.length ? `        <h3>${escape(t(title))}</h3>\n        <ul>\n${lines.join("\n")}\n        </ul>` : "";
   });
-  return `        <h2 id="${name}">${name} <a class="anchor" href="#${name}" aria-label="Link to this version">#</a></h2>
-        <p class="release-date"><time datetime="${date.toISOString().slice(0, 10)}">${shown}</time> · <a href="${REPO}/releases/tag/v${name}">Release on GitHub</a></p>
+  return `        <h2 id="${name}">${name} <a class="anchor" href="#${name}" aria-label="${escape(t("Link to this version"))}">#</a></h2>
+        <p class="release-date"><time datetime="${date.toISOString().slice(0, 10)}">${shown}</time> · <a href="${REPO}/releases/tag/v${name}">${escape(t("Release on GitHub"))}</a></p>
 ${lists.filter(Boolean).join("\n")}`;
 }

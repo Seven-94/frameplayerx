@@ -14,7 +14,7 @@ use crate::settings::Settings;
 use fp_core::ByteSource;
 use fp_core::format::StereoLayout;
 use fp_library::{MediaRecord, PickedSubtitles};
-use fp_media::{MediaInfo, Player, PlayerConfig, Timeline, Tracks};
+use fp_media::{DiscPick, MediaInfo, Player, PlayerConfig, Timeline, Tracks};
 use fp_sources::{Error, PlaybackTrack, Source, TrackChoice, TranscodeTarget, WatchSession};
 use std::sync::Arc;
 
@@ -65,6 +65,10 @@ impl Start<'_> {
         let (streams, one_reader) = (src.remote(), src.one_reader());
         let config = PlayerConfig {
             quit: self.req.cast.then(|| self.req.stop.clone()),
+            disc: DiscPick {
+                title: self.req.disc_title.clone(),
+                main: self.known.main_title.clone(),
+            },
             ..self.config(self.known.start_at)
         };
         let started = match (self.open_player(src, config, None), automatic) {

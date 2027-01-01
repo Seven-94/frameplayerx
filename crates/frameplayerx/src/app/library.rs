@@ -91,8 +91,16 @@ impl App {
 pub(super) fn media_of(lib: &Library, req: &OpenRequest) -> Option<MediaId> {
     let source_id = req.bound_source_id().ok()?;
     let location = fp_core::volume::stable(&req.location).into_owned();
-    if let Ok(Some(r)) = lib.get_by_location(&location) {
+    if let Ok(Some(r)) = lib.get_by_location(&req.library_location(&location)) {
         return Some(r.id);
+    }
+    if let Some(title) = &req.disc_title {
+        let image = OpenRequest {
+            disc_title: None,
+            ..req.clone()
+        };
+        let image = lib.get(media_of(lib, &image)?).ok().flatten()?;
+        return lib.upsert_disc_title(&image, title).ok().map(|o| o.id);
     }
     let mut e = req.entry.clone().unwrap_or_else(|| {
         fp_core::Entry::new(req.shown_title(), &location, fp_core::EntryKind::Video)

@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "Bookmarking a video that isn't from one of your sources now tells you the bookmark is gone once you close it. It said only that the bookmark was added.",
+  "de": "Wenn Sie in einem Video, das aus keiner Ihrer Quellen stammt, ein Lesezeichen setzen, erfahren Sie jetzt, dass es nach dem Schließen weg ist. Bisher hieß es nur, es sei hinzugefügt.",
+  "es": "Al poner un marcador en un vídeo que no es de tus fuentes, ahora se avisa de que se pierde al cerrarlo. Antes solo decía que se había añadido.",
+  "fr": "Quand vous ajoutez un signet à une vidéo qui ne vient pas de vos sources, un message précise maintenant qu’il disparaît à la fermeture. Il disait seulement que le signet était ajouté.",
+  "pl": "Gdy dodasz zakładkę do filmu spoza swoich źródeł, zobaczysz teraz, że zniknie ona po jego zamknięciu. Wcześniej był tylko komunikat, że ją dodano.",
+  "ja": "追加したソース以外の映像にブックマークを付けると、閉じたときに消えることをお知らせするようになりました。以前は「追加しました」とだけ表示されていました。",
+  "zh-CN": "为不是来自你的来源的视频添加书签时，现在会提示关闭视频后书签就会消失。以前只提示书签已添加。",
+  "zh-TW": "為不是來自您來源的影片加入書籤時，現在會提示關閉影片後書籤就會消失。以前只提示已加入書籤。"
+}

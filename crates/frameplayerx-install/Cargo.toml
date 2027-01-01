@@ -24,5 +24,9 @@ thiserror.workspace = true
 # Plain HTTP to the headset's devkit service when pairing.
 ureq.workspace = true
 
+[build-dependencies]
+# The Windows program's name and version, as for the app.
+winresource = { version = "0.1", default-features = false }
+
 [dev-dependencies]
 zip.workspace = true

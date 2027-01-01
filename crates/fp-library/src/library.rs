@@ -6,11 +6,12 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use fp_core::format::{DetectedFormat, Evidence, detect_from_name};
 use fp_core::source::{Entry, EntryKind};
-use fp_core::{VideoFormat, ViewSettings};
+use fp_core::{VideoFormat, ViewSettings, disc};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params, params_from_iter};
 
 use crate::error::{Error, Result};
+use crate::follow::absorb;
 use crate::record::{
     HistoryEntry, MEDIA_COLUMNS, Marker, MarkerId, MediaId, MediaRecord, PickedTracks, SessionId,
     TagCount, effective_columns, evidence_str, file_name_of, media_from_row, stem_of,
@@ -32,10 +33,15 @@ fn pending_sql(thumbnails: bool) -> String {
         "m.probed = 0"
     };
     format!(
-        "m.missing = 0 AND m.probe_error IS NULL AND {wanted}{}",
+        "m.missing = 0 AND m.probe_error IS NULL AND {wanted} AND {ASKED_FOR}{}",
         on_inserted_cards()
     )
 }
+
+/// Doesn't hold for media `m` of an add-on that was never played. Where such
+/// a video is, its add-on asks a service, which may count each time.
+const ASKED_FOR: &str =
+    "(m.last_played IS NOT NULL OR m.location NOT GLOB 'source://source/*/add-on-*')";
 
 /// Holds for media `m` in a file on this device or one of its cards.
 pub(crate) const ON_THIS_DEVICE: &str = "(m.location LIKE '/%' OR m.location LIKE 'volume:%'
@@ -62,7 +68,7 @@ fn partly_watched_sql() -> String {
 /// media table aliased `m`. `keyframes` is what versions before 1.0 saved to
 /// change adjustments along a video: unused, but still the user's.
 pub(crate) const NOTHING_KEPT: &str = "(m.last_played IS NULL AND m.favorite = 0 AND m.rating = 0
-    AND m.user_format IS NULL AND m.view_settings IS NULL
+    AND m.user_format IS NULL AND m.view_settings IS NULL AND m.main_title IS NULL
     AND COALESCE(json_array_length(m.keyframes, '$.frames'), 0) = 0
     AND NOT EXISTS (SELECT 1 FROM media_tags t WHERE t.media_id = m.id)
     AND NOT EXISTS (SELECT 1 FROM markers k WHERE k.media_id = m.id AND k.from_source = 0)
@@ -732,6 +738,11 @@ pub(crate) fn upsert_conn(conn: &Connection, u: &MediaUpsert) -> Result<UpsertOu
         )?
         .execute([old.id.0])?;
     }
+    if size.is_some() && old.size.is_some() && size != old.size {
+        // Another disc, whose titles are numbered its own way.
+        conn.prepare_cached("UPDATE media SET main_title = NULL WHERE id = ?1")?
+            .execute([old.id.0])?;
+    }
     if let Some(markers) = &u.source_markers {
         changed |= replace_source_markers(conn, old.id, markers)?;
     }
@@ -1001,6 +1012,20 @@ impl Library {
         })
     }
 
+    /// The videos of `source_id` that were watched or marked as watched, the
+    /// last played first.
+    pub fn watched_of(&self, source_id: &str) -> Result<Vec<MediaRecord>> {
+        self.with(|c| {
+            query_records(
+                c,
+                "WHERE m.source_id = ?1 AND (m.last_played IS NOT NULL
+                     OR m.play_count > 0 OR m.resume_position > 0)
+                 ORDER BY m.last_played DESC, m.id DESC",
+                [source_id],
+            )
+        })
+    }
+
     /// Newest videos first, missing ones excluded.
     pub fn recently_added(&self, limit: usize) -> Result<Vec<MediaRecord>> {
         let (hide, mut args) = self.hidden_and();
@@ -1114,6 +1139,89 @@ impl Library {
     pub fn upsert_entry(&self, source_id: &str, entry: &Entry) -> Result<UpsertOutcome> {
         let u = MediaUpsert::from_entry(source_id, entry)?;
         self.upsert(&u)
+    }
+
+    /// Indexes title `title` of the disc image `disc`, a video of its own.
+    pub fn upsert_disc_title(&self, disc: &MediaRecord, title: &str) -> Result<UpsertOutcome> {
+        self.upsert(&MediaUpsert {
+            location: disc::location(&disc.location, Some(title)).into_owned(),
+            title: disc::name(&disc.title, title),
+            size: disc.size,
+            mtime: disc.mtime,
+            description: disc.description.clone(),
+            tags: Some(disc.tags.clone()),
+            ..MediaUpsert::new(&disc.location, &disc.source_id)
+        })
+    }
+
+    /// Makes title `id` of a disc image its main one in place of `was`: from
+    /// now on the image's own location is that title, and `was` is one like
+    /// any other. Each keeps what the viewer kept of it.
+    pub fn make_main_title(&self, id: MediaId, was: &str) -> Result<()> {
+        self.in_tx(|c| {
+            let now = get_conn(c, id)?.ok_or(Error::MediaNotFound(id))?;
+            let Some(title) = now.disc_title.as_deref().filter(|t| *t != was) else {
+                return Err(Error::InvalidArgument(format!("{id} is the main title")));
+            };
+            let old = get_by_location_conn(c, &now.location)?;
+            let name = match &old {
+                Some(old) => &*old.title,
+                None => disc::split_name(&now.title).map_or(&*now.title, |(disc, _)| disc),
+            };
+            if let Some(old) = &old {
+                let aside = disc::location(&old.location, Some(was));
+                if let Some(same) = get_by_location_conn(c, &aside)? {
+                    absorb(c, same.id, old.id, true)?;
+                }
+                c.execute(
+                    "UPDATE media SET location = ?2, title = ?3, main_title = NULL,
+                         scripts = '[]', subtitles = '[]', thumbnail_url = NULL
+                     WHERE id = ?1",
+                    params![old.id.0, aside, disc::name(&old.title, was)],
+                )?;
+            }
+            // What is the file's goes with it.
+            let file = old.as_ref().unwrap_or(&now);
+            c.execute(
+                "UPDATE media SET location = ?2, title = ?3, main_title = ?4, source_id = ?5,
+                     size = ?6, mtime = ?7, missing = ?8, scripts = ?9, subtitles = ?10,
+                     thumbnail_url = ?11
+                 WHERE id = ?1",
+                params![
+                    id.0,
+                    now.location,
+                    name,
+                    title,
+                    file.source_id,
+                    size_i64(file.size),
+                    file.mtime,
+                    file.missing,
+                    json(&file.scripts)?,
+                    json(&file.subtitles)?,
+                    file.thumbnail_url,
+                ],
+            )?;
+            if let Some(old) = &old {
+                c.execute(
+                    "UPDATE downloads SET media_id = ?2 WHERE media_id = ?1",
+                    [old.id.0, id.0],
+                )?;
+                c.execute(
+                    &format!(
+                        "DELETE FROM media WHERE id IN (
+                             SELECT m.id FROM media m WHERE m.id = ?1 AND {NOTHING_KEPT})"
+                    ),
+                    [old.id.0],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    /// The titles of the disc image at `image` that are videos of their own.
+    pub fn disc_titles(&self, image: &str) -> Result<Vec<MediaRecord>> {
+        let (first, end) = disc::titles(image);
+        self.with(|c| query_records(c, "WHERE m.location > ?1 AND m.location < ?2", [first, end]))
     }
 
     /// Indexes many entries from one listing in a single transaction,
@@ -1410,6 +1518,33 @@ impl Library {
         })
     }
 
+    /// Marks videos as watched to the end, or as never watched. Neither says
+    /// when, so none of them enters the watch history.
+    pub fn set_watched(&self, ids: &[MediaId], watched: bool) -> Result<()> {
+        self.in_tx(|c| {
+            let mut mark = c.prepare_cached(
+                "UPDATE media SET resume_position = 0,
+                     play_count = CASE WHEN ?2 THEN MAX(play_count, 1) ELSE 0 END
+                 WHERE id = ?1",
+            )?;
+            for id in ids {
+                mark.execute(params![id.0, watched])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Keeps which of the versions its source has of a video plays now.
+    pub fn set_version(&self, id: MediaId, version: &str) -> Result<()> {
+        self.with(|c| {
+            let n = c.execute(
+                "UPDATE media SET version = ?2 WHERE id = ?1",
+                params![id.0, version],
+            )?;
+            affected(n, id)
+        })
+    }
+
     /// Takes a video out of the watch history: its sessions, last playback,
     /// resume position and play count go. Ratings, favourites, tags,
     /// bookmarks and adjustments are kept.
@@ -1417,7 +1552,7 @@ impl Library {
         self.in_tx(|c| {
             let n = c.execute(
                 "UPDATE media SET last_played = NULL, resume_position = 0, play_count = 0,
-                     played_offline = 0 WHERE id = ?1",
+                     played_offline = 0, version = NULL WHERE id = ?1",
                 [id.0],
             )?;
             affected(n, id)?;
@@ -1449,7 +1584,7 @@ impl Library {
             c.execute("DELETE FROM history", [])?;
             c.execute(
                 "UPDATE media SET last_played = NULL, resume_position = 0, play_count = 0,
-                     played_offline = 0",
+                     played_offline = 0, version = NULL",
                 [],
             )?;
             Ok(())
@@ -1602,14 +1737,15 @@ impl Library {
     pub(crate) fn made_thumbnails(&self) -> Result<Vec<MadeThumbnail>> {
         self.with(|c| {
             Ok(c.prepare(
-                "SELECT id, thumbnail, location, size, mtime, projection_kind, stereo
+                "SELECT id, thumbnail, location, size, mtime, projection_kind, stereo, main_title
                  FROM media WHERE thumbnail IS NOT NULL AND thumbnail_url IS NULL",
             )?
             .query_map([], |r| {
+                let (location, main_title): (String, Option<String>) = (r.get(2)?, r.get(7)?);
                 Ok(MadeThumbnail {
                     id: MediaId(r.get(0)?),
                     path: PathBuf::from(r.get::<_, String>(1)?),
-                    location: r.get(2)?,
+                    location: disc::location(&location, main_title.as_deref()).into_owned(),
                     size: r.get::<_, Option<i64>>(3)?.map(|s| s.max(0) as u64),
                     mtime: r.get(4)?,
                     kind: r.get(5)?,
@@ -2563,9 +2699,11 @@ mod tests {
             lib.update_playback(s, 40.0, false).unwrap();
         }
         lib.set_rating(a, 4).unwrap();
+        lib.set_version(a, "4K").unwrap();
         lib.remove_from_history(a).unwrap();
         let r = lib.get(a).unwrap().unwrap();
         assert_eq!((r.last_played, r.resume_position, r.rating), (None, 0.0, 4));
+        assert_eq!(r.version, None);
         let watched: Vec<MediaId> = lib
             .search(&crate::Query {
                 watched_only: true,
@@ -2578,6 +2716,36 @@ mod tests {
         assert_eq!(watched, vec![b]);
         assert!(lib.history(10).unwrap().iter().all(|h| h.media_id == b));
         assert!(lib.remove_from_history(MediaId(999)).is_err());
+    }
+
+    #[test]
+    fn what_was_watched_of_a_source() {
+        let lib = lib();
+        let up = |loc: &str, src: &str| lib.upsert(&MediaUpsert::new(loc, src)).unwrap().id;
+        let [seen, marked, _never] = ["a", "b", "c"].map(|l| up(l, "films"));
+        let other = up("d", "nas");
+        for id in [seen, other] {
+            let s = lib.start_playback(id).unwrap();
+            lib.update_playback(s, 40.0, false).unwrap();
+        }
+        lib.set_version(seen, "4K").unwrap();
+        lib.set_watched(&[marked], true).unwrap();
+        let watched = || {
+            let rows = lib.watched_of("films").unwrap();
+            rows.into_iter()
+                .map(|r| (r.id, r.play_count, r.resume_position, r.version))
+                .collect::<Vec<_>>()
+        };
+        let four_k = Some("4K".to_string());
+        assert_eq!(
+            watched(),
+            [(seen, 0, 40.0, four_k.clone()), (marked, 1, 0.0, None)]
+        );
+        // A mark is no visit.
+        assert_eq!(lib.history(10).unwrap().len(), 2);
+        lib.set_watched(&[seen], true).unwrap();
+        lib.set_watched(&[marked], false).unwrap();
+        assert_eq!(watched(), [(seen, 1, 0.0, four_k)]);
     }
 
     #[test]
@@ -2859,6 +3027,22 @@ mod tests {
         let left =
             [waiting, pictured, favorite, elsewhere].map(|id| lib.get(id).unwrap().is_some());
         assert_eq!(left, [false, true, true, true]);
+    }
+
+    #[test]
+    fn an_add_ons_videos_are_probed_only_once_played() {
+        let lib = lib();
+        let [played, marked] = ["a", "b"].map(|key| {
+            let location = format!("source://source/films/add-on-item-id/{key}");
+            lib.upsert(&MediaUpsert::new(&location, "films"))
+                .unwrap()
+                .id
+        });
+        lib.set_watched(&[played, marked], true).unwrap();
+        assert_eq!(lib.pending_metadata_count(true).unwrap(), 0);
+        lib.start_playback(played).unwrap();
+        let pending = lib.pending_metadata(10, true).unwrap();
+        assert_eq!(pending.iter().map(|r| r.id).collect::<Vec<_>>(), [played]);
     }
 
     #[test]

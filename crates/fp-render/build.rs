@@ -89,6 +89,10 @@ struct RoomParams {
     /// How much of its light stays with the house lights down.
     #[serde(default = "cinema_dimmed")]
     dimmed: f32,
+    /// How much brighter than a real screen's its light on the room is, for
+    /// a room with film.bin.
+    #[serde(default = "film_gain")]
+    film_gain: f32,
     /// How near the eyes it is cut off, metres. The farther that is,
     /// the finer things far away are told apart in depth.
     #[serde(default = "cinema_near")]
@@ -123,6 +127,10 @@ fn cinema_near() -> f32 {
     0.05
 }
 
+fn film_gain() -> f32 {
+    1.0
+}
+
 #[derive(Deserialize)]
 struct ScreenParams {
     width: f32,
@@ -132,11 +140,12 @@ struct ScreenParams {
 }
 
 fn prepare_cinema(out: &Path) {
-    let rooms = ["classic", "luxe", "den", "park"].map(cinema_asset);
+    let rooms = ["classic", "luxe", "grand", "den", "park"].map(cinema_asset);
     std::fs::write(
         out.join("cinema_assets.rs"),
         format!(
-            "const ASSETS: [Option<CinemaAsset>; 4] = [{}];\n",
+            "const ASSETS: [Option<CinemaAsset>; {}] = [{}];\n",
+            rooms.len(),
             rooms.join(", ")
         ),
     )
@@ -146,7 +155,8 @@ fn prepare_cinema(out: &Path) {
 /// The room in `rooms/<name>`, if it is there (`tools/cinema/make_cinema.py`
 /// writes it): its mesh file, and its textures in the order the mesh file
 /// counts them: `cinema-hall.jpg`, then `props.jpg`, `near.jpg`, `sky.png`
-/// and `detail.png` where the room has them.
+/// and `detail.png` where the room has them. `<name>-own.jpg` is how bright the
+/// surfaces on `<name>.jpg` are themselves, for film light.
 fn cinema_asset(name: &str) -> String {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("rooms")
@@ -188,6 +198,10 @@ fn cinema_asset(name: &str) -> String {
         (0.01..=0.5).contains(&room.near),
         "{name} params.json: near is where the eyes stop seeing it, 0.01 to 0.5 m"
     );
+    assert!(
+        (0.0..=8.0).contains(&room.film_gain),
+        "{name} params.json: film_gain is a factor, up to 8"
+    );
     let start = room.seats[0][2] - room.screen_center[2];
     assert!(
         room.distances
@@ -220,8 +234,21 @@ fn cinema_asset(name: &str) -> String {
     ]
     .into_iter()
     .filter(|file| *file == "cinema-hall.jpg" || dir.join(file).exists())
-    .map(embed)
+    .map(|file| {
+        let own = file.replace(".jpg", "-own.jpg");
+        let own = if own != file && dir.join(&own).exists() {
+            format!("Some({})", embed(&own))
+        } else {
+            "None".to_string()
+        };
+        format!("({}, {own})", embed(file))
+    })
     .collect();
+    let film = if dir.join("film.bin").exists() {
+        format!("Some({})", embed("film.bin"))
+    } else {
+        "None".to_string()
+    };
     let seats: Vec<String> = room.seats.iter().map(|s| format!("{s:?}")).collect();
     let screens: Vec<String> = room
         .screens
@@ -236,6 +263,8 @@ fn cinema_asset(name: &str) -> String {
     format!(
         r#"Some(CinemaAsset {{
             geometry: {},
+            film: {film},
+            film_gain: {:?},
             textures: &[{}],
             screen_width: {:?},
             screen_height: {:?},
@@ -251,6 +280,7 @@ fn cinema_asset(name: &str) -> String {
             walls: {},
         }})"#,
         embed("cinema.bin"),
+        room.film_gain,
         textures.join(", "),
         room.screen_width,
         room.screen_height,

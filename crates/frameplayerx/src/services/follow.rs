@@ -155,7 +155,10 @@ pub fn find(opener: &Opener, library: &Library, req: &OpenRequest) -> Option<(Me
     let record = [Some(req.location.clone()), canonical]
         .into_iter()
         .flatten()
-        .find_map(|l| library.get_by_location(&l).ok().flatten())?;
+        .find_map(|l| {
+            let location = req.library_location(&l);
+            library.get_by_location(&location).ok().flatten()
+        })?;
     let known_by = library.known_by(record.id).ok().flatten()?;
     let old = Earlier { record, known_by };
     let source = opener.source(&old.record.source_id)?;
@@ -173,8 +176,11 @@ pub fn find(opener: &Opener, library: &Library, req: &OpenRequest) -> Option<(Me
         return entries.into_iter().find_map(was);
     };
     // A server names an episode after its series here ("Series S1:E2 · Title").
-    let title = &old.record.title;
-    let name = title.rsplit_once(" · ").map_or(&**title, |(_, name)| name);
+    let title = match &old.record.disc_title {
+        Some(id) => (old.record.title).trim_end_matches(&format!(" · {id}")),
+        None => &old.record.title,
+    };
+    let name = title.rsplit_once(" · ").map_or(title, |(_, name)| name);
     let kind = old
         .known_by
         .iter()
@@ -192,7 +198,7 @@ pub fn find(opener: &Opener, library: &Library, req: &OpenRequest) -> Option<(Me
         })
         .ok()?
         .items;
-    found.sort_by_key(|item| item.full_title() != *title);
+    found.sort_by_key(|item| item.full_title() != title);
     found
         .iter()
         .take(NAMESAKES)
@@ -447,7 +453,10 @@ mod tests {
                     ..Default::default()
                 })
                 .collect();
-            Ok(CatalogPage { items, total: 0 })
+            Ok(CatalogPage {
+                items,
+                ..Default::default()
+            })
         }
         fn home(&self) -> fp_sources::Result<CatalogHome> {
             unimplemented!()

@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "FramePlayerX can play from other kinds of sources with add-ons: zip files that anyone can make. Add one under Sources › Add source › From a zip. The website has two to try, and a guide to making your own.",
+  "de": "Mit Add-ons spielt FramePlayerX auch aus anderen Arten von Quellen: Das sind Zip-Dateien, die jeder erstellen kann. Fügen Sie eines unter „Quellen“ › „Quelle hinzufügen“ › „Aus einer Zip-Datei“ hinzu. Auf der Website gibt es zwei zum Ausprobieren und eine Anleitung für eigene.",
+  "es": "FramePlayerX puede reproducir desde otros tipos de fuentes con complementos: archivos zip que cualquiera puede crear. Añade uno en Fuentes › Añadir fuente › Desde un zip. En el sitio web hay dos para probar y una guía para crear el tuyo.",
+  "fr": "FramePlayerX peut lire d’autres types de sources grâce aux extensions : des fichiers zip que chacun peut créer. Ajoutez-en une dans Sources › Ajouter une source › Depuis un zip. Le site web en propose deux à essayer, et un guide pour créer la vôtre.",
+  "pl": "FramePlayerX może odtwarzać z innych rodzajów źródeł dzięki dodatkom: plikom zip, które może stworzyć każdy. Dodasz je w Źródła › Dodaj źródło › Z pliku zip. Na stronie internetowej są dwa do wypróbowania i poradnik tworzenia własnych.",
+  "ja": "アドオンを使うと、ほかの種類のソースからも再生できるようになりました。アドオンは、だれでも作れる zip ファイルです。「ソース」›「ソースを追加」›「zip から」で追加します。ウェブサイトに、試せるアドオンが 2 つと、作り方のガイドがあります。",
+  "zh-CN": "现在可以通过插件播放其他类型来源中的视频：插件是任何人都可以制作的 zip 文件。请在“来源”›“添加来源”›“从 zip 添加”中添加。网站上有两个可以试用的插件，还有制作指南。",
+  "zh-TW": "現在可以透過附加元件播放其他類型來源中的影片：附加元件是任何人都可以製作的 zip 檔案。請在「來源」›「新增來源」›「從 zip 新增」中新增。網站上有兩個可以試用的附加元件，還有製作指南。"
+}

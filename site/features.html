@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Features · FramePlayerX</title>
-  <meta name="description" content="Everything FramePlayerX does: video formats, hardware decoding up to 8K, HDR, four cinemas, media servers, downloads, subtitles, a phone remote, a PC version and more.">
+  <meta name="description" content="Everything FramePlayerX does: video formats, hardware decoding up to 8K, HDR, cinemas, media servers, downloads, subtitles, a phone remote, a PC version and more.">
   <meta name="theme-color" content="#0a0c16">
   <link rel="canonical" href="https://frameplayerx.org.uk/features">
   <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="FramePlayerX">
   <meta property="og:title" content="Features · FramePlayerX">
-  <meta property="og:description" content="Everything FramePlayerX does: video formats, hardware decoding up to 8K, HDR, four cinemas, media servers, downloads, subtitles, a phone remote, a PC version and more.">
+  <meta property="og:description" content="Everything FramePlayerX does: video formats, hardware decoding up to 8K, HDR, cinemas, media servers, downloads, subtitles, a phone remote, a PC version and more.">
   <meta property="og:url" content="https://frameplayerx.org.uk/features">
   <meta property="og:image" content="https://frameplayerx.org.uk/media/og.jpg">
   <meta property="og:image:width" content="1200">
@@ -22,6 +22,7 @@
   <link rel="preload" href="/fonts/Inter-Bold.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/site.css">
   <script src="/clip.js" defer></script>
+  <script src="/rooms.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -34,29 +35,33 @@
       <p>Everything FramePlayerX does. The <a href="/guide">user guide</a> explains how to use each part.</p>
     </div>
 
-    <section class="section band" aria-labelledby="cinema-title">
+    <section class="section" aria-labelledby="cinema-title">
       <div class="wrap">
         <div class="section-head">
           <h2 id="cinema-title">Cinema</h2>
-          <p>Watch flat videos in a virtual cinema: the Classic, with rows of red velvet seats; the Luxe, with neon lights and leather recliners; the Den, a cosy flat high over Manhattan at night; or the Park, an open-air cinema under the stars. Choose your row, how curved the screen is, the size of the Den's screen or how close you sit in the Park. The lights dim when the film starts and come back up when you pause, and you set how dark they go and how fast.</p>
+          <p>Watch flat videos in a virtual cinema. Choose where you sit, how curved the screen is and how far the lights dim. They go down when the film starts and come back up when you pause, and the picture softly lights the room in its own colours.</p>
         </div>
-        <div class="tour">
-          <figure>
-            <img src="/media/cinema.webp" alt="A cinema in FramePlayerX: rows of brown leather recliners, neon lights along the dark walls, and golden dunes on the wide screen" width="1650" height="1045" decoding="async">
-            <figcaption><strong>The Luxe</strong></figcaption>
-          </figure>
-          <figure>
-            <img src="/media/cinema-classic.webp" alt="A cinema in FramePlayerX: rows of red velvet seats, wall lamps between wooden fins, and a film about a sheep on the screen" width="1650" height="1045" decoding="async">
-            <figcaption><strong>The Classic</strong></figcaption>
-          </figure>
-          <figure>
-            <img src="/media/cinema-den.webp" alt="A cinema in FramePlayerX: a living room at night, with a big screen on a wooden wall and the lights of Manhattan through the window" width="1650" height="1045" loading="lazy" decoding="async">
-            <figcaption><strong>The Den</strong></figcaption>
-          </figure>
-          <figure>
-            <img src="/media/cinema-park.webp" alt="A cinema in FramePlayerX: a picnic on a tartan blanket in a dark meadow, a food van, and Big Buck Bunny on a big open-air screen under the stars" width="1650" height="1045" loading="lazy" decoding="async">
-            <figcaption><strong>The Park</strong></figcaption>
-          </figure>
+        <div class="rooms" role="radiogroup" aria-labelledby="cinema-title">
+          <input type="radio" name="room" id="room-grand" checked>
+          <label for="room-grand">The Grand</label>
+          <img src="/media/cinema-grand.webp" alt="A cinema in FramePlayerX: a huge hall with rows of grey seats, and a girl and her dog looking out over mountains on its giant screen" width="1650" height="1045" decoding="async">
+          <p>A huge hall with a screen 32 metres wide.</p>
+          <input type="radio" name="room" id="room-luxe">
+          <label for="room-luxe">The Luxe</label>
+          <img src="/media/cinema.webp" alt="A cinema in FramePlayerX: rows of brown leather recliners, neon lights along the dark walls, and golden dunes on the wide screen" width="1650" height="1045" loading="lazy" decoding="async">
+          <p>Leather recliners under neon lights.</p>
+          <input type="radio" name="room" id="room-classic">
+          <label for="room-classic">The Classic</label>
+          <img src="/media/cinema-classic.webp" alt="A cinema in FramePlayerX: rows of red velvet seats, wall lamps between wooden fins, and a film about a sheep on the screen" width="1650" height="1045" loading="lazy" decoding="async">
+          <p>Red velvet seats in a stadium hall.</p>
+          <input type="radio" name="room" id="room-den">
+          <label for="room-den">The Den</label>
+          <img src="/media/cinema-den.webp" alt="A cinema in FramePlayerX: a living room at night, with a big screen on a wooden wall and the lights of Manhattan through the window" width="1650" height="1045" loading="lazy" decoding="async">
+          <p>A cosy flat high over Manhattan at night.</p>
+          <input type="radio" name="room" id="room-park">
+          <label for="room-park">The Park</label>
+          <img src="/media/cinema-park.webp" alt="A cinema in FramePlayerX: a picnic on a tartan blanket in a dark meadow, a food van, and Big Buck Bunny on a big open-air screen under the stars" width="1650" height="1045" loading="lazy" decoding="async">
+          <p>A picnic blanket under the stars.</p>
         </div>
       </div>
     </section>
@@ -108,7 +113,7 @@
       </div>
     </section>
 
-    <section class="section band" aria-labelledby="picture-title">
+    <section class="section" aria-labelledby="picture-title">
       <div class="wrap">
         <h2 id="picture-title">Picture and comfort</h2>
         <figure class="wide">
@@ -116,7 +121,7 @@
             <video width="1280" height="812" poster="/media/adjust-clip.webp" preload="none" muted loop playsinline aria-label="A silent clip: in the Adjust panel beside a film, a slider curves the screen, then another brightens the picture">
               <source src="/media/adjust-clip.mp4" type="video/mp4">
             </video>
-            <button type="button" aria-label="Play the clip" hidden><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6 3.8v12.4a.8.8 0 0 0 1.2.7l10-6.2a.8.8 0 0 0 0-1.4l-10-6.2A.8.8 0 0 0 6 3.8z"/></svg></button>
+            <button type="button" aria-label="Play the clip" data-say-play="Play the clip" data-say-stop="Stop the clip" hidden><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6 3.8v12.4a.8.8 0 0 0 1.2.7l10-6.2a.8.8 0 0 0 0-1.4l-10-6.2A.8.8 0 0 0 6 3.8z"/></svg></button>
           </div>
         </figure>
         <div class="ruled">
@@ -192,7 +197,7 @@
       </div>
     </section>
 
-    <section class="section band" aria-labelledby="sources-title">
+    <section class="section" aria-labelledby="sources-title">
       <div class="wrap">
         <h2 id="sources-title">Where your videos come from</h2>
         <div class="ruled">
@@ -209,12 +214,8 @@
             <p>SMB shares from Windows, Samba and most NAS devices, and NFS shares. Several connections are used at once, so large 8K videos buffer less often.</p>
           </div>
           <div>
-            <h3>SFTP, WebDAV and web folders</h3>
-            <p>Any computer you can sign in to with SSH, Nextcloud and other WebDAV servers, and folders listed by a web server.</p>
-          </div>
-          <div>
-            <h3>DLNA servers</h3>
-            <p>Browse and play videos from DLNA servers on your network.</p>
+            <h3>SFTP, WebDAV, DLNA and web folders</h3>
+            <p>Any computer you can sign in to with SSH, Nextcloud and other WebDAV servers, DLNA servers on your network, and folders listed by a web server.</p>
           </div>
           <div>
             <h3>Jellyfin and Emby</h3>
@@ -227,6 +228,10 @@
           <div>
             <h3>DeoVR feeds and HereSphere APIs</h3>
             <p>Connect to any server with a DeoVR feed or HereSphere API. Transcoding works if the server offers it, HereSphere APIs sync your watch progress, and DeoVR feeds show seek previews.</p>
+          </div>
+          <div>
+            <h3>Add-ons</h3>
+            <p>Other people can make add-ons for sources FramePlayerX doesn't have, and so can you. <a href="/developers/making-an-add-on">Making an add-on</a></p>
           </div>
           <div>
             <h3>Downloads</h3>
@@ -277,7 +282,7 @@
       </div>
     </section>
 
-    <section class="section band" aria-labelledby="control-title">
+    <section class="section" aria-labelledby="control-title">
       <div class="wrap split reverse">
         <figure class="split-media">
           <img src="/media/controller.webp" alt="FramePlayerX's Frame controller settings: both Steam Frame controllers, with what each button does" width="1650" height="1045" loading="lazy" decoding="async">
@@ -356,7 +361,7 @@
       </div>
     </section>
 
-    <section class="section band" aria-labelledby="rest-title">
+    <section class="section" aria-labelledby="rest-title">
       <div class="wrap">
         <h2 id="rest-title">And the rest</h2>
         <div class="ruled two">

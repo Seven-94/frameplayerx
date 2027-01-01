@@ -23,6 +23,7 @@
 //! - [`xml`]: a small, tolerant XML reader.
 
 pub mod dirs;
+pub mod disc;
 pub mod display;
 pub mod files;
 pub mod fingerprint;

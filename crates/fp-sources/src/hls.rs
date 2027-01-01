@@ -9,7 +9,7 @@
 //! while the last is read.
 
 use crate::http::HttpClient;
-use crate::urlutil::{is_http_url, redact, resolve};
+use crate::urlutil::{is_http_url, resolve};
 use crate::{Error, Result};
 use aes::Aes128;
 use cbc::cipher::array::Array;
@@ -1029,7 +1029,7 @@ fn fetch_playlist(client: &HttpClient, url: &str) -> Result<Playlist> {
     if is_playlist(&text) {
         Ok((at, String::from_utf8_lossy(&text).into_owned()))
     } else {
-        Err(Error::parse(redact(url), "it isn't an HLS playlist"))
+        Err(Error::parse(client.shown(url), "it isn't an HLS playlist"))
     }
 }
 
@@ -1078,7 +1078,10 @@ impl ByteSource for HlsStream {
     }
 
     fn describe(&self) -> String {
-        format!("HLS {}", redact(&self.stream.lists[0].url))
+        format!(
+            "HLS {}",
+            self.stream.client.shown(&self.stream.lists[0].url)
+        )
     }
 
     fn remote(&self) -> bool {

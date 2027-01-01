@@ -11,7 +11,8 @@ Steam Frame through Steam Link, or another that works with SteamVR.
    video straight away, drop it on frameplayerx.exe, or run:
    frameplayerx.exe VIDEO
    On a PC with two graphics chips it first asks which one to use.
-3. Connect the headset, a Steam Frame with Steam Link, if it isn't yet.
+3. Connect your headset to the PC if it isn't yet (for a Steam Frame, use
+   Steam Link).
 
 A small window opens on the PC. While it is in front, the PC's keyboard and
 mouse control the player in the headset. Closing it closes the player.

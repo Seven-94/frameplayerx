@@ -3,7 +3,7 @@
 
 use super::{App, Job};
 use crate::playback::{self, Kept, OpenRequest, Opened, Playback};
-use crate::services::OpenError;
+use crate::services::{OpenError, downloads};
 use std::time::{Duration, Instant};
 
 /// How long a video may take to open before the app gives up on it. A
@@ -87,10 +87,7 @@ impl App {
             e.location = fp_core::volume::stable(&e.location).into_owned();
         }
         self.cast_opens(&mut req);
-        if let Some(source) = self.locked_source_of(&req) {
-            let name = self.source_name(&source);
-            self.ui.toast(tr!("source-is-locked", name = name));
-            self.ask_pin(&source);
+        if self.asks_pin_for(&req) {
             self.cast_opened(false);
             return;
         }
@@ -254,7 +251,8 @@ impl App {
     }
 
     /// Asks the server for the series' next episode after an episode
-    /// opened on its own, or reached from one, for Up next.
+    /// opened on its own, or reached from one, for Up next. When it can't
+    /// say, the next one downloaded follows a download.
     fn find_next_episode(&mut self) {
         let Some(p) = self
             .playback
@@ -270,19 +268,22 @@ impl App {
             return;
         };
         let location = p.request.location.clone();
+        let record = p.record_id;
+        let library = self.services.library.clone();
         let seq = self.opening.seq;
         self.jobs.spawn("next-episode", move || {
             let next = src.as_catalog().and_then(|catalog| {
                 let id = catalog.id_of(&location)?;
-                fp_sources::catalog::next_episode(catalog, &id)
-                    .inspect_err(|e| log::info!("next episode after {id}: {e}"))
-                    .ok()
-                    .flatten()
+                match fp_sources::catalog::next_episode(catalog, &id) {
+                    Ok(next) => next.map(|item| OpenRequest::of_item(&source_id, &item, false)),
+                    Err(e) => {
+                        log::info!("next episode after {id}: {e}");
+                        downloads::next_episode(&library, &source_id, record?)
+                            .map(|r| OpenRequest::of_record(&r))
+                    }
+                }
             });
-            Job::NextEpisode(
-                seq,
-                next.map(|item| Box::new(OpenRequest::of_item(&source_id, &item, false))),
-            )
+            Job::NextEpisode(seq, next.map(Box::new))
         });
     }
 
@@ -306,6 +307,18 @@ impl App {
     /// ([`Kept`]).
     pub(super) fn reopen_as(&mut self, req: OpenRequest) {
         self.reopen_then(req, Then::default());
+    }
+
+    /// Opens another title of the disc playing, as `req`.
+    pub(super) fn reopen_on_another_title(&mut self, req: OpenRequest) {
+        let kept = (self.playback.as_ref()).map(|p| p.kept().for_another_title());
+        self.open_then(
+            req,
+            Then {
+                kept,
+                ..Then::default()
+            },
+        );
     }
 
     /// [`Self::reopen_as`], with the audio and subtitles picker open.

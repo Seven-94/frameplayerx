@@ -12,3 +12,4 @@ pub mod ime;
 pub mod km_bindings;
 pub mod mouse;
 pub mod stabilize;
+pub mod typing_buttons;

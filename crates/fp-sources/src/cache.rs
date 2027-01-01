@@ -245,6 +245,7 @@ pub(crate) struct CachedSource<F: RangeFetch> {
 }
 
 impl<F: RangeFetch> CachedSource<F> {
+    #[cfg(test)]
     pub(crate) fn new(fetcher: F, opts: &CacheOptions) -> Self {
         Self::counted(fetcher, opts, Arc::default())
     }

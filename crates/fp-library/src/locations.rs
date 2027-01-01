@@ -122,7 +122,10 @@ impl Library {
             let mut count = 0;
             for mut row in rows {
                 let original = row.media.clone();
-                let mut media_changed = rewrite_one(&mut row.media, &mut rewrite)?;
+                let (file, title) = fp_core::disc::split(&original);
+                let mut file = file.to_string();
+                let mut media_changed = rewrite_one(&mut file, &mut rewrite)?;
+                row.media = fp_core::disc::location(&file, title).into_owned();
                 if media_changed {
                     let collision: Option<i64> = connection
                         .query_row(

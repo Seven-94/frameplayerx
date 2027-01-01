@@ -14,10 +14,11 @@ use egui::{RichText, Sense, Vec2};
 use fp_core::format::{Projection, VideoFormat};
 use fp_core::view::{Dialogue, ViewSettings};
 
-fn tabs() -> [(&'static str, &'static str); 8] {
+fn tabs() -> [(&'static str, &'static str); 9] {
     [
         (icons::FRAME_CORNERS, tr!("adjust-format")),
         (icons::ARROWS_OUT_CARDINAL, tr!("adjust-position")),
+        (icons::MOUNTAINS, tr!("settings-environment")),
         (icons::CUBE, tr!("adjust-vr")),
         (icons::SUN, tr!("adjust-picture")),
         (icons::SPEAKER_HIGH, tr!("adjust-sound")),
@@ -27,14 +28,17 @@ fn tabs() -> [(&'static str, &'static str); 8] {
     ]
 }
 
-/// The VR tab in [`tabs`].
-const VR_TAB: usize = 2;
-/// The Sound tab in [`tabs`].
-const SOUND_TAB: usize = 4;
-/// The Chapters tab in [`tabs`], the first without adjustments to save.
-const CHAPTERS_TAB: usize = 6;
-/// The Haptics tab in [`tabs`].
-const HAPTICS_TAB: usize = 7;
+/// Each tab's place in [`tabs`].
+pub(super) const FORMAT_TAB: usize = 0;
+const POSITION_TAB: usize = 1;
+const ENVIRONMENT_TAB: usize = 2;
+const VR_TAB: usize = 3;
+const PICTURE_TAB: usize = 4;
+const SOUND_TAB: usize = 5;
+const PASSTHROUGH_TAB: usize = 6;
+/// The first without adjustments to save.
+const CHAPTERS_TAB: usize = 7;
+const HAPTICS_TAB: usize = 8;
 
 /// The tabs shown, by their place in [`tabs`]: VR only for a 3D 180°, 360°
 /// or fisheye video not shown in 2D, as its depth and eye alignment do
@@ -86,7 +90,7 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
             v.settings.haptics_enabled,
         );
         if !shown.contains(&v.state.adjust.tab) {
-            v.state.adjust.tab = 0;
+            v.state.adjust.tab = FORMAT_TAB;
         }
         let labels: Vec<_> = shown.iter().map(|&i| all[i]).collect();
         // No tab is lit while the presets are listed in place of its page.
@@ -105,7 +109,7 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
         ui.add_space(10.0);
         let editing = v.state.adjust.presets.editing;
         // In a cinema its row places you, not the screen's distance and width.
-        let in_cinema = v.state.adjust.tab == 1
+        let in_cinema = v.state.adjust.tab == POSITION_TAB
             && pb
                 .cinema_room(v.settings, v.passthrough_available)
                 .is_some();
@@ -126,8 +130,8 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                 }
                 let mut asked = Actions::default();
                 match v.state.adjust.tab {
-                    0 => format_tab(ui, pb, &mut look, v.settings, &mut asked),
-                    1 => {
+                    FORMAT_TAB => format_tab(ui, pb, &mut look, v.settings, &mut asked),
+                    POSITION_TAB => {
                         let flat = pb.format.projection == Projection::Flat;
                         let moved = placement_moved(v.settings, Some(pb));
                         position_tab(
@@ -139,8 +143,9 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                             in_cinema,
                             &mut asked,
                         );
+                    }
+                    ENVIRONMENT_TAB => {
                         let rooms = pb.rooms_offered(v.settings, v.passthrough_available);
-                        ui.add_space(6.0);
                         video_background(ui, &mut look, v.settings, rooms);
                     }
                     VR_TAB => vr_tab(
@@ -149,7 +154,7 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                         Some(&v.settings.default_view),
                         pb.format.can_comfort_focus(),
                     ),
-                    3 => {
+                    PICTURE_TAB => {
                         let standard = pb
                             .player
                             .info()
@@ -161,7 +166,7 @@ pub fn adjust_panel(ctx: &egui::Context, v: &mut View) {
                         let surround = plays_surround(pb);
                         sound_tab(ui, &mut look, &v.settings.sound, surround);
                     }
-                    5 => {
+                    PASSTHROUGH_TAB => {
                         // Round a flat video only, and for every one, as the
                         // room is the same.
                         if pb.format.projection == Projection::Flat
@@ -409,7 +414,7 @@ fn position_tab(
                 tr!("settings-height"),
                 Some(tr!("adjust-height-desc")),
                 &mut s.height,
-                -1.0..=1.0,
+                crate::settings::VIEWER_OFFSET,
                 d.height,
                 " m",
                 2,
@@ -418,7 +423,7 @@ fn position_tab(
                 tr!("adjust-forward"),
                 Some(tr!("adjust-forward-desc")),
                 &mut s.forward,
-                -1.0..=1.0,
+                crate::settings::VIEWER_OFFSET,
                 d.forward,
                 " m",
                 2,
@@ -511,9 +516,9 @@ pub(crate) fn vr_tab(
         }
         r.slider(
             tr!("adjust-depth"),
-            Some(tr!("adjust-depth-desc")),
+            Some(tr!("adjust-depth-double-desc")),
             &mut s.ipd_offset,
-            -5.0..=5.0,
+            -10.0..=10.0,
             0.0,
             "°",
             1,
@@ -896,7 +901,16 @@ mod tests {
     fn hidden_tabs_keep_the_others_places() {
         let flat = VideoFormat::new(Projection::Flat, StereoLayout::Mono);
         let shown = |sound, haptics| tabs_shown(flat, false, sound, haptics);
-        assert_eq!(shown(true, false), [0, 1, 3, SOUND_TAB, 5, CHAPTERS_TAB]);
-        assert_eq!(shown(false, true), [0, 1, 3, 5, CHAPTERS_TAB, HAPTICS_TAB]);
+        let first = [FORMAT_TAB, POSITION_TAB, ENVIRONMENT_TAB, PICTURE_TAB];
+        assert_eq!(shown(true, false)[..4], first);
+        assert_eq!(
+            shown(true, false)[4..],
+            [SOUND_TAB, PASSTHROUGH_TAB, CHAPTERS_TAB]
+        );
+        assert_eq!(shown(false, true)[..4], first);
+        assert_eq!(
+            shown(false, true)[4..],
+            [PASSTHROUGH_TAB, CHAPTERS_TAB, HAPTICS_TAB]
+        );
     }
 }

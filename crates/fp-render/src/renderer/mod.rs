@@ -221,6 +221,7 @@ pub struct Renderer {
     shown_pts: f64,
     depth3d: crate::depth3d::Depth3d,
     glow: crate::glow::Glow,
+    film: crate::film::FilmLight,
     crop: crate::crop::Crop,
     /// The aurora round a flat screen; none where it couldn't be made.
     sky: Option<crate::sky::Sky>,
@@ -358,8 +359,9 @@ impl Renderer {
             let gave = self.comfort_focus.ingest(&scores, along);
             self.focus_log.read_back(gave);
         }
-        if let Some(bars) = self.glow.read(self.current) {
-            self.crop.measured(bars);
+        if let Some(measured) = self.glow.read(self.current) {
+            self.crop.measured(measured.bars);
+            self.film.measured(measured.film);
         }
         self.depth3d.read(self.current);
         if let Some(t) = self.timer.as_mut() {

@@ -3,12 +3,17 @@
 use crate::services::OpenError;
 use fp_core::source::Entry;
 use fp_sources::urlutil::last_segment;
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 #[derive(Clone, Debug, Default)]
 pub struct OpenRequest {
     pub location: String,
+    /// The title of a disc image, by its
+    /// [`DiscTitle::id`](fp_media::info::DiscTitle::id): a video of its own.
+    /// `None` is the main one.
+    pub disc_title: Option<String>,
     pub source_id: Option<String>,
     /// The browse entry, when opened from a source (carries feed metadata).
     pub entry: Option<Entry>,
@@ -59,6 +64,7 @@ impl OpenRequest {
     pub fn of_record(r: &fp_library::MediaRecord) -> OpenRequest {
         OpenRequest {
             location: r.location.clone(),
+            disc_title: r.disc_title.clone(),
             source_id: (!r.source_id.is_empty()
                 && !fp_core::local::is_path(&r.location)
                 && !r.location.starts_with(fp_core::volume::SCHEME))
@@ -103,6 +109,25 @@ impl OpenRequest {
         }
     }
 
+    /// This request for title `title` of its disc image, `None` for the main
+    /// one. What another title is called goes: opened as the main one, that
+    /// would name the image.
+    pub(crate) fn for_disc_title(mut self, title: Option<String>) -> OpenRequest {
+        let names = (self.title.iter_mut()).chain(self.entry.as_mut().map(|e| &mut e.name));
+        for name in names {
+            if let Some((disc, _)) = fp_core::disc::split_name(name) {
+                *name = disc.to_string();
+            }
+        }
+        self.disc_title = title;
+        self
+    }
+
+    /// What the library has it under when that is at `location`.
+    pub(crate) fn library_location<'a>(&self, location: &'a str) -> Cow<'a, str> {
+        fp_core::disc::location(location, self.disc_title.as_deref())
+    }
+
     /// The source its video is opened through, each time.
     pub(crate) fn opened_through(&self) -> Option<String> {
         match self.cast {
@@ -144,6 +169,21 @@ pub(super) fn title_from_name(name: &str) -> String {
 mod tests {
     use super::*;
     use fp_core::source::EntryKind;
+
+    #[test]
+    fn the_main_title_is_not_called_what_another_was() {
+        let name = "Film · 00801";
+        let extra = OpenRequest {
+            location: "/v/Film.iso".into(),
+            disc_title: Some("00801".into()),
+            title: Some(name.into()),
+            entry: Some(Entry::new(name, "/v/Film.iso", EntryKind::Video)),
+            ..Default::default()
+        };
+        let film = extra.for_disc_title(None);
+        assert_eq!((film.disc_title, film.title), (None, Some("Film".into())));
+        assert_eq!(film.entry.unwrap().name, "Film");
+    }
 
     #[test]
     fn source_owned_requests_bind_the_owner_without_a_library_record() {

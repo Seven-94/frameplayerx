@@ -23,7 +23,7 @@
   <link rel="preload" href="/media/film.webp" as="image" type="image/webp" fetchpriority="high">
   <link rel="stylesheet" href="/site.css">
   <script src="/film.js" defer></script>
-  <script src="/clip.js" defer></script>
+  <script src="/tour.js" type="module"></script>
   <script src="/contact.js" defer></script>
 </head>
 <body>
@@ -56,7 +56,7 @@
         </div>
         <div class="hero-shot">
           <div class="film">
-            <video id="film" width="1920" height="1080" poster="/media/film.webp" preload="none" controls playsinline aria-label="A 59-second film of FramePlayerX, with music and no speech: a 360° ride through the Alps picked in the library, four cinemas, the sources and formats it plays, 8K video, and the player running on the headset or from a PC">
+            <video id="film" width="1920" height="1080" poster="/media/film.webp" preload="none" controls playsinline aria-label="A 56-second film of FramePlayerX, with music and no speech: a 360° ride through the Alps picked in the library, five cinemas, the sources and formats it plays, 8K video, and the player running on the headset or from a PC">
               <source src="/media/film.mp4" type="video/mp4">
             </video>
             <button id="film-play" class="film-play" type="button" aria-label="Play the film" hidden><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6 3.8v12.4a.8.8 0 0 0 1.2.7l10-6.2a.8.8 0 0 0 0-1.4l-10-6.2A.8.8 0 0 0 6 3.8z"/></svg></button>
@@ -65,7 +65,7 @@
       </div>
     </section>
 
-    <section class="wrap" aria-label="Performance">
+    <section class="wrap" aria-label="Main features">
       <dl class="specs">
         <div>
           <dt>8K at 60 fps</dt>
@@ -83,34 +83,63 @@
           <dt>HDR10, HLG and Dolby Vision</dt>
           <dd>tone mapped for the Frame's display, scene by scene</dd>
         </div>
+        <div>
+          <dt>Spatial sound</dt>
+          <dd>5.1, 7.1 and 360° audio stays in place around you as you turn your head</dd>
+        </div>
+        <div>
+          <dt>Many sources, plus add-ons</dt>
+          <dd>Jellyfin, Emby, Plex, DLNA and network shares, and add-ons that anyone can make</dd>
+        </div>
       </dl>
     </section>
 
-    <section class="section band" aria-labelledby="tour-title">
+    <section class="section" aria-labelledby="tour-title">
       <div class="wrap">
-        <h2 id="tour-title">A look around</h2>
-        <div class="tour">
-          <figure>
-            <div class="clip">
-              <video width="1280" height="812" poster="/media/cinema.webp" preload="none" muted loop playsinline aria-label="A silent clip: a film is picked in the library, a cinema with leather recliners opens around it, and its lights go down">
-                <source src="/media/cinema-clip.mp4" type="video/mp4">
-              </video>
-              <button type="button" aria-label="Play the clip" hidden><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6 3.8v12.4a.8.8 0 0 0 1.2.7l10-6.2a.8.8 0 0 0 0-1.4l-10-6.2A.8.8 0 0 0 6 3.8z"/></svg></button>
+        <h2 id="tour-title">From your server to the big screen</h2>
+        <div class="rooms tour" role="radiogroup" aria-labelledby="tour-title">
+          <div class="tour-view" aria-hidden="true">
+            <img class="tour-sky" src="/media/tour-sky.webp" alt="" width="1280" height="800" loading="lazy" decoding="async">
+            <div class="tour-zoom">
+              <div class="tour-panel">
+                <i class="tour-home"></i>
+                <i class="tour-server"></i>
+                <i class="tour-piece" style="--x: 0; --y: 100; --w: 1600; --h: 100; --from: 0.25"></i>
+                <i class="tour-piece" style="--x: 0; --y: 215; --w: 345; --h: 50; --from: 0.27"></i>
+                <i class="tour-piece" style="--x: 22; --y: 268; --w: 345; --h: 275; --from: 0.28"></i>
+                <i class="tour-piece" style="--x: 367; --y: 268; --w: 345; --h: 275; --from: 0.292"></i>
+                <i class="tour-piece" style="--x: 712; --y: 268; --w: 345; --h: 275; --from: 0.304"></i>
+                <i class="tour-piece" style="--x: 1057; --y: 268; --w: 345; --h: 275; --from: 0.316"></i>
+                <i class="tour-piece" style="--x: 0; --y: 575; --w: 345; --h: 50; --from: 0.32"></i>
+                <i class="tour-piece" style="--x: 22; --y: 628; --w: 345; --h: 275; --from: 0.33"></i>
+                <i class="tour-piece" style="--x: 367; --y: 628; --w: 345; --h: 275; --from: 0.342"></i>
+                <i class="tour-piece" style="--x: 712; --y: 628; --w: 345; --h: 275; --from: 0.354"></i>
+                <i class="tour-piece" style="--x: 1057; --y: 628; --w: 345; --h: 275; --from: 0.366"></i>
+                <i class="tour-piece" style="--x: 0; --y: 930; --w: 345; --h: 70; --from: 0.37"></i>
+                <i class="tour-spring"></i>
+                <img class="tour-film" src="/media/tour-film.webp" alt="" width="1525" height="858" loading="lazy" decoding="async">
+                <i class="tour-dot"></i>
+              </div>
             </div>
-            <figcaption><strong>Four cinemas for flat videos</strong> Leather recliners under neon lights, a stadium hall with red velvet seats, a den high over Manhattan or a picnic blanket under the stars. The lights dim as the film starts. <a href="/features#cinema-title">The cinemas</a></figcaption>
-          </figure>
-          <figure>
-            <img src="/media/jellyfin.webp" alt="A Jellyfin server in FramePlayerX: its libraries of films, 3D films and VR videos, and the videos to continue watching" width="1650" height="1045" loading="lazy" decoding="async">
-            <figcaption><strong>Your media server</strong> Jellyfin, Emby and Plex, with transcoding, watch progress and seek previews, plus network shares, DLNA, and DeoVR and HereSphere servers. <a href="/features#sources-title">Where videos come from</a></figcaption>
-          </figure>
-          <figure>
-            <img src="/media/up-next.webp" alt="The Up next queue in FramePlayerX, with buttons to save it as a playlist, shuffle it and loop it" width="1650" height="1045" loading="lazy" decoding="async">
-            <figcaption><strong>Up next and playlists</strong> Queue videos from any source, shuffle or loop them, and save the queue as a playlist. <a href="/features#library-title">Your library</a></figcaption>
-          </figure>
-          <figure>
-            <img src="/media/controller.webp" alt="FramePlayerX's Frame controller settings: both Steam Frame controllers, with what each button does" width="1650" height="1045" loading="lazy" decoding="async">
-            <figcaption><strong>Your controls</strong> Choose what each button does, use a keyboard or mouse, or go hands-free with head pointing or hand tracking. <a href="/features#control-title">Control</a></figcaption>
-          </figure>
+            <i class="tour-laser"></i>
+            <div class="tour-hall">
+              <video src="/media/tour-hall.mp4" poster="/media/tour-hall.webp" width="1600" height="1000" preload="none" muted loop playsinline disablepictureinpicture></video>
+              <img class="tour-lit" src="/media/tour-hall.webp" alt="" width="1600" height="1000" loading="lazy" decoding="async">
+              <img class="tour-screen" src="/media/tour-film.webp" alt="" width="1525" height="858" loading="lazy" decoding="async">
+            </div>
+          </div>
+          <input type="radio" name="step" id="step-source" checked>
+          <label for="step-source">Pick a source</label>
+          <img src="/media/tour-home.webp" alt="FramePlayerX's Home page, with the last film watched and a row of sources, among them Jellyfin, Plex and Emby" width="1600" height="1000" loading="lazy" decoding="async">
+          <p>Jellyfin, Emby, Plex, network folders and more.</p>
+          <input type="radio" name="step" id="step-film">
+          <label for="step-film">Pick a film</label>
+          <img src="/media/tour-jellyfin.webp" alt="A Jellyfin server in FramePlayerX, with its libraries and the videos to continue watching" width="1600" height="1000" loading="lazy" decoding="async">
+          <p>Your libraries, and where you left off.</p>
+          <input type="radio" name="step" id="step-seat">
+          <label for="step-seat">Take a seat</label>
+          <img src="/media/tour-hall.webp" alt="A huge cinema in FramePlayerX, with a girl and her dog looking out over mountains on its screen" width="1600" height="1000" loading="lazy" decoding="async">
+          <p>The lights go down and it plays.</p>
         </div>
       </div>
     </section>
@@ -140,38 +169,11 @@
             <p>See your room around the people in passthrough videos, or in place of a green or blue screen.</p>
           </div>
           <div>
-            <h3>Watch offline</h3>
-            <p>Download videos from shares and media servers to the headset or a card, and watch without a connection.</p>
+            <h3>Your media server</h3>
+            <p>Jellyfin, Emby and Plex, with watch progress and seek previews, and downloads to watch offline.</p>
           </div>
         </div>
         <p class="more"><a href="/features">Every feature</a></p>
-      </div>
-    </section>
-
-    <section class="section band" aria-labelledby="pc-title">
-      <div class="wrap">
-        <div class="section-head">
-          <h2 id="pc-title">On your PC too</h2>
-          <p>The PC version looks and works the same in the headset, but the PC does the work. It streams to the Steam Frame through Steam Link, and should work with <a href="/guide/on-a-pc#other-headsets">other SteamVR headsets</a> too.</p>
-        </div>
-        <figure class="wide whole">
-          <img src="/media/pc.webp" alt="A PC screen and a VR headset showing the same ride through the Alps, with light running from the PC to the headset" width="1650" height="640" loading="lazy" decoding="async">
-        </figure>
-        <div class="ruled">
-          <div>
-            <h3>Your graphics card</h3>
-            <p>It decodes and draws the video, for those too demanding for the headset.</p>
-          </div>
-          <div>
-            <h3>Videos on the PC</h3>
-            <p>Play from its folders and drives, and from the same shares and media servers as on the headset.</p>
-          </div>
-          <div>
-            <h3>Windows and Linux</h3>
-            <p>You need SteamVR, with Windows 10 or 11 or a 64-bit Linux. <a href="/install#pc-title">Install it on a PC</a></p>
-          </div>
-        </div>
-        <p class="more"><a href="/features#pc-title">More about the PC version</a></p>
       </div>
     </section>
 
@@ -195,7 +197,7 @@
       </div>
     </section>
 
-    <section id="help" class="section band" aria-labelledby="help-title">
+    <section id="help" class="section" aria-labelledby="help-title">
       <div class="wrap">
         <h2 id="help-title">Help and contact</h2>
         <div class="ruled">
