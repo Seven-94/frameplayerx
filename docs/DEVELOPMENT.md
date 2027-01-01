@@ -1207,6 +1207,7 @@ return {
 | `subtitles` | `url`, `name` and `language` of each |
 | `title`, `description`, `picture` | If you know better than the list did |
 | `length`, `size`, `file` | As in `list` |
+| `live` | `true` for a stream that is going on now, such as a TV channel. It always starts where the stream is, keeps no place to resume from, and stays in Continue watching |
 
 Give `null` if the video is gone.
 

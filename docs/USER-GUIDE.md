@@ -649,6 +649,10 @@ else the first. The next episode plays from the same kind.
 selecting a film or an episode plays it at once, and the ⋯ on it opens the
 page.
 
+**Live videos**, such as TV channels, always start where they are now, not
+where you left off. They stay in *Continue watching* until you take one out
+with *Remove from history*, on its details.
+
 An add-on's videos can't be downloaded.
 
 If you'd like to make one, see

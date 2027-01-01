@@ -188,9 +188,13 @@ const V10: &str = "ALTER TABLE media ADD COLUMN main_title TEXT;";
 /// ([`Library::set_version`](crate::Library::set_version)).
 const V11: &str = "ALTER TABLE media ADD COLUMN version TEXT;";
 
+/// Version 12: going on now, such as a TV channel, by what its source said
+/// when it last played ([`Library::set_live`](crate::Library::set_live)).
+const V12: &str = "ALTER TABLE media ADD COLUMN live INTEGER NOT NULL DEFAULT 0;";
+
 /// All migrations, oldest first. The schema version equals the number of
 /// migrations applied.
-pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12];
 
 /// Schema version this build writes.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
