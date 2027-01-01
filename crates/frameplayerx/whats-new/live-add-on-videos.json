@@ -1,0 +1,11 @@
+{
+  "kind": "feat",
+  "en": "Live channels from add-ons always start where they are now, not where you left off, and stay in Continue watching.",
+  "de": "Live-Sender aus Add-ons beginnen immer dort, wo sie gerade sind, nicht dort, wo Sie aufgehört haben, und bleiben in „Weiterschauen“.",
+  "es": "Los canales en directo de los complementos siempre empiezan por donde van ahora, no donde lo dejaste, y se quedan en Seguir viendo.",
+  "fr": "Les chaînes en direct des extensions commencent toujours là où elles en sont, pas là où vous vous étiez arrêté, et restent dans Reprendre.",
+  "pl": "Kanały na żywo z dodatków zawsze zaczynają się tam, gdzie są teraz, a nie tam, gdzie skończyłeś, i zostają w Oglądaj dalej.",
+  "ja": "アドオンのライブチャンネルが、前回やめたところではなく、いつも今放送しているところから始まり、「視聴を続ける」に残るようになりました。",
+  "zh-CN": "插件中的直播频道现在总是从当前正在播放的位置开始，而不是从上次停下的地方，并会留在“继续观看”中。",
+  "zh-TW": "附加元件中的直播頻道現在總是從目前正在播放的位置開始，而不是從上次停下的地方，並會留在「繼續觀看」中。"
+}

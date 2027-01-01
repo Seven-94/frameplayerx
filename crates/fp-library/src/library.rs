@@ -995,7 +995,8 @@ impl Library {
     }
 
     /// Partly watched videos, most recently played first: resume position
-    /// above zero and before [`WATCHED_FRACTION`] of the duration.
+    /// above zero and before [`WATCHED_FRACTION`] of the duration. Live ones
+    /// that were played, which have no resume position, too.
     pub fn continue_watching(&self, limit: usize) -> Result<Vec<MediaRecord>> {
         let (hide, mut args) = self.hidden_and();
         args.push(Value::Integer(limit_i64(limit)));
@@ -1003,7 +1004,8 @@ impl Library {
             query_records(
                 c,
                 &format!(
-                    "WHERE {hide} m.missing = 0 AND {}
+                    "WHERE {hide} m.missing = 0
+                       AND ({} OR (m.live = 1 AND m.last_played IS NOT NULL))
                      ORDER BY m.last_played DESC, m.id DESC LIMIT ?",
                     partly_watched_sql()
                 ),
@@ -1457,6 +1459,7 @@ impl Library {
     /// `last_played` and the history row. Playback that finishes or passes
     /// [`WATCHED_FRACTION`] of the duration counts as watched: the resume
     /// position goes back to 0 and the play count goes up, once per session.
+    /// A live video keeps no resume position.
     pub fn update_playback(
         &self,
         session: SessionId,
@@ -1465,15 +1468,15 @@ impl Library {
     ) -> Result<PlaybackUpdate> {
         let position = finite(position, "position")?.max(0.0);
         self.in_tx(|c| {
-            let row: Option<(i64, bool, Option<f64>)> = c
+            let row: Option<(i64, bool, Option<f64>, bool)> = c
                 .query_row(
-                    "SELECT h.media_id, h.completed, m.duration FROM history h
+                    "SELECT h.media_id, h.completed, m.duration, m.live FROM history h
                      JOIN media m ON m.id = h.media_id WHERE h.id = ?1",
                     [session.0],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
                 .optional()?;
-            let Some((media_id, completed, duration)) = row else {
+            let Some((media_id, completed, duration, live)) = row else {
                 return Err(Error::InvalidArgument(format!(
                     "playback session {session} not found"
                 )));
@@ -1481,7 +1484,7 @@ impl Library {
             let watched =
                 finished || duration.is_some_and(|d| d > 0.0 && position >= d * WATCHED_FRACTION);
             let counted_now = watched && !completed;
-            let resume = if watched { 0.0 } else { position };
+            let resume = if watched || live { 0.0 } else { position };
             let t = unix_now();
             c.execute(
                 "UPDATE media SET resume_position = ?2, last_played = ?3,
@@ -1531,6 +1534,20 @@ impl Library {
                 mark.execute(params![id.0, watched])?;
             }
             Ok(())
+        })
+    }
+
+    /// Keeps whether a video is going on now, by what its source said as it
+    /// opened. A live one loses its resume position.
+    pub fn set_live(&self, id: MediaId, live: bool) -> Result<()> {
+        self.with(|c| {
+            let n = c.execute(
+                "UPDATE media SET live = ?2,
+                     resume_position = CASE WHEN ?2 THEN 0 ELSE resume_position END
+                 WHERE id = ?1",
+                params![id.0, live],
+            )?;
+            affected(n, id)
         })
     }
 
@@ -2955,6 +2972,33 @@ mod tests {
             .map(|r| r.id)
             .collect();
         assert_eq!(recent, vec![c, b]);
+    }
+
+    #[test]
+    fn a_live_video_keeps_no_resume_position_and_stays_in_continue_watching() {
+        let lib = lib();
+        let channel = add(&lib, "/channel.ts");
+        let unplayed = add(&lib, "/other.ts");
+        let s = lib.start_playback(channel).unwrap();
+        lib.update_playback(s, 40.0, false).unwrap();
+        // Found to be live only now: where it was goes.
+        lib.set_live(channel, true).unwrap();
+        lib.set_live(unplayed, true).unwrap();
+        assert_eq!(lib.get(channel).unwrap().unwrap().resume_position, 0.0);
+        let s = lib.start_playback(channel).unwrap();
+        let update = lib.update_playback(s, 80.0, false).unwrap();
+        assert_eq!(update.resume_position, 0.0);
+        let r = lib.get(channel).unwrap().unwrap();
+        assert!(r.live && r.last_played.is_some() && !r.partly_watched());
+        let ids: Vec<MediaId> = lib
+            .continue_watching(10)
+            .unwrap()
+            .iter()
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(ids, vec![channel]);
+        lib.set_live(channel, false).unwrap();
+        assert!(lib.continue_watching(10).unwrap().is_empty());
     }
 
     #[test]

@@ -2449,6 +2449,10 @@ msgid "**Play the first stream**, where you add or edit the source, skips that p
 msgstr "在新增或編輯來源時開啟**播放第一個播放來源**，就會略過該頁面：選擇電影或單集後立即播放，其上的 ⋯ 會開啟該頁面。"
 
 #: docs/USER-GUIDE.md
+msgid "**Live videos**, such as TV channels, always start where they are now, not where you left off. They stay in *Continue watching* until you take one out with *Remove from history*, on its details."
+msgstr "**直播影片**（例如電視頻道）總是從目前正在播放的位置開始，而不是從您上次停下的地方。它們會一直留在*繼續觀看*中，直到您在其詳細資料中用*從記錄中移除*將其移出。"
+
+#: docs/USER-GUIDE.md
 msgid "An add-on's videos can't be downloaded."
 msgstr "附加元件中的影片無法下載。"
 

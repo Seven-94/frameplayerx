@@ -192,6 +192,23 @@ impl<'a> Known<'a> {
                 Some(_) => {}
             }
         }
+        // As its source said now: a live video starts where it is.
+        let live = match (&video.entry, &record) {
+            (Some(e), Some(r))
+                if video.download.is_none()
+                    && req.source_id.as_deref() == Some(r.source_id.as_str())
+                    && r.live != e.live =>
+            {
+                Some((r.id, e.live))
+            }
+            _ => None,
+        };
+        if let Some((id, live)) = live {
+            match library.set_live(id, live) {
+                Ok(()) => record = library.get(id).ok().flatten(),
+                Err(e) => log::warn!("keeping whether it is live: {e}"),
+            }
+        }
         let were = match &record {
             Some(r) if video.download.is_none() => {
                 crate::services::follow::take_over(cx.opener, library, r, video.entry.as_ref(), was)
@@ -285,7 +302,8 @@ fn update_details(library: &Library, id: MediaId, source: &str, entry: &Entry) {
     }
 }
 
-/// Where the video starts: where it was asked to, else where it was left.
+/// Where the video starts: where it was asked to, else where it was left. A
+/// live one starts where it is now, so at 0, which asks for no skip.
 /// `moved`: it took over from the video its file was before.
 fn start_at(
     req: &OpenRequest,
@@ -294,6 +312,9 @@ fn start_at(
     moved: bool,
     cx: Context,
 ) -> f64 {
+    if video.entry.as_ref().is_some_and(|e| e.live) || record.is_some_and(|r| r.live) {
+        return 0.0;
+    }
     if let Some(at) = req.start_at {
         return at;
     }
