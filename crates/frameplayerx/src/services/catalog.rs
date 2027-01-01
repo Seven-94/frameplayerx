@@ -207,7 +207,7 @@ impl History {
         let mut series = HashSet::new();
         self.watched
             .iter()
-            .filter(|r| self.kept && r.last_played.is_some() && r.partly_watched())
+            .filter(|r| self.kept && r.last_played.is_some() && (r.partly_watched() || r.live))
             .filter_map(|r| {
                 let mut item = CatalogItem {
                     id: src.id_of(&r.location)?,

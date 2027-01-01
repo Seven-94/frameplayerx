@@ -187,6 +187,81 @@ fn with_the_history_paused_a_play_keeps_nothing_and_the_history_still_resumes() 
     assert_eq!(resume_point(None, Some(60.0), &settings), Some(60.0));
 }
 
+/// The rooted clip, which its source says is live as it opens.
+struct LiveClip(RootedClip);
+
+impl Source for LiveClip {
+    fn id(&self) -> &str {
+        self.0.id()
+    }
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+    fn kind(&self) -> fp_sources::SourceKind {
+        self.0.kind()
+    }
+    fn describe(&self) -> String {
+        self.0.describe()
+    }
+    fn canonical_location(&self, location: &str) -> Option<String> {
+        self.0.canonical_location(location)
+    }
+    fn list(&self, at: Option<&str>) -> fp_sources::Result<Vec<Entry>> {
+        self.0.list(at)
+    }
+    fn open(&self, location: &str) -> fp_sources::Result<Arc<dyn fp_core::ByteSource>> {
+        self.0.open(location)
+    }
+    fn details(&self, entry: &Entry) -> fp_sources::Result<Entry> {
+        Ok(Entry {
+            live: true,
+            ..self.0.details(entry)?
+        })
+    }
+}
+
+#[test]
+fn a_live_video_starts_where_it_is_and_stays_in_continue_watching() {
+    let library = Library::open_in_memory().unwrap();
+    let stable = fp_sources::location::encode("rooted", "http", "clip.mp4");
+    let id = library
+        .upsert(&fp_library::MediaUpsert::new(&stable, "rooted"))
+        .unwrap()
+        .id;
+    // Left partway before it was said to be live.
+    let session = library.start_playback(id).unwrap();
+    library.update_playback(session, 1.0, false).unwrap();
+    let opener = Opener::new();
+    opener.insert_source(Arc::new(LiveClip(RootedClip {
+        root: "http://old.example/videos/",
+        opened: Default::default(),
+    })));
+    let settings = Settings {
+        hardware_decoding: false,
+        haptics_enabled: false,
+        ..Default::default()
+    };
+    let request = OpenRequest {
+        location: stable.clone(),
+        source_id: Some("rooted".into()),
+        entry: Some(Entry::new("Clip", &stable, EntryKind::Video)),
+        paused: true,
+        start_at: Some(1.2),
+        ..Default::default()
+    };
+    let mut playback = open(request, &opener, &library, &settings, &Reports::start())
+        .unwrap()
+        .playback;
+    assert_eq!(playback.player.position(), 0.0);
+    playback.begin(&library);
+    playback.close(&library);
+    let r = library.get(id).unwrap().unwrap();
+    assert!(r.live);
+    assert_eq!(r.resume_position, 0.0);
+    assert_eq!(library.continue_watching(10).unwrap()[0].id, id);
+    assert_eq!(library.history(10).unwrap().len(), 2);
+}
+
 /// A server with one clip, which notes what it hears of it being watched.
 struct Listening(Mutex<Vec<WatchKind>>);
 

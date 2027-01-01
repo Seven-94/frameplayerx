@@ -1,0 +1,11 @@
+{
+  "kind": "fix",
+  "en": "A live stream you open again starts straight away. It used to wait for as long as you had watched it the time before.",
+  "de": "Ein Livestream, den Sie erneut öffnen, startet sofort. Vorher wartete er so lange, wie Sie ihn beim letzten Mal angesehen hatten.",
+  "es": "Una emisión en directo que vuelves a abrir empieza enseguida. Antes esperaba tanto tiempo como la habías visto la última vez.",
+  "fr": "Un direct que vous rouvrez démarre tout de suite. Avant, il attendait aussi longtemps que vous l’aviez regardé la fois précédente.",
+  "pl": "Transmisja na żywo otwarta ponownie startuje od razu. Wcześniej czekała tak długo, jak długo oglądałeś ją poprzednim razem.",
+  "ja": "もう一度開いたライブ配信が、すぐに始まるようになりました。以前は、前回見ていたのと同じ時間だけ待たされていました。",
+  "zh-CN": "再次打开的直播现在会立即开始播放。以前要等待与上次观看一样长的时间。",
+  "zh-TW": "再次開啟的直播現在會立即開始播放。以前要等待與上次觀看一樣久的時間。"
+}

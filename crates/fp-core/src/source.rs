@@ -299,6 +299,10 @@ pub struct Entry {
     /// leaves that to be kept here; by its details, the one that plays.
     #[serde(skip)]
     pub version: Option<Version>,
+    /// Going on now, such as a TV channel, by its details: it starts where
+    /// it is, and keeps no place to resume from.
+    #[serde(skip)]
+    pub live: bool,
 }
 
 /// One of the versions a source has of a video, in the source's own words.
@@ -433,6 +437,7 @@ impl Entry {
             ids: Vec::new(),
             rating: None,
             version: None,
+            live: false,
         }
     }
 }

@@ -2449,6 +2449,10 @@ msgid "**Play the first stream**, where you add or edit the source, skips that p
 msgstr "**Ersten Stream abspielen** beim Hinzufügen oder Bearbeiten der Quelle überspringt diese Seite: Wählen Sie einen Film oder eine Folge, läuft er oder sie sofort, und das ⋯ darauf öffnet die Seite."
 
 #: docs/USER-GUIDE.md
+msgid "**Live videos**, such as TV channels, always start where they are now, not where you left off. They stay in *Continue watching* until you take one out with *Remove from history*, on its details."
+msgstr "**Live-Videos**, etwa Fernsehsender, beginnen immer dort, wo sie gerade sind, nicht dort, wo Sie aufgehört haben. Sie bleiben in *Weiterschauen*, bis Sie eines in seinen Details mit *Aus dem Verlauf entfernen* herausnehmen."
+
+#: docs/USER-GUIDE.md
 msgid "An add-on's videos can't be downloaded."
 msgstr "Die Videos eines Add-ons lassen sich nicht herunterladen."
 

@@ -1365,6 +1365,9 @@ fn demux_thread(
                 input.seek_playback(req.target, video_index, || jump_aborted(&sh))
             {
                 log::warn!("seek to {:.2}: {e}", req.target);
+                // It plays on from where it is, rather than waiting for a live
+                // stream to get there.
+                *lock(&sh.seek_floor) = None;
             }
             for (_, d) in subs.0.iter_mut() {
                 d.flush();
@@ -2761,6 +2764,39 @@ mod tests {
         let at = p.position();
         src.stuck.store(false, Ordering::Release);
         assert_eq!(at, 1.2);
+    }
+
+    /// Read front to back only, as a live stream is.
+    struct Live(Arc<dyn ByteSource>);
+
+    impl ByteSource for Live {
+        fn size(&self) -> Option<u64> {
+            None
+        }
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.0.read_at(offset, buf)
+        }
+        fn describe(&self) -> String {
+            self.0.describe()
+        }
+        fn streamed(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn a_start_a_stream_cant_skip_to_plays_from_where_the_stream_is() {
+        let config = PlayerConfig {
+            start_paused: true,
+            // Further than it has come yet.
+            start_at: 30.0,
+            ..cfg()
+        };
+        let src = Arc::new(Live(crate::ts_fixture::h264_aac_ts(0.0)));
+        let p = Player::open(src, "live.ts", config, |_| Tracks::default()).unwrap();
+        run(&p, 3.0, |_, f| f.is_some());
+        assert_eq!(p.state(), PlayerState::Paused);
+        assert!(p.position() < 0.5, "waited until {}", p.position());
     }
 
     #[test]

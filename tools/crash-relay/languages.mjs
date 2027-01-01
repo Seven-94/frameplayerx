@@ -215,7 +215,7 @@ function translateRun(run, t, attributes) {
     else break;
   }
   const inner = pieces.join("");
-  if (!/\p{L}/u.test(inner.replace(/<!--[\s\S]*?-->|<[^>]+>/g, ""))) return before + inner + after;
+  if (!pieces.some((piece) => !piece.startsWith("<") && /\p{L}/u.test(piece))) return before + inner + after;
   const [, lead, , trail] = inner.match(/^(\s*)([\s\S]*?)(\s*)$/);
   return before + lead + t(inner) + trail + after;
 }

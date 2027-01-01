@@ -433,6 +433,7 @@ struct Links {
     length: Option<f64>,
     size: Option<u64>,
     subtitles: Vec<Subtitle>,
+    live: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -492,6 +493,7 @@ impl Links {
             length: positive(&said["length"]),
             size: positive(&said["size"]).map(|s| s as u64),
             subtitles,
+            live: said["live"] == true,
             url,
         })
     }
@@ -864,6 +866,7 @@ impl Source for AddOnSource {
         }
         e.duration = links.length.or(e.duration);
         e.size = links.size.or(e.size);
+        e.live = links.live;
         if let Some(file) = &links.file {
             e.format = fp_core::format::detect_from_name(file).or(e.format);
         }
@@ -1019,11 +1022,15 @@ mod tests {
             "headers": {"Referer": "https://a.org/", "Range": "bytes=0-1", "X": 1},
             "length": "long",
             "subtitles": [{"url": "https://a.org/en.srt", "language": "en"}, {"url": "nope"}, 3],
+            "live": "yes",
         }))
         .unwrap();
         assert_eq!(links.headers.len(), 2);
         assert_eq!(links.file.as_deref(), Some("Film_180_sbs.mp4"));
         assert_eq!((links.length, links.subtitles.len()), (None, 1));
+        assert!(!links.live);
+        let channel = json!({"url": "https://a.org/channel/1.m3u8", "live": true});
+        assert!(read(channel).unwrap().live);
         for bad in [
             json!(null),
             json!({}),
